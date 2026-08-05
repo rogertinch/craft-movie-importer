@@ -1,0 +1,50 @@
+<?php
+
+use tinch\movieimporter\models\FieldMap;
+use tinch\movieimporter\services\MappingService;
+use tinch\movieimporter\tmdb\dto\MovieDetail;
+
+function fightClub(): MovieDetail
+{
+    return MovieDetail::fromArray(
+        json_decode(file_get_contents(__DIR__ . '/../fixtures/movie-550.json'), true),
+    );
+}
+
+it('maps tmdb values onto craft field handles', function () {
+    $map = FieldMap::fromArray([
+        'movieTitle' => 'title',
+        'synopsis' => 'overview',
+        'runtimeMinutes' => 'runtime',
+    ]);
+
+    $resolved = (new MappingService())->resolveScalars(fightClub(), $map);
+
+    expect($resolved['movieTitle'])->toBe('Fight Club');
+    expect($resolved['runtimeMinutes'])->toBe(139);
+    expect($resolved['synopsis'])->toStartWith('A ticking-time-bomb');
+});
+
+it('omits fields whose tmdb value is null', function () {
+    $movie = MovieDetail::fromArray(['id' => 1, 'title' => 'Minimal']);
+    $map = FieldMap::fromArray(['movieTitle' => 'title', 'tag' => 'tagline']);
+
+    $resolved = (new MappingService())->resolveScalars($movie, $map);
+
+    expect($resolved)->toHaveKey('movieTitle');
+    expect($resolved)->not->toHaveKey('tag');
+});
+
+it('returns an empty array for an empty map', function () {
+    expect((new MappingService())->resolveScalars(fightClub(), FieldMap::fromArray([])))
+        ->toBe([]);
+});
+
+it('maps one tmdb value to several fields', function () {
+    $map = FieldMap::fromArray(['a' => 'title', 'b' => 'title']);
+
+    $resolved = (new MappingService())->resolveScalars(fightClub(), $map);
+
+    expect($resolved['a'])->toBe('Fight Club');
+    expect($resolved['b'])->toBe('Fight Club');
+});
