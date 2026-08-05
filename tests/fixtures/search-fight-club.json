@@ -1,0 +1,24 @@
+{
+  "page": 1,
+  "results": [
+    {
+      "id": 550,
+      "title": "Fight Club",
+      "original_title": "Fight Club",
+      "overview": "A ticking-time-bomb insomniac and a slippery soap salesman channel primal male aggression.",
+      "release_date": "1999-10-15",
+      "poster_path": "/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg",
+      "vote_average": 8.4
+    },
+    {
+      "id": 1088705,
+      "title": "Fight Club",
+      "original_title": "Fight Club",
+      "overview": "",
+      "release_date": "",
+      "poster_path": null,
+      "vote_average": 0
+    }
+  ],
+  "total_results": 2
+}

@@ -1,0 +1,17 @@
+{
+  "id": 550,
+  "imdb_id": "tt0137523",
+  "title": "Fight Club",
+  "original_title": "Fight Club",
+  "tagline": "Mischief. Mayhem. Soap.",
+  "overview": "A ticking-time-bomb insomniac and a slippery soap salesman channel primal male aggression.",
+  "release_date": "1999-10-15",
+  "runtime": 139,
+  "vote_average": 8.438,
+  "poster_path": "/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg",
+  "backdrop_path": "/hZkgoQYus5vegHoetLkCJzb17zJ.jpg",
+  "genres": [
+    { "id": 18, "name": "Drama" },
+    { "id": 53, "name": "Thriller" }
+  ]
+}
