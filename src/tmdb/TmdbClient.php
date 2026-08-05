@@ -4,6 +4,7 @@ namespace tinch\movieimporter\tmdb;
 
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Exception\TransferException;
 use Psr\Http\Message\ResponseInterface;
 use tinch\movieimporter\tmdb\dto\MovieDetail;
 use tinch\movieimporter\tmdb\dto\MovieSearchResult;
@@ -58,18 +59,24 @@ final class TmdbClient
                 'timeout' => 10,
                 'http_errors' => true,
             ]);
-        } catch (RequestException $e) {
+        } catch (TransferException $e) {
             throw $this->translate($e);
         }
 
         return $this->decode($response);
     }
 
-    private function translate(RequestException $e): TmdbException
+    /**
+     * Catches TransferException, not RequestException: in Guzzle 7 a
+     * ConnectException (DNS failure, refused connection, timeout) extends
+     * TransferException directly and would otherwise escape this hierarchy
+     * entirely.
+     */
+    private function translate(TransferException $e): TmdbException
     {
-        $response = $e->getResponse();
+        $response = $e instanceof RequestException ? $e->getResponse() : null;
         $status = $response?->getStatusCode();
-        $message = $response ? $this->messageFrom($response) : $e->getMessage();
+        $message = $response ? $this->messageFrom($response) : self::redact($e->getMessage());
 
         return match ($status) {
             401, 403 => new TmdbAuthException("TMDB rejected the API key: {$message}"),
@@ -80,6 +87,17 @@ final class TmdbClient
             ),
             default => new TmdbException("TMDB request failed ({$status}): {$message}"),
         };
+    }
+
+    /**
+     * Guzzle embeds the full request URI — api_key query parameter included —
+     * in connection-level error messages, and its own redaction strips only
+     * basic-auth userinfo. Exception messages reach logs, so strip the key
+     * while leaving the rest of the diagnostic intact.
+     */
+    private static function redact(string $message): string
+    {
+        return preg_replace('/([?&]api_key=)[^&\s]*/i', '$1[redacted]', $message) ?? $message;
     }
 
     private function messageFrom(ResponseInterface $response): string

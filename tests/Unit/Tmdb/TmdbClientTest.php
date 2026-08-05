@@ -1,11 +1,14 @@
 <?php
 
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use tinch\movieimporter\tmdb\TmdbAuthException;
 use tinch\movieimporter\tmdb\TmdbClient;
+use tinch\movieimporter\tmdb\TmdbException;
 use tinch\movieimporter\tmdb\TmdbNotFoundException;
 use tinch\movieimporter\tmdb\TmdbRateLimitException;
 
@@ -88,5 +91,23 @@ it('exposes retry-after on 429', function () {
         $this->fail('Expected TmdbRateLimitException');
     } catch (TmdbRateLimitException $e) {
         expect($e->retryAfter)->toBe(7);
+    }
+});
+
+it('redacts api key from connection errors and keeps them in hierarchy', function () {
+    $connectException = new ConnectException(
+        'cURL error 7: Failed to connect to api.themoviedb.org port 443 (Connection refused) for https://api.themoviedb.org/3/movie/550?api_key=test-key&append_to_response=credits%2Cimages',
+        new Request('GET', 'https://api.themoviedb.org/3/movie/550?api_key=test-key&append_to_response=credits%2Cimages'),
+    );
+
+    $stack = HandlerStack::create(new MockHandler([$connectException]));
+    $client = new TmdbClient(new Client(['handler' => $stack]), 'test-key');
+
+    try {
+        $client->getMovie(550);
+        $this->fail('Expected TmdbException');
+    } catch (TmdbException $e) {
+        expect($e->getMessage())->not()->toContain('test-key');
+        expect($e->getMessage())->toContain('[redacted]');
     }
 });
