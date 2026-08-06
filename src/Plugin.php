@@ -88,10 +88,23 @@ class Plugin extends BasePlugin
 
     protected function settingsHtml(): ?string
     {
+        static $posterFallback = ['w92', 'w154', 'w185', 'w342', 'w500', 'w780', 'original'];
+        static $backdropFallback = ['w300', 'w780', 'w1280', 'original'];
+
+        try {
+            $posterSizes = $this->getTmdbConfig()->sizes('poster') ?: $posterFallback;
+            $backdropSizes = $this->getTmdbConfig()->sizes('backdrop') ?: $backdropFallback;
+        } catch (\Throwable) {
+            $posterSizes = $posterFallback;
+            $backdropSizes = $backdropFallback;
+        }
+
         return Craft::$app->getView()->renderTemplate('movie-importer/settings', [
             'settings' => $this->getSettings(),
             'mappablePaths' => MovieDetail::mappablePaths(),
             'policy' => new ImportMappingPolicy(),
+            'posterSizes' => $posterSizes,
+            'backdropSizes' => $backdropSizes,
         ]);
     }
 }
