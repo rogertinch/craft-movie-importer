@@ -319,35 +319,42 @@ final class ImportService extends Component
             return null;
         }
 
+        // A temp file now exists on disk. On success Craft moves it into the
+        // volume (and unlinks it); on any failure below it must be cleaned up,
+        // so the single `finally` owns that rather than every early return.
+        $assetId = null;
         try {
-            $folderId = $field->resolveDynamicPathToFolderId($entry);
-        } catch (Throwable $e) {
-            @unlink($downloaded->path);
-            $warnings[] = "Skipped the {$type} image: “{$field->handle}” has no resolvable upload location.";
-            return null;
-        }
+            try {
+                $folderId = $field->resolveDynamicPathToFolderId($entry);
+            } catch (Throwable $e) {
+                $warnings[] = "Skipped the {$type} image: “{$field->handle}” has no resolvable upload location.";
+                return null;
+            }
 
-        $asset = new Asset();
-        $asset->tempFilePath = $downloaded->path;
-        $asset->filename = "tmdb-{$tmdbId}-{$type}.{$downloaded->extension}";
-        $asset->newFolderId = $folderId;
-        $asset->avoidFilenameConflicts = true;
-        $asset->setScenario(Asset::SCENARIO_CREATE);
+            $asset = new Asset();
+            $asset->tempFilePath = $downloaded->path;
+            $asset->filename = "tmdb-{$tmdbId}-{$type}.{$downloaded->extension}";
+            $asset->newFolderId = $folderId;
+            $asset->avoidFilenameConflicts = true;
+            $asset->setScenario(Asset::SCENARIO_CREATE);
 
-        try {
-            $saved = Craft::$app->getElements()->saveElement($asset);
-        } catch (Throwable $e) {
-            @unlink($downloaded->path);
-            $warnings[] = "Could not save the {$type} asset: {$e->getMessage()}";
-            return null;
-        }
-        if (!$saved) {
-            @unlink($downloaded->path);
-            $warnings[] = "Could not save the {$type} asset: " . implode('; ', $this->flattenErrors($asset->getErrors()));
-            return null;
-        }
+            try {
+                $saved = Craft::$app->getElements()->saveElement($asset);
+            } catch (Throwable $e) {
+                $warnings[] = "Could not save the {$type} asset: {$e->getMessage()}";
+                return null;
+            }
+            if (!$saved) {
+                $warnings[] = "Could not save the {$type} asset: " . implode('; ', $this->flattenErrors($asset->getErrors()));
+                return null;
+            }
 
-        return (int)$asset->id;
+            return $assetId = (int)$asset->id;
+        } finally {
+            if ($assetId === null) {
+                @unlink($downloaded->path);
+            }
+        }
     }
 
     /**
