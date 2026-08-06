@@ -88,9 +88,20 @@
    Addresses) throw or silently misbehave when handed a string via
    setFieldValue() — see ImportService::applyFields(). #}
 {% set renderedHandles = [] %}
+{% set excludedHandles = [] %}
 {% if targetType %}
     {% for field in targetType.getFieldLayout().getCustomFields() %}
-        {% if not (field is instance of('craft\\base\\RelationalFieldInterface') or field is instance of('craft\\base\\ElementContainerFieldInterface')) %}
+        {% if field is instance of('craft\\base\\RelationalFieldInterface') or field is instance of('craft\\base\\ElementContainerFieldInterface') %}
+            {# A previously saved mapping onto a field type like this is
+               exactly the broken state this filter exists to prevent. It
+               must NOT be preserved by the hidden-input fallback below —
+               that would keep the bad mapping alive forever with no control
+               left in the UI to clear it. Letting it drop here is what
+               actually lets the editor recover: re-map (or leave blank) the
+               next time this field type is visible, i.e. never, so it's
+               simply gone from settings.movieMap after this save. #}
+            {% set excludedHandles = excludedHandles|merge([field.handle]) %}
+        {% else %}
             {{ forms.selectField({
                 label: field.name,
                 instructions: field.handle,
@@ -106,10 +117,13 @@
 {# savePluginSettings() replaces the whole settings node in project config
    using only the attribute keys actually present in the posted form. Any
    saved mapping whose select isn't rendered above (section/entry type not
-   picked, entry type deleted, or field type since excluded) still needs to
-   round-trip as a hidden input, or saving here would silently delete it. #}
+   picked, or entry type deleted — the three cases where targetType is null,
+   so excludedHandles stays empty and every existing handle is preserved)
+   still needs to round-trip as a hidden input, or saving here would
+   silently delete it. Handles excluded above by field type are the one
+   deliberate exception: see the comment there. #}
 {% for handle, path in settings.movieMap %}
-    {% if handle not in renderedHandles %}
+    {% if handle not in renderedHandles and handle not in excludedHandles %}
         <input type="hidden" name="movieMap[{{ handle }}]" value="{{ path }}">
     {% endif %}
 {% endfor %}

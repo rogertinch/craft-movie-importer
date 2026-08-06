@@ -64,13 +64,13 @@ class Settings extends Model
             return;
         }
 
-        // Yii::t(), not Craft::t(): the two share Yii's static $app property
-        // (declared once, in BaseYii — Craft and Yii both extend it without
-        // redeclaring), so this behaves identically once the app is
-        // bootstrapped. Craft::t() would work too, but the `Craft` global
-        // class isn't classmap-autoloadable outside a bootstrapped app, and
-        // this model's validate() must keep running under Pest, which never
-        // bootstraps one — see tests/Pest.php.
+        // Yii::t(), not Craft::t(): Craft never overrides t() — both classes
+        // inherit the identical method body from BaseYii, sharing its single
+        // static $app property — so this behaves identically once the app is
+        // bootstrapped. Under Pest, though, the global `Craft` class isn't
+        // autoloadable at all (no bootstrap ever loads it), so Craft::t()
+        // would fatal here; this model's validate() must keep running
+        // without one — see tests/Pest.php.
         $this->addError($attribute, \Yii::t('movie-importer', 'Use an environment variable reference such as {example}.', [
             'example' => '$TMDB_API_KEY',
         ]));

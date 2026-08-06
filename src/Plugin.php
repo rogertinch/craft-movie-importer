@@ -5,10 +5,13 @@ namespace tinch\movieimporter;
 use Craft;
 use craft\base\Model;
 use craft\base\Plugin as BasePlugin;
+use craft\events\RegisterUrlRulesEvent;
+use craft\web\UrlManager;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\ImportService;
 use tinch\movieimporter\tmdb\TmdbClient;
 use tinch\movieimporter\tmdb\TmdbConfig;
+use yii\base\Event;
 
 class Plugin extends BasePlugin
 {
@@ -29,6 +32,22 @@ class Plugin extends BasePlugin
         $this->setComponents([
             'import' => ImportService::class,
         ]);
+
+        Event::on(
+            UrlManager::class,
+            UrlManager::EVENT_REGISTER_CP_URL_RULES,
+            static function (RegisterUrlRulesEvent $event): void {
+                // Without this, a bare `movie-importer` CP request never
+                // reaches DefaultController: craft\web\UrlManager has no
+                // Yii-style "unmatched path becomes the route" fallback, so
+                // an unmatched request falls through to _getTemplateRoute()
+                // and renders src/templates/index.twig directly via
+                // templates/render — bypassing requireImportPermission()
+                // entirely. This rule is what makes the controller (and its
+                // permission check) the thing that actually runs.
+                $event->rules['movie-importer'] = 'movie-importer/default/index';
+            },
+        );
     }
 
     public function getImport(): ImportService
