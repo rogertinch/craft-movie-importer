@@ -78,7 +78,13 @@ class Plugin extends BasePlugin
 
     public function getImageDownloader(): ImageDownloader
     {
-        return $this->imageDownloader ??= new ImageDownloader(Craft::createGuzzleClient());
+        // Bounded timeouts: image downloads run synchronously inside the queue
+        // job, so a hung or slow TMDB image CDN would otherwise block the
+        // worker on the socket for the OS default. Craft::createGuzzleClient()
+        // sets no timeout of its own.
+        return $this->imageDownloader ??= new ImageDownloader(
+            Craft::createGuzzleClient(['timeout' => 15, 'connect_timeout' => 5]),
+        );
     }
 
     protected function createSettingsModel(): ?Model
