@@ -34,7 +34,7 @@ class ImportMovieJob extends BaseJob
     protected function defaultDescription(): ?string
     {
         return $this->movieTitle !== null
-            ? "Importing \"{$this->movieTitle}\" from TMDB"
+            ? "Importing “{$this->movieTitle}” from TMDB"
             : "Importing TMDB movie {$this->tmdbId}";
     }
 }
