@@ -5,6 +5,7 @@ namespace tinch\movieimporter\services;
 use Craft;
 use craft\elements\Asset;
 use craft\elements\Entry;
+use craft\fields\Assets;
 use craft\models\Section;
 use DateTime;
 use Throwable;
@@ -294,14 +295,19 @@ final class ImportService extends Component
      */
     private function downloadAndCreateAsset(
         Entry $entry,
-        $field,
+        Assets $field,
         int $tmdbId,
         string $type,
         string $path,
         string $size,
         array &$warnings,
     ): ?int {
-        $url = Plugin::$plugin->getTmdbConfig()->imageUrl($path, $size, $type);
+        try {
+            $url = Plugin::$plugin->getTmdbConfig()->imageUrl($path, $size, $type);
+        } catch (Throwable $e) {
+            $warnings[] = "Could not resolve the {$type} image URL: {$e->getMessage()}";
+            return null;
+        }
         if ($url === null) {
             return null;
         }
@@ -329,6 +335,7 @@ final class ImportService extends Component
         $asset->setScenario(Asset::SCENARIO_CREATE);
 
         if (!Craft::$app->getElements()->saveElement($asset)) {
+            @unlink($downloaded->path);
             $warnings[] = "Could not save the {$type} asset: " . implode('; ', $this->flattenErrors($asset->getErrors()));
             return null;
         }
