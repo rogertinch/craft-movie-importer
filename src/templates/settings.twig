@@ -78,6 +78,17 @@
     <p class="light">{{ "The saved entry type no longer exists in this section. Choose an entry type above to configure field mapping."|t('movie-importer') }}</p>
 {% endif %}
 
+{# A movie always has a title, and the import assigns it to the entry title.
+   But Entry::updateTitle() nulls the title on save when the entry type has
+   neither a title field nor a title format, so importing into such a type
+   yields silently untitled entries. Warn here — where the entry type is
+   chosen — rather than only in the queue log after the fact. #}
+{% if targetType and not policy.storesTitle(targetType) %}
+    <blockquote class="note warning">
+        {{ "The “{name}” entry type has no title field or title format, so imported movies will have no title. Add a Title field to this entry type (or set a title format) so the movie title can be saved."|t('movie-importer', { name: targetType.name }) }}
+    </blockquote>
+{% endif %}
+
 {% set pathOptions = [{ label: '—', value: '' }] %}
 {% for path, label in mappablePaths %}
     {% set pathOptions = pathOptions|merge([{ label: label, value: path }]) %}
@@ -91,7 +102,7 @@
 {% set excludedHandles = [] %}
 {% if targetType %}
     {% for field in targetType.getFieldLayout().getCustomFields() %}
-        {% if field is instance of('craft\\base\\RelationalFieldInterface') or field is instance of('craft\\base\\ElementContainerFieldInterface') %}
+        {% if not policy.isScalarMappable(field) %}
             {# A previously saved mapping onto a field type like this is
                exactly the broken state this filter exists to prevent. It
                must NOT be preserved by the hidden-input fallback below —

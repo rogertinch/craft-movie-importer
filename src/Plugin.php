@@ -8,7 +8,9 @@ use craft\base\Plugin as BasePlugin;
 use craft\events\RegisterUrlRulesEvent;
 use craft\web\UrlManager;
 use tinch\movieimporter\models\Settings;
+use tinch\movieimporter\services\ImportMappingPolicy;
 use tinch\movieimporter\services\ImportService;
+use tinch\movieimporter\tmdb\dto\MovieDetail;
 use tinch\movieimporter\tmdb\TmdbClient;
 use tinch\movieimporter\tmdb\TmdbConfig;
 use yii\base\Event;
@@ -81,7 +83,8 @@ class Plugin extends BasePlugin
     {
         return Craft::$app->getView()->renderTemplate('movie-importer/settings', [
             'settings' => $this->getSettings(),
-            'mappablePaths' => \tinch\movieimporter\tmdb\dto\MovieDetail::mappablePaths(),
+            'mappablePaths' => MovieDetail::mappablePaths(),
+            'policy' => new ImportMappingPolicy(),
         ]);
     }
 }

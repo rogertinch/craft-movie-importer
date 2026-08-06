@@ -25,6 +25,11 @@ php craft plugin/install movie-importer
 Imported entries are created disabled so an editor can review before publishing. Only
 users with permission to save entries in the destination section can search or import.
 
+The destination entry type should have a title field (or a title format) — a movie's TMDB
+title is written to the entry title, and the settings screen warns you if the chosen entry
+type can't store one. Only scalar fields can be mapped; relational fields (Assets, Entries,
+Categories, Matrix, …) aren't offered in the mapping list.
+
 ## Attribution
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
