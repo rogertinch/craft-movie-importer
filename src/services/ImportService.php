@@ -3,9 +3,11 @@
 namespace tinch\movieimporter\services;
 
 use Craft;
+use craft\base\FieldInterface;
 use craft\elements\Asset;
 use craft\elements\Entry;
 use craft\fields\Assets;
+use craft\models\FieldLayout;
 use craft\models\Section;
 use DateTime;
 use Throwable;
@@ -149,20 +151,15 @@ final class ImportService extends Component
         $warnings = [];
 
         foreach ($values as $handle => $value) {
-            $field = $fieldLayout?->getFieldByHandle($handle);
-
+            $field = $this->resolveMappableField(
+                $fieldLayout,
+                $handle,
+                $policy->isScalarMappable(...),
+                'mapped field',
+                'a text value',
+                $warnings,
+            );
             if ($field === null) {
-                $warnings[] = "Skipped mapped field “{$handle}”: no such field on this entry type.";
-                continue;
-            }
-
-            // Mirrors the settings UI's field-type filter (settings.twig). A
-            // mapping saved while the field accepted scalars can outlive a
-            // change to a relational type; without this guard setFieldValue()
-            // would silently drop the value and the import would still report
-            // success.
-            if (!$policy->isScalarMappable($field)) {
-                $warnings[] = "Skipped mapped field “{$handle}”: its field type no longer accepts a text value.";
                 continue;
             }
 
@@ -170,6 +167,43 @@ final class ImportService extends Component
         }
 
         return $warnings;
+    }
+
+    /**
+     * Resolves a mapped field handle to its field, or records a warning and
+     * returns null. Shared by applyFields() and applyImages() so both report a
+     * missing or wrongly-typed field identically, and both mirror the settings
+     * UI's field-type filter: a mapping saved while the field was of a
+     * compatible type can outlive a change to an incompatible one, and without
+     * this guard setFieldValue() would silently drop the value while the import
+     * still reported success.
+     *
+     * @param callable(FieldInterface):bool $isMappable
+     * @param string $kind noun for the warning ("mapped field" | "image")
+     * @param string $rejectReason what the field no longer accepts ("a text value" | "an image")
+     * @param list<string> $warnings passed by reference
+     */
+    private function resolveMappableField(
+        ?FieldLayout $fieldLayout,
+        string $handle,
+        callable $isMappable,
+        string $kind,
+        string $rejectReason,
+        array &$warnings,
+    ): ?FieldInterface {
+        $field = $fieldLayout?->getFieldByHandle($handle);
+
+        if ($field === null) {
+            $warnings[] = "Skipped {$kind} “{$handle}”: no such field on this entry type.";
+            return null;
+        }
+
+        if (!$isMappable($field)) {
+            $warnings[] = "Skipped {$kind} “{$handle}”: its field type no longer accepts {$rejectReason}.";
+            return null;
+        }
+
+        return $field;
     }
 
     private function newEntry(Section $section, string $entryTypeHandle, int $siteId): ?Entry
@@ -253,13 +287,15 @@ final class ImportService extends Component
                 continue; // this movie has no image of that kind
             }
 
-            $field = $fieldLayout?->getFieldByHandle($handle);
+            $field = $this->resolveMappableField(
+                $fieldLayout,
+                $handle,
+                $policy->isImageMappable(...),
+                'image',
+                'an image',
+                $warnings,
+            );
             if ($field === null) {
-                $warnings[] = "Skipped image “{$handle}”: no such field on this entry type.";
-                continue;
-            }
-            if (!$policy->isImageMappable($field)) {
-                $warnings[] = "Skipped image “{$handle}”: its field type no longer accepts an image.";
                 continue;
             }
 

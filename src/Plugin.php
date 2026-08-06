@@ -7,6 +7,7 @@ use craft\base\Model;
 use craft\base\Plugin as BasePlugin;
 use craft\events\RegisterUrlRulesEvent;
 use craft\web\UrlManager;
+use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\ImportMappingPolicy;
 use tinch\movieimporter\services\ImportService;
@@ -111,6 +112,12 @@ class Plugin extends BasePlugin
             'policy' => new ImportMappingPolicy(),
             'posterSizes' => $posterSizes,
             'backdropSizes' => $backdropSizes,
+            // Values come from ImageMap (the single source shared with the
+            // import and LinkRecord); only the labels live here.
+            'imageTypeOptions' => [
+                ['label' => Craft::t('movie-importer', 'Poster'), 'value' => ImageMap::TYPE_POSTER],
+                ['label' => Craft::t('movie-importer', 'Backdrop'), 'value' => ImageMap::TYPE_BACKDROP],
+            ],
         ]);
     }
 }

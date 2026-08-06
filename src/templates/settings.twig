@@ -143,11 +143,9 @@
 
 <h2>{{ "Image mapping"|t('movie-importer') }}</h2>
 
-{% set imageOptions = [
-    { label: '—', value: '' },
-    { label: "Poster"|t('movie-importer'), value: 'poster' },
-    { label: "Backdrop"|t('movie-importer'), value: 'backdrop' },
-] %}
+{# imageTypeOptions is passed in from Plugin::settingsHtml(); its values come
+   from ImageMap, the single source of truth for the poster/backdrop strings. #}
+{% set imageOptions = [{ label: '—', value: '' }]|merge(imageTypeOptions) %}
 
 {% set renderedImageHandles = [] %}
 {% set excludedImageHandles = [] %}
