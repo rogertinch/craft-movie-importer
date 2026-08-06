@@ -1,5 +1,6 @@
 /vendor
 /.phpunit.cache
 /.superpowers
+/.claude
 composer.lock
 .DS_Store
