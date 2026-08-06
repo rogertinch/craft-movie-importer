@@ -92,6 +92,20 @@ final class ImportService extends Component
         // already behave: a non-null TMDB value overwrites local edits.
         $entry->title = $movie->title;
 
+        // If the destination entry type has neither a title field nor a title
+        // format, Entry::updateTitle() forces $this->title = null on save (see
+        // vendor/craftcms/cms/src/elements/Entry.php updateTitle(), the
+        // `if (!$entryType->titleFormat) { $this->title = null; }` branch), so
+        // the assignment above is silently discarded and the movie lands as a
+        // permanently untitled entry. saveElement() still returns true, so this
+        // would otherwise pass unnoticed — surface it as a warning instead.
+        $entryType = $entry->getType();
+        if (!$entryType->hasTitleField && !$entryType->titleFormat) {
+            $warnings[] = "The “{$entryType->name}” entry type has no title field or title format, " .
+                'so the movie title was not saved. Add a Title field to the entry type ' .
+                '(or set a title format) to store it.';
+        }
+
         if (!Craft::$app->getElements()->saveElement($entry)) {
             return ImportResult::failed(
                 'Entry validation failed: ' . implode('; ', $this->flattenErrors($entry->getErrors())),
@@ -111,10 +125,12 @@ final class ImportService extends Component
     }
 
     /**
-     * A mapped field can be deleted or renamed after the map is saved.
-     * Skipping an unknown handle with a warning beats letting
-     * setFieldValue() throw an UnknownPropertyException — the rest of the
-     * import still lands, and the editor is told what was dropped.
+     * A mapped field can be deleted, renamed, or retyped after the map is
+     * saved. Skipping such a handle with a warning beats letting
+     * setFieldValue() throw an UnknownPropertyException, or — for a field
+     * whose type changed to relational — silently swallowing the value while
+     * reporting success. The rest of the import still lands, and the editor is
+     * told what was dropped.
      *
      * @return list<string>
      */
@@ -122,11 +138,24 @@ final class ImportService extends Component
     {
         $values = (new MappingService())->resolveScalars($movie, $map);
         $fieldLayout = $entry->getFieldLayout();
+        $policy = new FieldMappingPolicy();
         $warnings = [];
 
         foreach ($values as $handle => $value) {
-            if ($fieldLayout === null || $fieldLayout->getFieldByHandle($handle) === null) {
+            $field = $fieldLayout?->getFieldByHandle($handle);
+
+            if ($field === null) {
                 $warnings[] = "Skipped mapped field “{$handle}”: no such field on this entry type.";
+                continue;
+            }
+
+            // Mirrors the settings UI's field-type filter (settings.twig). A
+            // mapping saved while the field accepted scalars can outlive a
+            // change to a relational type; without this guard setFieldValue()
+            // would silently drop the value and the import would still report
+            // success.
+            if (!$policy->isScalarMappable($field)) {
+                $warnings[] = "Skipped mapped field “{$handle}”: its field type no longer accepts a text value.";
                 continue;
             }
 
