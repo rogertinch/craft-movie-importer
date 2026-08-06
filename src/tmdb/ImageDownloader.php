@@ -34,6 +34,9 @@ final class ImageDownloader
 
         $path = tempnam(sys_get_temp_dir(), 'tmdb-img-');
         if ($path === false || file_put_contents($path, $body) === false) {
+            if ($path !== false) {
+                @unlink($path);
+            }
             throw new RuntimeException('Could not write downloaded image to a temp file.');
         }
 

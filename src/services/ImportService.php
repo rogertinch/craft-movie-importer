@@ -334,7 +334,14 @@ final class ImportService extends Component
         $asset->avoidFilenameConflicts = true;
         $asset->setScenario(Asset::SCENARIO_CREATE);
 
-        if (!Craft::$app->getElements()->saveElement($asset)) {
+        try {
+            $saved = Craft::$app->getElements()->saveElement($asset);
+        } catch (Throwable $e) {
+            @unlink($downloaded->path);
+            $warnings[] = "Could not save the {$type} asset: {$e->getMessage()}";
+            return null;
+        }
+        if (!$saved) {
             @unlink($downloaded->path);
             $warnings[] = "Could not save the {$type} asset: " . implode('; ', $this->flattenErrors($asset->getErrors()));
             return null;
