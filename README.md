@@ -20,8 +20,10 @@ php craft plugin/install movie-importer
 3. Set the API key to `$TMDB_API_KEY`
 4. Choose the destination section and entry type
 5. Map TMDB fields to your custom fields
+6. Open **Movie Importer** in the control panel’s main navigation to search TMDB and import a movie
 
-Imported entries are created disabled so an editor can review before publishing.
+Imported entries are created disabled so an editor can review before publishing. Only
+users with permission to save entries in the destination section can search or import.
 
 ## Attribution
 

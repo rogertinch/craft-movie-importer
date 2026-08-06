@@ -46,7 +46,26 @@ final class ImportService extends Component
     private function save(MovieDetail $movie, int $tmdbId): ImportResult
     {
         $settings = Plugin::$plugin->getSettings();
-        $siteId = Craft::$app->getSites()->getPrimarySite()->id;
+        $section = Craft::$app->getEntries()->getSectionById($settings->defaultSectionId);
+
+        if ($section === null) {
+            return ImportResult::failed('The configured destination section no longer exists.');
+        }
+
+        $primarySite = Craft::$app->getSites()->getPrimarySite();
+
+        // saveElement() throws UnsupportedSiteException when the section isn't
+        // enabled for the given site, and the broad catch around import() turns
+        // that into an opaque failure. Checking explicitly lets the operator
+        // see exactly what to fix instead of a generic error.
+        if (!in_array($primarySite->id, $section->getSiteIds(), true)) {
+            return ImportResult::failed(
+                "The “{$section->name}” section is not enabled for the primary site " .
+                "(“{$primarySite->name}”). Enable it in Settings → Sections before importing.",
+            );
+        }
+
+        $siteId = $primarySite->id;
         $link = $this->findLink($tmdbId, $siteId);
 
         // status(null) is load-bearing: new entries are created disabled, and

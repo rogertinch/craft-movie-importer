@@ -37,8 +37,42 @@ class Settings extends Model
         return [
             [['apiKey'], 'required'],
             [['apiKey', 'defaultEntryTypeHandle'], 'string'],
+            [['apiKey'], 'validateApiKeyIsEnvReference'],
             [['defaultSectionId'], 'integer'],
             [['movieMap'], 'safe'],
         ];
+    }
+
+    /**
+     * A literal key typed here is persisted into project.yaml and committed to
+     * git. Craft\helpers\App::parseEnv() only treats a whole value matching
+     * `$VAR_NAME` or `${VAR_NAME}` as an environment-variable reference (see
+     * vendor/craftcms/cms/src/helpers/App.php parseEnv()/parseNestedEnv());
+     * anything else — including a raw key — is returned unchanged and would
+     * be resolved (and stored) as-is. Requiring one of those two forms is
+     * what actually keeps the secret out of project config.
+     */
+    public function validateApiKeyIsEnvReference(string $attribute): void
+    {
+        $value = $this->$attribute;
+
+        if ($value === '') {
+            return;
+        }
+
+        if (preg_match('/^\$\w+$/', $value) === 1 || preg_match('/^\$\{\w+}$/', $value) === 1) {
+            return;
+        }
+
+        // Yii::t(), not Craft::t(): the two share Yii's static $app property
+        // (declared once, in BaseYii — Craft and Yii both extend it without
+        // redeclaring), so this behaves identically once the app is
+        // bootstrapped. Craft::t() would work too, but the `Craft` global
+        // class isn't classmap-autoloadable outside a bootstrapped app, and
+        // this model's validate() must keep running under Pest, which never
+        // bootstraps one — see tests/Pest.php.
+        $this->addError($attribute, \Yii::t('movie-importer', 'Use an environment variable reference such as {example}.', [
+            'example' => '$TMDB_API_KEY',
+        ]));
     }
 }

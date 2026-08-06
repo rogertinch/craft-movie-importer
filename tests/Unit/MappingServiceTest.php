@@ -48,3 +48,17 @@ it('maps one tmdb value to several fields', function () {
     expect($resolved['a'])->toBe('Fight Club');
     expect($resolved['b'])->toBe('Fight Club');
 });
+
+it('maps a zero vote_average rather than treating it as empty', function () {
+    // vote_average of 0.0 is a real value for an unrated film. resolveScalars()
+    // uses a strict `=== null` check specifically so a regression to
+    // empty()/!$value (both of which treat 0.0 as "nothing") can't silently
+    // start dropping this field.
+    $movie = MovieDetail::fromArray(['id' => 1, 'title' => 'Unrated', 'vote_average' => 0]);
+    $map = FieldMap::fromArray(['rating' => 'vote_average']);
+
+    $resolved = (new MappingService())->resolveScalars($movie, $map);
+
+    expect($resolved)->toHaveKey('rating');
+    expect($resolved['rating'])->toBe(0.0);
+});

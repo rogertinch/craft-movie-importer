@@ -19,3 +19,26 @@ it('requires an api key to validate', function () {
     expect($settings->validate())->toBeFalse();
     expect($settings->getErrors('apiKey'))->not->toBeEmpty();
 });
+
+it('rejects a literal api key so it cannot reach project config', function () {
+    $settings = new Settings();
+    $settings->apiKey = 'sk-live-abc123';
+
+    expect($settings->validate())->toBeFalse();
+    expect($settings->getErrors('apiKey'))->not->toBeEmpty();
+    expect($settings->getErrors('apiKey')[0])->toContain('$TMDB_API_KEY');
+});
+
+it('accepts the $VAR_NAME env reference form', function () {
+    $settings = new Settings();
+    $settings->apiKey = '$TMDB_API_KEY';
+
+    expect($settings->validate())->toBeTrue();
+});
+
+it('accepts the ${VAR_NAME} env reference form', function () {
+    $settings = new Settings();
+    $settings->apiKey = '${TMDB_API_KEY}';
+
+    expect($settings->validate())->toBeTrue();
+});

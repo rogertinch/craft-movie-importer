@@ -1,5 +1,9 @@
 {% import "_includes/forms" as forms %}
 
+<p class="light">
+    {{ "This product uses the TMDB API but is not endorsed or certified by TMDB."|t('movie-importer') }}
+</p>
+
 {{ forms.autosuggestField({
     label: "TMDB API key"|t('movie-importer'),
     instructions: "Set this to an environment variable such as $TMDB_API_KEY."|t('movie-importer'),
@@ -54,23 +58,39 @@
 
 <h2>{{ "Field mapping"|t('movie-importer') }}</h2>
 
-{% if not selectedSection or not settings.defaultEntryTypeHandle %}
-    <p class="light">{{ "Select a section to configure field mapping."|t('movie-importer') }}</p>
-{% else %}
-    {% set targetType = null %}
+{# Resolve the saved entry type (if any) up front so the same variable drives
+   both the explanatory copy below and the mapping loop — the two used to be
+   decided by separate conditionals that could disagree. #}
+{% set targetType = null %}
+{% if selectedSection and settings.defaultEntryTypeHandle %}
     {% for entryType in selectedSection.getEntryTypes() %}
         {% if entryType.handle == settings.defaultEntryTypeHandle %}
             {% set targetType = entryType %}
         {% endif %}
     {% endfor %}
+{% endif %}
 
-    {% set pathOptions = [{ label: '—', value: '' }] %}
-    {% for path, label in mappablePaths %}
-        {% set pathOptions = pathOptions|merge([{ label: label, value: path }]) %}
-    {% endfor %}
+{% if not selectedSection %}
+    <p class="light">{{ "Select a section to configure field mapping."|t('movie-importer') }}</p>
+{% elseif not settings.defaultEntryTypeHandle %}
+    <p class="light">{{ "Select an entry type to configure field mapping."|t('movie-importer') }}</p>
+{% elseif not targetType %}
+    <p class="light">{{ "The saved entry type no longer exists in this section. Choose an entry type above to configure field mapping."|t('movie-importer') }}</p>
+{% endif %}
 
-    {% if targetType %}
-        {% for field in targetType.getFieldLayout().getCustomFields() %}
+{% set pathOptions = [{ label: '—', value: '' }] %}
+{% for path, label in mappablePaths %}
+    {% set pathOptions = pathOptions|merge([{ label: label, value: path }]) %}
+{% endfor %}
+
+{# Fields able to accept a plain scalar value. Relational fields (Assets,
+   Categories, Entries, Tags, Users, Link) and container fields (Matrix,
+   Addresses) throw or silently misbehave when handed a string via
+   setFieldValue() — see ImportService::applyFields(). #}
+{% set renderedHandles = [] %}
+{% if targetType %}
+    {% for field in targetType.getFieldLayout().getCustomFields() %}
+        {% if not (field is instance of('craft\\base\\RelationalFieldInterface') or field is instance of('craft\\base\\ElementContainerFieldInterface')) %}
             {{ forms.selectField({
                 label: field.name,
                 instructions: field.handle,
@@ -78,6 +98,18 @@
                 options: pathOptions,
                 value: settings.movieMap[field.handle] ?? '',
             }) }}
-        {% endfor %}
-    {% endif %}
+            {% set renderedHandles = renderedHandles|merge([field.handle]) %}
+        {% endif %}
+    {% endfor %}
 {% endif %}
+
+{# savePluginSettings() replaces the whole settings node in project config
+   using only the attribute keys actually present in the posted form. Any
+   saved mapping whose select isn't rendered above (section/entry type not
+   picked, entry type deleted, or field type since excluded) still needs to
+   round-trip as a hidden input, or saving here would silently delete it. #}
+{% for handle, path in settings.movieMap %}
+    {% if handle not in renderedHandles %}
+        <input type="hidden" name="movieMap[{{ handle }}]" value="{{ path }}">
+    {% endif %}
+{% endfor %}

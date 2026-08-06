@@ -38,3 +38,15 @@ it('tolerates a response missing every optional key', function () {
     expect($movie->genres)->toBe([]);
     expect($movie->get('tagline'))->toBeNull();
 });
+
+it('resolves every path mappablePaths() advertises, on a fully populated movie', function () {
+    // mappablePaths() (the UI's offered list) and get()'s match arms (the
+    // resolver) are two independently hardcoded lists. If a path is added to
+    // one and not the other, the mapping UI silently writes null for it on
+    // every import. This test is what keeps them honest.
+    $movie = MovieDetail::fromArray(detailFixture());
+
+    foreach (array_keys(MovieDetail::mappablePaths()) as $path) {
+        expect($movie->get($path))->not->toBeNull();
+    }
+});
