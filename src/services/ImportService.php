@@ -10,6 +10,7 @@ use craft\models\Section;
 use DateTime;
 use Throwable;
 use tinch\movieimporter\models\FieldMap;
+use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\ImportResult;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\Plugin;
@@ -244,10 +245,9 @@ final class ImportService extends Component
             LinkRecord::TYPE_BACKDROP => ['path' => $movie->backdropPath, 'size' => $settings->backdropSize],
         ];
 
-        foreach ($settings->imageMap as $handle => $type) {
-            if (!isset($specs[$type])) {
-                continue; // unknown image type in a stale map
-            }
+        // ImageMap filters the raw settings to known types (poster/backdrop),
+        // so $specs[$type] below is always defined — no stale-type guard needed.
+        foreach (ImageMap::fromArray($settings->imageMap)->toArray() as $handle => $type) {
             $spec = $specs[$type];
             if ($spec['path'] === null) {
                 continue; // this movie has no image of that kind
