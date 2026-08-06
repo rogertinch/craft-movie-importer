@@ -2,19 +2,17 @@
 
 namespace tinch\movieimporter\controllers;
 
-use craft\web\Controller;
 use tinch\movieimporter\jobs\ImportMovieJob;
 use yii\web\Response;
 
-class ImportController extends Controller
+class ImportController extends BaseController
 {
-    protected array|int|bool $allowAnonymous = false;
-
     public function actionIndex(): Response
     {
         $this->requirePostRequest();
         $this->requireAcceptsJson();
         $this->requireCpRequest();
+        $this->requireImportPermission();
 
         $tmdbId = (int)$this->request->getRequiredBodyParam('tmdbId');
         $title = $this->request->getBodyParam('title');
