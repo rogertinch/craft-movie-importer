@@ -83,7 +83,7 @@
    neither a title field nor a title format, so importing into such a type
    yields silently untitled entries. Warn here — where the entry type is
    chosen — rather than only in the queue log after the fact. #}
-{% if targetType and not targetType.hasTitleField and targetType.titleFormat is empty %}
+{% if targetType and not policy.storesTitle(targetType) %}
     <blockquote class="note warning">
         {{ "The “{name}” entry type has no title field or title format, so imported movies will have no title. Add a Title field to this entry type (or set a title format) so the movie title can be saved."|t('movie-importer', { name: targetType.name }) }}
     </blockquote>

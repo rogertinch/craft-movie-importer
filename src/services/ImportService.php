@@ -86,21 +86,21 @@ final class ImportService extends Component
             }
         }
 
-        $warnings = $this->applyFields($entry, $movie, FieldMap::fromArray($settings->movieMap));
+        $policy = new ImportMappingPolicy();
+        $warnings = $this->applyFields($entry, $movie, FieldMap::fromArray($settings->movieMap), $policy);
 
         // TMDB owns the title on every import, matching how mapped fields
         // already behave: a non-null TMDB value overwrites local edits.
         $entry->title = $movie->title;
 
-        // If the destination entry type has neither a title field nor a title
-        // format, Entry::updateTitle() forces $this->title = null on save (see
-        // vendor/craftcms/cms/src/elements/Entry.php updateTitle(), the
-        // `if (!$entryType->titleFormat) { $this->title = null; }` branch), so
+        // If the entry type can't retain a title (no title field, no title
+        // format), Entry::updateTitle() forces $this->title = null on save, so
         // the assignment above is silently discarded and the movie lands as a
         // permanently untitled entry. saveElement() still returns true, so this
-        // would otherwise pass unnoticed — surface it as a warning instead.
+        // would otherwise pass unnoticed — surface it as a warning instead. The
+        // settings UI checks the same policy, so it warns on the same types.
         $entryType = $entry->getType();
-        if (!$entryType->hasTitleField && !$entryType->titleFormat) {
+        if (!$policy->storesTitle($entryType)) {
             $warnings[] = "The “{$entryType->name}” entry type has no title field or title format, " .
                 'so the movie title was not saved. Add a Title field to the entry type ' .
                 '(or set a title format) to store it.';
@@ -134,11 +134,10 @@ final class ImportService extends Component
      *
      * @return list<string>
      */
-    private function applyFields(Entry $entry, MovieDetail $movie, FieldMap $map): array
+    private function applyFields(Entry $entry, MovieDetail $movie, FieldMap $map, ImportMappingPolicy $policy): array
     {
         $values = (new MappingService())->resolveScalars($movie, $map);
         $fieldLayout = $entry->getFieldLayout();
-        $policy = new FieldMappingPolicy();
         $warnings = [];
 
         foreach ($values as $handle => $value) {
