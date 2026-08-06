@@ -17,6 +17,17 @@ function configWithResponses(array $responses): TmdbConfig
     return new TmdbConfig($client);
 }
 
+function makeConfigWith(array $fakeConfig): TmdbConfig
+{
+    // Create a client with a handler that will never be called (cache intercepts)
+    $stack = HandlerStack::create(new MockHandler([]));
+    $client = new TmdbClient(new Client(['handler' => $stack]), 'test-key');
+
+    $cache = fn(string $key, callable $generate) => $fakeConfig;
+
+    return new TmdbConfig($client, $cache);
+}
+
 it('builds an absolute image url', function () {
     $config = configWithResponses([new Response(200, [], CONFIG_BODY)]);
 
@@ -45,4 +56,34 @@ it('fetches configuration only once', function () {
     $config->imageUrl('/b.jpg');
 
     expect($config->imageUrl('/c.jpg'))->toBe('https://image.tmdb.org/t/p/w500/c.jpg');
+});
+
+it('validates a backdrop size against backdrop_sizes, not poster_sizes', function () {
+    $config = makeConfigWith([
+        'images' => [
+            'secure_base_url' => 'https://img/t/p/',
+            'poster_sizes' => ['w780', 'original'],
+            'backdrop_sizes' => ['w1280', 'original'],
+        ],
+    ]);
+    expect($config->imageUrl('/b.jpg', 'w1280', 'backdrop'))->toBe('https://img/t/p/w1280/b.jpg');
+});
+
+it('falls back to original when the size is not offered for that group', function () {
+    $config = makeConfigWith([
+        'images' => [
+            'secure_base_url' => 'https://img/t/p/',
+            'poster_sizes' => ['w780', 'original'],
+            'backdrop_sizes' => ['w1280', 'original'],
+        ],
+    ]);
+    // w1280 is a backdrop size, not a poster size → falls back to original
+    expect($config->imageUrl('/p.jpg', 'w1280', 'poster'))->toBe('https://img/t/p/original/p.jpg');
+});
+
+it('exposes the size list for a group', function () {
+    $config = makeConfigWith([
+        'images' => ['backdrop_sizes' => ['w300', 'w1280', 'original']],
+    ]);
+    expect($config->sizes('backdrop'))->toBe(['w300', 'w1280', 'original']);
 });

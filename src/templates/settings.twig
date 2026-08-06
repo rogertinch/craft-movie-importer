@@ -138,3 +138,67 @@
         <input type="hidden" name="movieMap[{{ handle }}]" value="{{ path }}">
     {% endif %}
 {% endfor %}
+
+<hr>
+
+<h2>{{ "Image mapping"|t('movie-importer') }}</h2>
+
+{# imageTypeOptions is passed in from Plugin::settingsHtml(); its values come
+   from ImageMap, the single source of truth for the poster/backdrop strings. #}
+{% set imageOptions = [{ label: '—', value: '' }]|merge(imageTypeOptions) %}
+
+{% set renderedImageHandles = [] %}
+{% set excludedImageHandles = [] %}
+{% if targetType %}
+    {% for field in targetType.getFieldLayout().getCustomFields() %}
+        {% if policy.isImageMappable(field) %}
+            {{ forms.selectField({
+                label: field.name,
+                instructions: field.handle,
+                name: 'imageMap[' ~ field.handle ~ ']',
+                options: imageOptions,
+                value: settings.imageMap[field.handle] ?? '',
+            }) }}
+            {% set renderedImageHandles = renderedImageHandles|merge([field.handle]) %}
+        {% else %}
+            {# A previously saved mapping onto a field type like this is
+               exactly the broken state this filter exists to prevent. It
+               must NOT be preserved by the hidden-input fallback below —
+               that would keep the bad mapping alive forever with no control
+               left in the UI to clear it. Letting it drop here is what
+               actually lets the editor recover: re-map (or leave blank) the
+               next time this field type is visible, i.e. never, so it's
+               simply gone from settings.imageMap after this save. #}
+            {% set excludedImageHandles = excludedImageHandles|merge([field.handle]) %}
+        {% endif %}
+    {% endfor %}
+
+    {% if renderedImageHandles is empty %}
+        <p class="light">{{ "This entry type has no Assets fields. Add one to import posters or backdrops."|t('movie-importer') }}</p>
+    {% endif %}
+{% endif %}
+
+{% for handle, type in settings.imageMap %}
+    {% if handle not in renderedImageHandles and handle not in excludedImageHandles %}
+        <input type="hidden" name="imageMap[{{ handle }}]" value="{{ type }}">
+    {% endif %}
+{% endfor %}
+
+{% set posterSizeOptions = [] %}
+{% for s in posterSizes %}{% set posterSizeOptions = posterSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
+{% set backdropSizeOptions = [] %}
+{% for s in backdropSizes %}{% set backdropSizeOptions = backdropSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
+
+{{ forms.selectField({
+    label: "Poster size"|t('movie-importer'),
+    name: 'posterSize',
+    options: posterSizeOptions,
+    value: settings.posterSize,
+}) }}
+
+{{ forms.selectField({
+    label: "Backdrop size"|t('movie-importer'),
+    name: 'backdropSize',
+    options: backdropSizeOptions,
+    value: settings.backdropSize,
+}) }}

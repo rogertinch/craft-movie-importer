@@ -42,3 +42,24 @@ it('accepts the ${VAR_NAME} env reference form', function () {
 
     expect($settings->validate())->toBeTrue();
 });
+
+it('defaults the image sizes and map', function () {
+    $settings = new Settings();
+    expect($settings->posterSize)->toBe('w780')
+        ->and($settings->backdropSize)->toBe('w1280')
+        ->and($settings->imageMap)->toBe([]);
+});
+
+it('validates string sizes when assigned valid values', function () {
+    $settings = new Settings();
+    $settings->apiKey = '$TMDB_API_KEY';
+    $settings->posterSize = 'w780';
+    $settings->backdropSize = 'original';
+    expect($settings->validate())->toBeTrue();
+});
+
+it('allows mass assignment of the image map via the safe rule', function () {
+    $settings = new Settings();
+    $settings->setAttributes(['imageMap' => ['moviePoster' => 'poster']]);
+    expect($settings->imageMap)->toBe(['moviePoster' => 'poster']);
+});

@@ -21,7 +21,7 @@ final class TmdbConfig
      * TMDB documents that base URLs and available sizes come from the
      * configuration endpoint rather than being hardcoded.
      */
-    public function imageUrl(?string $path, string $size = 'w500'): ?string
+    public function imageUrl(?string $path, string $size = 'w500', string $group = 'poster'): ?string
     {
         if ($path === null || $path === '') {
             return null;
@@ -29,13 +29,23 @@ final class TmdbConfig
 
         $images = $this->config()['images'] ?? [];
         $base = $images['secure_base_url'] ?? 'https://image.tmdb.org/t/p/';
-        $available = $images['poster_sizes'] ?? [];
+        $available = $images["{$group}_sizes"] ?? [];
 
         if (!in_array($size, $available, true)) {
             $size = 'original';
         }
 
         return $base . $size . $path;
+    }
+
+    /**
+     * The image size names TMDB offers for a group ('poster' or 'backdrop').
+     *
+     * @return list<string>
+     */
+    public function sizes(string $group): array
+    {
+        return array_values($this->config()['images']["{$group}_sizes"] ?? []);
     }
 
     private function config(): array

@@ -3,11 +3,16 @@
 namespace tinch\movieimporter\services;
 
 use Craft;
+use craft\base\FieldInterface;
+use craft\elements\Asset;
 use craft\elements\Entry;
+use craft\fields\Assets;
+use craft\models\FieldLayout;
 use craft\models\Section;
 use DateTime;
 use Throwable;
 use tinch\movieimporter\models\FieldMap;
+use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\ImportResult;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\Plugin;
@@ -89,6 +94,11 @@ final class ImportService extends Component
         $policy = new ImportMappingPolicy();
         $warnings = $this->applyFields($entry, $movie, FieldMap::fromArray($settings->movieMap), $policy);
 
+        $warnings = array_merge(
+            $warnings,
+            $this->applyImages($entry, $movie, $tmdbId, $siteId, $settings, $policy),
+        );
+
         // TMDB owns the title on every import, matching how mapped fields
         // already behave: a non-null TMDB value overwrites local edits.
         $entry->title = $movie->title;
@@ -141,20 +151,15 @@ final class ImportService extends Component
         $warnings = [];
 
         foreach ($values as $handle => $value) {
-            $field = $fieldLayout?->getFieldByHandle($handle);
-
+            $field = $this->resolveMappableField(
+                $fieldLayout,
+                $handle,
+                $policy->isScalarMappable(...),
+                'mapped field',
+                'a text value',
+                $warnings,
+            );
             if ($field === null) {
-                $warnings[] = "Skipped mapped field “{$handle}”: no such field on this entry type.";
-                continue;
-            }
-
-            // Mirrors the settings UI's field-type filter (settings.twig). A
-            // mapping saved while the field accepted scalars can outlive a
-            // change to a relational type; without this guard setFieldValue()
-            // would silently drop the value and the import would still report
-            // success.
-            if (!$policy->isScalarMappable($field)) {
-                $warnings[] = "Skipped mapped field “{$handle}”: its field type no longer accepts a text value.";
                 continue;
             }
 
@@ -162,6 +167,43 @@ final class ImportService extends Component
         }
 
         return $warnings;
+    }
+
+    /**
+     * Resolves a mapped field handle to its field, or records a warning and
+     * returns null. Shared by applyFields() and applyImages() so both report a
+     * missing or wrongly-typed field identically, and both mirror the settings
+     * UI's field-type filter: a mapping saved while the field was of a
+     * compatible type can outlive a change to an incompatible one, and without
+     * this guard setFieldValue() would silently drop the value while the import
+     * still reported success.
+     *
+     * @param callable(FieldInterface):bool $isMappable
+     * @param string $kind noun for the warning ("mapped field" | "image")
+     * @param string $rejectReason what the field no longer accepts ("a text value" | "an image")
+     * @param list<string> $warnings passed by reference
+     */
+    private function resolveMappableField(
+        ?FieldLayout $fieldLayout,
+        string $handle,
+        callable $isMappable,
+        string $kind,
+        string $rejectReason,
+        array &$warnings,
+    ): ?FieldInterface {
+        $field = $fieldLayout?->getFieldByHandle($handle);
+
+        if ($field === null) {
+            $warnings[] = "Skipped {$kind} “{$handle}”: no such field on this entry type.";
+            return null;
+        }
+
+        if (!$isMappable($field)) {
+            $warnings[] = "Skipped {$kind} “{$handle}”: its field type no longer accepts {$rejectReason}.";
+            return null;
+        }
+
+        return $field;
     }
 
     private function newEntry(Section $section, string $entryTypeHandle, int $siteId): ?Entry
@@ -181,11 +223,11 @@ final class ImportService extends Component
         return null;
     }
 
-    private function findLink(int $tmdbId, int $siteId): ?LinkRecord
+    private function findLink(int $tmdbId, int $siteId, string $type = LinkRecord::TYPE_MOVIE): ?LinkRecord
     {
         return LinkRecord::findOne([
             'tmdbId' => $tmdbId,
-            'type' => LinkRecord::TYPE_MOVIE,
+            'type' => $type,
             'siteId' => $siteId,
         ]);
     }
@@ -196,16 +238,159 @@ final class ImportService extends Component
      * DateTimeInterface to UTC but passes a 'Y-m-d H:i:s' string through raw —
      * storing site-local time in a UTC column on any non-UTC install.
      */
-    private function writeLink(int $tmdbId, int $elementId, int $siteId, ?LinkRecord $existing): bool
-    {
+    private function writeLink(
+        int $tmdbId,
+        int $elementId,
+        int $siteId,
+        ?LinkRecord $existing,
+        string $type = LinkRecord::TYPE_MOVIE,
+    ): bool {
         $link = $existing ?? new LinkRecord();
         $link->tmdbId = $tmdbId;
         $link->elementId = $elementId;
-        $link->type = LinkRecord::TYPE_MOVIE;
+        $link->type = $type;
         $link->siteId = $siteId;
         $link->lastImported = new DateTime();
 
         return $link->save();
+    }
+
+    /**
+     * Downloads mapped poster/backdrop images and relates them to the entry.
+     * Images are downloaded once: a links row (type poster/backdrop) records the
+     * asset, and a re-import with a still-existing asset re-relates it without
+     * re-downloading. Every failure is a warning — the entry still saves.
+     *
+     * @return list<string>
+     */
+    private function applyImages(
+        Entry $entry,
+        MovieDetail $movie,
+        int $tmdbId,
+        int $siteId,
+        Settings $settings,
+        ImportMappingPolicy $policy,
+    ): array {
+        $warnings = [];
+        $fieldLayout = $entry->getFieldLayout();
+
+        $specs = [
+            LinkRecord::TYPE_POSTER => ['path' => $movie->posterPath, 'size' => $settings->posterSize],
+            LinkRecord::TYPE_BACKDROP => ['path' => $movie->backdropPath, 'size' => $settings->backdropSize],
+        ];
+
+        // ImageMap filters the raw settings to known types (poster/backdrop),
+        // so $specs[$type] below is always defined — no stale-type guard needed.
+        foreach (ImageMap::fromArray($settings->imageMap)->toArray() as $handle => $type) {
+            $spec = $specs[$type];
+            if ($spec['path'] === null) {
+                continue; // this movie has no image of that kind
+            }
+
+            $field = $this->resolveMappableField(
+                $fieldLayout,
+                $handle,
+                $policy->isImageMappable(...),
+                'image',
+                'an image',
+                $warnings,
+            );
+            if ($field === null) {
+                continue;
+            }
+
+            // Dedup: reuse an existing asset if its links row and element survive.
+            $existing = $this->findLink($tmdbId, $siteId, $type);
+            if ($existing !== null) {
+                $asset = Asset::find()->id($existing->elementId)->siteId($siteId)->status(null)->one();
+                if ($asset !== null) {
+                    $entry->setFieldValue($handle, [$asset->id]);
+                    continue;
+                }
+            }
+
+            $assetId = $this->downloadAndCreateAsset($entry, $field, $tmdbId, $type, $spec['path'], $spec['size'], $warnings);
+            if ($assetId === null) {
+                continue; // a warning was already recorded
+            }
+
+            if (!$this->writeLink($tmdbId, $assetId, $siteId, $existing, $type)) {
+                $warnings[] = "Saved the {$type} asset but could not record its link; re-import may duplicate it.";
+            }
+            $entry->setFieldValue($handle, [$assetId]);
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * Downloads one image and creates a Craft asset in the field's own upload
+     * folder. Returns the new asset id, or null after recording a warning.
+     *
+     * @param list<string> $warnings passed by reference
+     */
+    private function downloadAndCreateAsset(
+        Entry $entry,
+        Assets $field,
+        int $tmdbId,
+        string $type,
+        string $path,
+        string $size,
+        array &$warnings,
+    ): ?int {
+        try {
+            $url = Plugin::$plugin->getTmdbConfig()->imageUrl($path, $size, $type);
+        } catch (Throwable $e) {
+            $warnings[] = "Could not resolve the {$type} image URL: {$e->getMessage()}";
+            return null;
+        }
+        if ($url === null) {
+            return null;
+        }
+
+        try {
+            $downloaded = Plugin::$plugin->getImageDownloader()->download($url);
+        } catch (Throwable $e) {
+            $warnings[] = "Could not download the {$type} image: {$e->getMessage()}";
+            return null;
+        }
+
+        // A temp file now exists on disk. On success Craft moves it into the
+        // volume (and unlinks it); on any failure below it must be cleaned up,
+        // so the single `finally` owns that rather than every early return.
+        $assetId = null;
+        try {
+            try {
+                $folderId = $field->resolveDynamicPathToFolderId($entry);
+            } catch (Throwable $e) {
+                $warnings[] = "Skipped the {$type} image: “{$field->handle}” has no resolvable upload location.";
+                return null;
+            }
+
+            $asset = new Asset();
+            $asset->tempFilePath = $downloaded->path;
+            $asset->filename = "tmdb-{$tmdbId}-{$type}.{$downloaded->extension}";
+            $asset->newFolderId = $folderId;
+            $asset->avoidFilenameConflicts = true;
+            $asset->setScenario(Asset::SCENARIO_CREATE);
+
+            try {
+                $saved = Craft::$app->getElements()->saveElement($asset);
+            } catch (Throwable $e) {
+                $warnings[] = "Could not save the {$type} asset: {$e->getMessage()}";
+                return null;
+            }
+            if (!$saved) {
+                $warnings[] = "Could not save the {$type} asset: " . implode('; ', $this->flattenErrors($asset->getErrors()));
+                return null;
+            }
+
+            return $assetId = (int)$asset->id;
+        } finally {
+            if ($assetId === null) {
+                @unlink($downloaded->path);
+            }
+        }
     }
 
     /**

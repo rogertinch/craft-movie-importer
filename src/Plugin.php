@@ -7,10 +7,12 @@ use craft\base\Model;
 use craft\base\Plugin as BasePlugin;
 use craft\events\RegisterUrlRulesEvent;
 use craft\web\UrlManager;
+use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\ImportMappingPolicy;
 use tinch\movieimporter\services\ImportService;
 use tinch\movieimporter\tmdb\dto\MovieDetail;
+use tinch\movieimporter\tmdb\ImageDownloader;
 use tinch\movieimporter\tmdb\TmdbClient;
 use tinch\movieimporter\tmdb\TmdbConfig;
 use yii\base\Event;
@@ -25,6 +27,7 @@ class Plugin extends BasePlugin
 
     private ?TmdbClient $tmdb = null;
     private ?TmdbConfig $tmdbConfig = null;
+    private ?ImageDownloader $imageDownloader = null;
 
     public function init(): void
     {
@@ -74,6 +77,17 @@ class Plugin extends BasePlugin
         );
     }
 
+    public function getImageDownloader(): ImageDownloader
+    {
+        // Bounded timeouts: image downloads run synchronously inside the queue
+        // job, so a hung or slow TMDB image CDN would otherwise block the
+        // worker on the socket for the OS default. Craft::createGuzzleClient()
+        // sets no timeout of its own.
+        return $this->imageDownloader ??= new ImageDownloader(
+            Craft::createGuzzleClient(['timeout' => 15, 'connect_timeout' => 5]),
+        );
+    }
+
     protected function createSettingsModel(): ?Model
     {
         return new Settings();
@@ -81,10 +95,29 @@ class Plugin extends BasePlugin
 
     protected function settingsHtml(): ?string
     {
+        static $posterFallback = ['w92', 'w154', 'w185', 'w342', 'w500', 'w780', 'original'];
+        static $backdropFallback = ['w300', 'w780', 'w1280', 'original'];
+
+        try {
+            $posterSizes = $this->getTmdbConfig()->sizes('poster') ?: $posterFallback;
+            $backdropSizes = $this->getTmdbConfig()->sizes('backdrop') ?: $backdropFallback;
+        } catch (\Throwable) {
+            $posterSizes = $posterFallback;
+            $backdropSizes = $backdropFallback;
+        }
+
         return Craft::$app->getView()->renderTemplate('movie-importer/settings', [
             'settings' => $this->getSettings(),
             'mappablePaths' => MovieDetail::mappablePaths(),
             'policy' => new ImportMappingPolicy(),
+            'posterSizes' => $posterSizes,
+            'backdropSizes' => $backdropSizes,
+            // Values come from ImageMap (the single source shared with the
+            // import and LinkRecord); only the labels live here.
+            'imageTypeOptions' => [
+                ['label' => Craft::t('movie-importer', 'Poster'), 'value' => ImageMap::TYPE_POSTER],
+                ['label' => Craft::t('movie-importer', 'Backdrop'), 'value' => ImageMap::TYPE_BACKDROP],
+            ],
         ]);
     }
 }
