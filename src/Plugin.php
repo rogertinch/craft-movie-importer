@@ -5,10 +5,13 @@ namespace tinch\movieimporter;
 use Craft;
 use craft\base\Model;
 use craft\base\Plugin as BasePlugin;
+use craft\events\RegisterUrlRulesEvent;
+use craft\web\UrlManager;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\ImportService;
 use tinch\movieimporter\tmdb\TmdbClient;
 use tinch\movieimporter\tmdb\TmdbConfig;
+use yii\base\Event;
 
 class Plugin extends BasePlugin
 {
@@ -28,6 +31,15 @@ class Plugin extends BasePlugin
         $this->setComponents([
             'import' => ImportService::class,
         ]);
+
+        Event::on(
+            UrlManager::class,
+            UrlManager::EVENT_REGISTER_CP_URL_RULES,
+            static function (RegisterUrlRulesEvent $event): void {
+                $event->rules['movie-importer/search'] = 'movie-importer/search/index';
+                $event->rules['movie-importer/import'] = 'movie-importer/import/index';
+            },
+        );
     }
 
     public function getImport(): ImportService

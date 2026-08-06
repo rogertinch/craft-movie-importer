@@ -1,0 +1,69 @@
+{% import "_includes/forms" as forms %}
+
+<div id="movie-importer-search" class="pane">
+    {{ forms.text({
+        id: 'movie-importer-query',
+        placeholder: 'Search TMDB by title'|t('movie-importer'),
+        autocomplete: false,
+    }) }}
+
+    <ul id="movie-importer-results" class="elements"></ul>
+</div>
+
+{% js %}
+(function () {
+    const input = document.getElementById('movie-importer-query');
+    const list = document.getElementById('movie-importer-results');
+    let timer = null;
+
+    function render(results) {
+        list.innerHTML = '';
+
+        results.forEach(function (result) {
+            const li = document.createElement('li');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn';
+            button.textContent = result.year
+                ? result.title + ' (' + result.year + ')'
+                : result.title;
+
+            button.addEventListener('click', function () {
+                button.disabled = true;
+                Craft.sendActionRequest('POST', 'movie-importer/import', {
+                    data: { tmdbId: result.tmdbId, title: result.title },
+                }).then(function (response) {
+                    Craft.cp.displayNotice(response.data.message);
+                }).catch(function (error) {
+                    Craft.cp.displayError(error.response.data.message);
+                    button.disabled = false;
+                });
+            });
+
+            li.appendChild(button);
+            list.appendChild(li);
+        });
+    }
+
+    input.addEventListener('input', function () {
+        window.clearTimeout(timer);
+        const query = input.value.trim();
+
+        if (query.length < 2) {
+            list.innerHTML = '';
+            return;
+        }
+
+        // TMDB is rate limited; do not fire on every keystroke.
+        timer = window.setTimeout(function () {
+            Craft.sendActionRequest('POST', 'movie-importer/search', {
+                data: { query: query },
+            }).then(function (response) {
+                render(response.data.results);
+            }).catch(function (error) {
+                Craft.cp.displayError(error.response.data.message);
+            });
+        }, 350);
+    });
+})();
+{% endjs %}
