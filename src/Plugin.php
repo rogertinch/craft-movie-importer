@@ -61,6 +61,7 @@ class Plugin extends BasePlugin
     {
         return Craft::$app->getView()->renderTemplate('movie-importer/settings', [
             'settings' => $this->getSettings(),
+            'mappablePaths' => \tinch\movieimporter\tmdb\dto\MovieDetail::mappablePaths(),
         ]);
     }
 }

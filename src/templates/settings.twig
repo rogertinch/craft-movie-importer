@@ -1,0 +1,83 @@
+{% import "_includes/forms" as forms %}
+
+{{ forms.autosuggestField({
+    label: "TMDB API key"|t('movie-importer'),
+    instructions: "Set this to an environment variable such as $TMDB_API_KEY."|t('movie-importer'),
+    id: 'apiKey',
+    name: 'apiKey',
+    value: settings.apiKey,
+    suggestEnvVars: true,
+    required: true,
+    errors: settings.getErrors('apiKey'),
+}) }}
+
+{% set sectionOptions = [{ label: ''|t, value: '' }] %}
+{% for section in craft.app.entries.getAllSections() %}
+    {% set sectionOptions = sectionOptions|merge([{
+        label: section.name,
+        value: section.id,
+    }]) %}
+{% endfor %}
+
+{{ forms.selectField({
+    label: "Destination section"|t('movie-importer'),
+    id: 'defaultSectionId',
+    name: 'defaultSectionId',
+    options: sectionOptions,
+    value: settings.defaultSectionId,
+}) }}
+
+{% set entryTypeOptions = [{ label: ''|t, value: '' }] %}
+{% set selectedSection = settings.defaultSectionId
+    ? craft.app.entries.getSectionById(settings.defaultSectionId)
+    : null %}
+
+{% if selectedSection %}
+    {% for entryType in selectedSection.getEntryTypes() %}
+        {% set entryTypeOptions = entryTypeOptions|merge([{
+            label: entryType.name,
+            value: entryType.handle,
+        }]) %}
+    {% endfor %}
+{% endif %}
+
+{{ forms.selectField({
+    label: "Entry type"|t('movie-importer'),
+    id: 'defaultEntryTypeHandle',
+    name: 'defaultEntryTypeHandle',
+    options: entryTypeOptions,
+    value: settings.defaultEntryTypeHandle,
+    disabled: not selectedSection,
+}) }}
+
+<hr>
+
+<h2>{{ "Field mapping"|t('movie-importer') }}</h2>
+
+{% if not selectedSection or not settings.defaultEntryTypeHandle %}
+    <p class="light">{{ "Select a section to configure field mapping."|t('movie-importer') }}</p>
+{% else %}
+    {% set targetType = null %}
+    {% for entryType in selectedSection.getEntryTypes() %}
+        {% if entryType.handle == settings.defaultEntryTypeHandle %}
+            {% set targetType = entryType %}
+        {% endif %}
+    {% endfor %}
+
+    {% set pathOptions = [{ label: '—', value: '' }] %}
+    {% for path, label in mappablePaths %}
+        {% set pathOptions = pathOptions|merge([{ label: label, value: path }]) %}
+    {% endfor %}
+
+    {% if targetType %}
+        {% for field in targetType.getFieldLayout().getCustomFields() %}
+            {{ forms.selectField({
+                label: field.name,
+                instructions: field.handle,
+                name: 'movieMap[' ~ field.handle ~ ']',
+                options: pathOptions,
+                value: settings.movieMap[field.handle] ?? '',
+            }) }}
+        {% endfor %}
+    {% endif %}
+{% endif %}
