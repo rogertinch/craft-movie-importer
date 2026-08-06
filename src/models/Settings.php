@@ -23,7 +23,7 @@ class Settings extends Model
     public ?string $defaultEntryTypeHandle = null;
 
     /**
-     * TMDB path => Craft field handle.
+     * Craft field handle => TMDB path.
      */
     public array $movieMap = [];
 

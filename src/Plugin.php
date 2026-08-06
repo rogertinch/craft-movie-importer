@@ -5,7 +5,6 @@ namespace tinch\movieimporter;
 use Craft;
 use craft\base\Model;
 use craft\base\Plugin as BasePlugin;
-use GuzzleHttp\Client;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\ImportService;
 use tinch\movieimporter\tmdb\TmdbClient;

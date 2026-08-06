@@ -4,7 +4,6 @@ namespace tinch\movieimporter\services;
 
 use Craft;
 use craft\elements\Entry;
-use craft\helpers\ElementHelper;
 use DateTime;
 use Throwable;
 use tinch\movieimporter\models\FieldMap;
@@ -33,9 +32,30 @@ final class ImportService extends Component
             return ImportResult::failed($e->getMessage());
         }
 
+        // Everything below touches the database. Wrapping it keeps the
+        // import(): ImportResult contract that ImportMovieJob relies on —
+        // a thrown exception there would crash the job instead of being
+        // recorded as a failure.
+        try {
+            return $this->save($movie, $tmdbId);
+        } catch (Throwable $e) {
+            return ImportResult::failed($e->getMessage());
+        }
+    }
+
+    private function save(MovieDetail $movie, int $tmdbId): ImportResult
+    {
+        $settings = Plugin::$plugin->getSettings();
         $siteId = Craft::$app->getSites()->getPrimarySite()->id;
         $link = $this->findLink($tmdbId, $siteId);
-        $entry = $link !== null ? Entry::find()->id($link->elementId)->siteId($siteId)->one() : null;
+
+        // status(null) is load-bearing: new entries are created disabled, and
+        // ElementQuery defaults to enabled-only. Without it the update path
+        // never finds a previously imported entry and every re-import creates
+        // a duplicate, orphaning the last one.
+        $entry = $link !== null
+            ? Entry::find()->id($link->elementId)->siteId($siteId)->status(null)->one()
+            : null;
         $isNew = $entry === null;
 
         if ($isNew) {
@@ -46,11 +66,11 @@ final class ImportService extends Component
             }
         }
 
-        $this->applyFields($entry, $movie, FieldMap::fromArray($settings->movieMap));
+        $warnings = $this->applyFields($entry, $movie, FieldMap::fromArray($settings->movieMap));
 
-        if ($entry->title === null || $entry->title === '') {
-            $entry->title = $movie->title;
-        }
+        // TMDB owns the title on every import, matching how mapped fields
+        // already behave: a non-null TMDB value overwrites local edits.
+        $entry->title = $movie->title;
 
         if (!Craft::$app->getElements()->saveElement($entry)) {
             return ImportResult::failed(
@@ -58,25 +78,42 @@ final class ImportService extends Component
             );
         }
 
-        $this->writeLink($tmdbId, (int)$entry->id, $siteId, $link);
+        if (!$this->writeLink($tmdbId, (int)$entry->id, $siteId, $link)) {
+            return ImportResult::failed(
+                "Saved entry {$entry->id} but could not record its TMDB link. " .
+                'Re-importing this movie would create a duplicate.',
+            );
+        }
 
         return $isNew
-            ? ImportResult::created((int)$entry->id)
-            : ImportResult::updated((int)$entry->id);
+            ? ImportResult::created((int)$entry->id, $warnings)
+            : ImportResult::updated((int)$entry->id, $warnings);
     }
 
-    private function applyFields(Entry $entry, MovieDetail $movie, FieldMap $map): void
+    /**
+     * A mapped field can be deleted or renamed after the map is saved.
+     * Skipping an unknown handle with a warning beats letting
+     * setFieldValue() throw an UnknownPropertyException — the rest of the
+     * import still lands, and the editor is told what was dropped.
+     *
+     * @return list<string>
+     */
+    private function applyFields(Entry $entry, MovieDetail $movie, FieldMap $map): array
     {
         $values = (new MappingService())->resolveScalars($movie, $map);
+        $fieldLayout = $entry->getFieldLayout();
+        $warnings = [];
 
         foreach ($values as $handle => $value) {
-            if ($handle === 'title') {
-                $entry->title = (string)$value;
+            if ($fieldLayout === null || $fieldLayout->getFieldByHandle($handle) === null) {
+                $warnings[] = "Skipped mapped field “{$handle}”: no such field on this entry type.";
                 continue;
             }
 
             $entry->setFieldValue($handle, $value);
         }
+
+        return $warnings;
     }
 
     private function newEntry(int $sectionId, string $entryTypeHandle, int $siteId): ?Entry
@@ -111,15 +148,22 @@ final class ImportService extends Component
         ]);
     }
 
-    private function writeLink(int $tmdbId, int $elementId, int $siteId, ?LinkRecord $existing): void
+    /**
+     * Assigns a DateTime rather than a formatted string: craft\db\ActiveRecord
+     * routes attributes through Db::prepareValueForDb(), which converts a
+     * DateTimeInterface to UTC but passes a 'Y-m-d H:i:s' string through raw —
+     * storing site-local time in a UTC column on any non-UTC install.
+     */
+    private function writeLink(int $tmdbId, int $elementId, int $siteId, ?LinkRecord $existing): bool
     {
         $link = $existing ?? new LinkRecord();
         $link->tmdbId = $tmdbId;
         $link->elementId = $elementId;
         $link->type = LinkRecord::TYPE_MOVIE;
         $link->siteId = $siteId;
-        $link->lastImported = (new DateTime())->format('Y-m-d H:i:s');
-        $link->save();
+        $link->lastImported = new DateTime();
+
+        return $link->save();
     }
 
     /**
