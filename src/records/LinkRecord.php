@@ -16,6 +16,8 @@ class LinkRecord extends ActiveRecord
 {
     public const TYPE_MOVIE = 'movie';
     public const TYPE_PERSON = 'person';
+    public const TYPE_POSTER = 'poster';
+    public const TYPE_BACKDROP = 'backdrop';
 
     public static function tableName(): string
     {

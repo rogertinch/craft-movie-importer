@@ -5,6 +5,7 @@ namespace tinch\movieimporter\services;
 use craft\base\ElementContainerFieldInterface;
 use craft\base\FieldInterface;
 use craft\base\RelationalFieldInterface;
+use craft\fields\Assets;
 use craft\models\EntryType;
 
 /**
@@ -42,5 +43,15 @@ final class ImportMappingPolicy
     public function storesTitle(EntryType $entryType): bool
     {
         return $entryType->hasTitleField || (bool)$entryType->titleFormat;
+    }
+
+    /**
+     * Whether a TMDB image may be mapped onto the given field. Only an Assets
+     * field can receive a downloaded poster/backdrop; this is the mirror of
+     * isScalarMappable() for the image-mapping UI and applyImages().
+     */
+    public function isImageMappable(FieldInterface $field): bool
+    {
+        return $field instanceof Assets;
     }
 }

@@ -11,6 +11,7 @@ use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\ImportMappingPolicy;
 use tinch\movieimporter\services\ImportService;
 use tinch\movieimporter\tmdb\dto\MovieDetail;
+use tinch\movieimporter\tmdb\ImageDownloader;
 use tinch\movieimporter\tmdb\TmdbClient;
 use tinch\movieimporter\tmdb\TmdbConfig;
 use yii\base\Event;
@@ -25,6 +26,7 @@ class Plugin extends BasePlugin
 
     private ?TmdbClient $tmdb = null;
     private ?TmdbConfig $tmdbConfig = null;
+    private ?ImageDownloader $imageDownloader = null;
 
     public function init(): void
     {
@@ -72,6 +74,11 @@ class Plugin extends BasePlugin
             static fn(string $key, callable $generate): array => Craft::$app->getCache()
                 ->getOrSet($key, $generate, 86400),
         );
+    }
+
+    public function getImageDownloader(): ImageDownloader
+    {
+        return $this->imageDownloader ??= new ImageDownloader(Craft::createGuzzleClient());
     }
 
     protected function createSettingsModel(): ?Model
