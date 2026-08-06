@@ -11,8 +11,6 @@ class ImportController extends BaseController
     {
         $this->requirePostRequest();
         $this->requireAcceptsJson();
-        $this->requireCpRequest();
-        $this->requireImportPermission();
 
         $rawTmdbId = $this->request->getRequiredBodyParam('tmdbId');
         $tmdbId = (int)$rawTmdbId;

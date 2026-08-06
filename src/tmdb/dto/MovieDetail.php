@@ -4,6 +4,8 @@ namespace tinch\movieimporter\tmdb\dto;
 
 final class MovieDetail
 {
+    use NullifiesBlankStrings;
+
     public function __construct(
         public readonly int $tmdbId,
         public readonly string $title,
@@ -81,12 +83,5 @@ final class MovieDetail
             'imdb_id' => 'IMDb ID',
             'id' => 'TMDB ID',
         ];
-    }
-
-    private static function nullify(?string $value): ?string
-    {
-        $value = $value === null ? null : trim($value);
-
-        return ($value === null || $value === '') ? null : $value;
     }
 }

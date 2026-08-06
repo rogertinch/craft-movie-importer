@@ -4,10 +4,12 @@ namespace tinch\movieimporter\services;
 
 use Craft;
 use craft\elements\Entry;
+use craft\models\Section;
 use DateTime;
 use Throwable;
 use tinch\movieimporter\models\FieldMap;
 use tinch\movieimporter\models\ImportResult;
+use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\records\LinkRecord;
 use tinch\movieimporter\tmdb\dto\MovieDetail;
@@ -37,15 +39,14 @@ final class ImportService extends Component
         // a thrown exception there would crash the job instead of being
         // recorded as a failure.
         try {
-            return $this->save($movie, $tmdbId);
+            return $this->save($movie, $tmdbId, $settings);
         } catch (Throwable $e) {
             return ImportResult::failed($e->getMessage());
         }
     }
 
-    private function save(MovieDetail $movie, int $tmdbId): ImportResult
+    private function save(MovieDetail $movie, int $tmdbId, Settings $settings): ImportResult
     {
-        $settings = Plugin::$plugin->getSettings();
         $section = Craft::$app->getEntries()->getSectionById($settings->defaultSectionId);
 
         if ($section === null) {
@@ -78,7 +79,7 @@ final class ImportService extends Component
         $isNew = $entry === null;
 
         if ($isNew) {
-            $entry = $this->newEntry($settings->defaultSectionId, $settings->defaultEntryTypeHandle, $siteId);
+            $entry = $this->newEntry($section, $settings->defaultEntryTypeHandle, $siteId);
 
             if ($entry === null) {
                 return ImportResult::failed('The configured entry type no longer exists.');
@@ -135,18 +136,12 @@ final class ImportService extends Component
         return $warnings;
     }
 
-    private function newEntry(int $sectionId, string $entryTypeHandle, int $siteId): ?Entry
+    private function newEntry(Section $section, string $entryTypeHandle, int $siteId): ?Entry
     {
-        $section = Craft::$app->getEntries()->getSectionById($sectionId);
-
-        if ($section === null) {
-            return null;
-        }
-
         foreach ($section->getEntryTypes() as $entryType) {
             if ($entryType->handle === $entryTypeHandle) {
                 $entry = new Entry();
-                $entry->sectionId = $sectionId;
+                $entry->sectionId = $section->id;
                 $entry->typeId = $entryType->id;
                 $entry->siteId = $siteId;
                 $entry->enabled = false;

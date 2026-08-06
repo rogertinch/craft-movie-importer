@@ -4,6 +4,8 @@ namespace tinch\movieimporter\tmdb\dto;
 
 final class MovieSearchResult
 {
+    use NullifiesBlankStrings;
+
     public function __construct(
         public readonly int $tmdbId,
         public readonly string $title,
@@ -22,15 +24,5 @@ final class MovieSearchResult
             posterPath: self::nullify($data['poster_path'] ?? null),
             overview: self::nullify($data['overview'] ?? null),
         );
-    }
-
-    /**
-     * TMDB uses empty strings where a null would be more honest.
-     */
-    private static function nullify(?string $value): ?string
-    {
-        $value = $value === null ? null : trim($value);
-
-        return ($value === null || $value === '') ? null : $value;
     }
 }

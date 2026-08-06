@@ -16,9 +16,6 @@ class DefaultController extends BaseController
 {
     public function actionIndex(): Response
     {
-        $this->requireCpRequest();
-        $this->requireImportPermission();
-
         return $this->renderTemplate('movie-importer/index');
     }
 }
