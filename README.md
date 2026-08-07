@@ -11,6 +11,8 @@ fields you map on the settings screen.
 - Imports run through the queue, so large imports never block a web request.
 - Re-importing the same movie updates the existing entry in place (no duplicates).
 - The primary poster and backdrop download into Craft Assets and relate to the entry.
+- A movie’s genres import as related entries in a section you choose — found-or-created and
+  deduped, so the same genre is reused across movies and your hand-added genres are kept on re-import.
 - The TMDB API key is stored as an environment variable reference, never as a literal.
 
 ## Requirements
@@ -32,7 +34,9 @@ php craft plugin/install movie-importer
 4. Choose the destination section and entry type
 5. Map TMDB fields to your custom fields
 6. Optionally map the poster and backdrop to Assets fields, and pick their image sizes
-7. Open **Movie Importer** in the control panel’s main navigation to search TMDB and import a movie
+7. Optionally map genres: pick a Genres section and entry type, and the Entries field on your
+   movie entry type that holds the relation
+8. Open **Movie Importer** in the control panel’s main navigation to search TMDB and import a movie
 
 Imported entries are created disabled so an editor can review before publishing. Only
 users with permission to save entries in the destination section can search or import.
