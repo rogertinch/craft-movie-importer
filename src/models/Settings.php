@@ -32,6 +32,21 @@ class Settings extends Model
      */
     public array $imageMap = [];
 
+    /**
+     * Section that imported genres are created in as related entries.
+     */
+    public ?int $genreSectionId = null;
+
+    /**
+     * Entry type handle used for new genre entries.
+     */
+    public ?string $genreEntryTypeHandle = null;
+
+    /**
+     * Entries field on the movie entry type that holds the genre relation.
+     */
+    public ?string $genreFieldHandle = null;
+
     public string $posterSize = 'w780';
 
     public string $backdropSize = 'w1280';
@@ -51,6 +66,8 @@ class Settings extends Model
             [['movieMap'], 'safe'],
             [['posterSize', 'backdropSize'], 'string'],
             [['imageMap'], 'safe'],
+            [['genreSectionId'], 'integer'],
+            [['genreEntryTypeHandle', 'genreFieldHandle'], 'string'],
         ];
     }
 

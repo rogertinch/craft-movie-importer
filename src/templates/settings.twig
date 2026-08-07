@@ -51,7 +51,6 @@
     name: 'defaultEntryTypeHandle',
     options: entryTypeOptions,
     value: settings.defaultEntryTypeHandle,
-    disabled: not selectedSection,
 }) }}
 
 <hr>
@@ -202,3 +201,133 @@
     options: backdropSizeOptions,
     value: settings.backdropSize,
 }) }}
+
+<hr>
+
+<h2>{{ "Genre mapping"|t('movie-importer') }}</h2>
+
+<p class="light">{{ "Import a movie’s genres as related entries. Genres are found-or-created in the section below and related to the movie through an Entries field on its entry type. Genres you don’t configure are simply skipped."|t('movie-importer') }}</p>
+
+{# Where genre entries are created. #}
+{% set genreSectionOptions = [{ label: '—', value: '' }] %}
+{% for section in craft.app.entries.getAllSections() %}
+    {% set genreSectionOptions = genreSectionOptions|merge([{ label: section.name, value: section.id }]) %}
+{% endfor %}
+
+{{ forms.selectField({
+    label: "Genre section"|t('movie-importer'),
+    id: 'genreSectionId',
+    name: 'genreSectionId',
+    options: genreSectionOptions,
+    value: settings.genreSectionId,
+}) }}
+
+{% set genreSection = settings.genreSectionId
+    ? craft.app.entries.getSectionById(settings.genreSectionId)
+    : null %}
+
+{% set genreTypeOptions = [{ label: '—', value: '' }] %}
+{% if genreSection %}
+    {% for entryType in genreSection.getEntryTypes() %}
+        {% set genreTypeOptions = genreTypeOptions|merge([{ label: entryType.name, value: entryType.handle }]) %}
+    {% endfor %}
+{% endif %}
+
+{{ forms.selectField({
+    label: "Genre entry type"|t('movie-importer'),
+    id: 'genreEntryTypeHandle',
+    name: 'genreEntryTypeHandle',
+    options: genreTypeOptions,
+    value: settings.genreEntryTypeHandle,
+}) }}
+
+{# The Entries field on the MOVIE entry type (targetType) holding the relation. #}
+{% set genreFieldOptions = [{ label: '—', value: '' }] %}
+{% set genreFieldRendered = false %}
+{% if targetType %}
+    {% for field in targetType.getFieldLayout().getCustomFields() %}
+        {% if policy.isGenreMappable(field) %}
+            {% set genreFieldOptions = genreFieldOptions|merge([{ label: field.name ~ ' (' ~ field.handle ~ ')', value: field.handle }]) %}
+            {% set genreFieldRendered = true %}
+        {% endif %}
+    {% endfor %}
+{% endif %}
+
+{{ forms.selectField({
+    label: "Genre field"|t('movie-importer'),
+    id: 'genreFieldHandle',
+    name: 'genreFieldHandle',
+    options: genreFieldOptions,
+    value: settings.genreFieldHandle,
+    disabled: not targetType,
+}) }}
+
+{% if targetType and not genreFieldRendered %}
+    <p class="light">{{ "This entry type has no Entries fields. Add one to relate genres."|t('movie-importer') }}</p>
+{% endif %}
+
+{# Warn if the chosen Entries field can’t relate to the genre section — the
+   relation would silently fail to save on import. #}
+{% if targetType and genreSection and settings.genreFieldHandle %}
+    {% set genreField = targetType.getFieldLayout().getFieldByHandle(settings.genreFieldHandle) %}
+    {% if genreField and policy.isGenreMappable(genreField) and not policy.canRelateToSection(genreField, genreSection) %}
+        <blockquote class="note warning">
+            {{ "The “{field}” field can’t relate entries from the “{section}” section, so imported genres won’t be saved. Add that section to the field’s sources, or choose a different field or section."|t('movie-importer', { field: genreField.name, section: genreSection.name }) }}
+        </blockquote>
+    {% endif %}
+{% endif %}
+
+{# Live section → entry-type cascade. The screen is server-rendered, but the full
+   set of every section's entry types is tiny, so we emit it once and let a little
+   JS repopulate the dependent entry-type <select> the moment the section changes —
+   no save round-trip, no AJAX endpoint. The saved state is still rendered
+   server-side above, so this is pure progressive enhancement. #}
+{% set typesBySection = {} %}
+{% for section in craft.app.entries.getAllSections() %}
+    {% set sectionTypes = [] %}
+    {% for et in section.getEntryTypes() %}
+        {% set sectionTypes = sectionTypes|merge([{ value: et.handle, label: et.name }]) %}
+    {% endfor %}
+    {# Key with an 's' prefix, NOT a bare section.id: Twig's merge is array_merge(),
+       which renumbers integer keys (5,12 → 0,1), which would break the JS lookup by
+       section id. A string key survives merge untouched. #}
+    {% set typesBySection = typesBySection|merge({ ('s' ~ section.id): sectionTypes }) %}
+{% endfor %}
+
+{% js %}
+(function () {
+    var typesBySection = {{ typesBySection|json_encode|raw }};
+
+    // Plugin settings are namespaced, so the field posts as e.g.
+    // "settings[genreSectionId]". Match the base name whether or not it's wrapped.
+    function selectByBase(base) {
+        return document.querySelector('select[name="' + base + '"], select[name$="[' + base + ']"]');
+    }
+
+    function wireCascade(sectionBase, typeBase) {
+        var sectionEl = selectByBase(sectionBase);
+        var typeEl = selectByBase(typeBase);
+        if (!sectionEl || !typeEl) {
+            return;
+        }
+        sectionEl.addEventListener('change', function () {
+            var previous = typeEl.value;
+            var types = typesBySection['s' + sectionEl.value] || [];
+            // Keep the select's existing leading blank option; replace the rest.
+            while (typeEl.options.length > 1) {
+                typeEl.remove(1);
+            }
+            types.forEach(function (type) {
+                var option = new Option(type.label, type.value);
+                if (type.value === previous) {
+                    option.selected = true;
+                }
+                typeEl.add(option);
+            });
+        });
+    }
+
+    wireCascade('defaultSectionId', 'defaultEntryTypeHandle');
+    wireCascade('genreSectionId', 'genreEntryTypeHandle');
+})();
+{% endjs %}

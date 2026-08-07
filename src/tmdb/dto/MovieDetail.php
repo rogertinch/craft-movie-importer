@@ -18,7 +18,7 @@ final class MovieDetail
         public readonly ?string $posterPath,
         public readonly ?string $backdropPath,
         public readonly ?string $imdbId,
-        /** @var list<string> */
+        /** @var list<Genre> */
         public readonly array $genres,
     ) {
     }
@@ -38,7 +38,7 @@ final class MovieDetail
             backdropPath: self::nullify($data['backdrop_path'] ?? null),
             imdbId: self::nullify($data['imdb_id'] ?? null),
             genres: array_values(array_map(
-                static fn(array $genre): string => (string)$genre['name'],
+                static fn(array $genre): Genre => Genre::fromArray($genre),
                 $data['genres'] ?? [],
             )),
         );
