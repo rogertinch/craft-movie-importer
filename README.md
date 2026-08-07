@@ -1,6 +1,17 @@
 # Movie Importer
 
-Import movies from [TMDB](https://www.themoviedb.org/) into Craft CMS entries.
+Import movies from [TMDB](https://www.themoviedb.org/) into Craft CMS entries. Search TMDB
+from the control panel, pick a result, and Movie Importer creates or updates an entry whose
+fields you map on the settings screen.
+
+## Features
+
+- Search TMDB in the Craft control panel and import a movie as an entry.
+- Map TMDB fields to your entry type’s fields, with the mapping stored per section/entry type.
+- Imports run through the queue, so large imports never block a web request.
+- Re-importing the same movie updates the existing entry in place (no duplicates).
+- The primary poster and backdrop download into Craft Assets and relate to the entry.
+- The TMDB API key is stored as an environment variable reference, never as a literal.
 
 ## Requirements
 
@@ -20,15 +31,32 @@ php craft plugin/install movie-importer
 3. Set the API key to `$TMDB_API_KEY`
 4. Choose the destination section and entry type
 5. Map TMDB fields to your custom fields
-6. Open **Movie Importer** in the control panel’s main navigation to search TMDB and import a movie
+6. Optionally map the poster and backdrop to Assets fields, and pick their image sizes
+7. Open **Movie Importer** in the control panel’s main navigation to search TMDB and import a movie
 
 Imported entries are created disabled so an editor can review before publishing. Only
 users with permission to save entries in the destination section can search or import.
 
 The destination entry type should have a title field (or a title format) — a movie's TMDB
 title is written to the entry title, and the settings screen warns you if the chosen entry
-type can't store one. Only scalar fields can be mapped; relational fields (Assets, Entries,
-Categories, Matrix, …) aren't offered in the mapping list.
+type can't store one.
+
+Text (scalar) values map to your text fields. The poster and backdrop images map separately
+to **Assets** fields; each image downloads once into that field’s own upload location and is
+re-fetched automatically if the asset is later deleted. Other relational field types (Entries,
+Categories, Matrix, …) aren’t part of the mapping yet.
+
+## License
+
+Movie Importer is commercial software. A license costs **$39** (one-time) with an optional
+**$15/year** renewal for continued updates and support after the first year; the plugin keeps
+working without renewing. You can trial it for free on any non-public (local/staging) domain —
+a license is only required once the site goes live. See [LICENSE.md](LICENSE.md).
+
+## Support
+
+- Issues: <https://github.com/rogertinch/craft-movie-importer/issues>
+- Email: ret@tinch.co
 
 ## Attribution
 
