@@ -10,6 +10,7 @@
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"
+        maxlength="150"
         aria-describedby="movie-importer-status"
         placeholder="{{ 'Search TMDB by title'|t('movie-importer') }}">
 
@@ -52,7 +53,7 @@
     width: 100%;
     min-height: 44px;
     padding: 8px 10px;
-    text-align: left;
+    text-align: start;
     font: inherit;
     color: var(--text-color);
     background: transparent;
@@ -94,6 +95,7 @@
 .mi-search__body {
     flex: 1 1 auto;
     min-width: 0;
+    overflow-wrap: break-word;
 }
 .mi-search__title {
     font-weight: 500;
@@ -143,6 +145,17 @@
 
     function t(message, params) {
         return Craft.t('movie-importer', message, params || {});
+    }
+
+    // Craft.sendActionRequest rejects with an axios-style error. On an
+    // application error (4xx/5xx with JSON) the message is in
+    // error.response.data.message; on a network/offline failure there is no
+    // response at all, so reaching for .data.message would itself throw and
+    // swallow the feedback. Extract defensively and fall back to a clear line.
+    function errorMessage(error) {
+        const message = error && error.response && error.response.data
+            && error.response.data.message;
+        return message || t('Something went wrong. Please check your connection and try again.');
     }
 
     function setStatus(message) {
@@ -252,7 +265,7 @@
                 button.disabled = false;
                 button.removeAttribute('aria-busy');
                 state.textContent = '';
-                Craft.cp.displayError(error.response.data.message);
+                Craft.cp.displayError(errorMessage(error));
             });
         });
 
@@ -303,8 +316,9 @@
                 return;
             }
             clearResults();
-            setStatus('');
-            Craft.cp.displayError(error.response.data.message);
+            const message = errorMessage(error);
+            setStatus(message);
+            Craft.cp.displayError(message);
         });
     }
 
