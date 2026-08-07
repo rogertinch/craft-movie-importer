@@ -5,8 +5,11 @@ namespace tinch\movieimporter\services;
 use craft\base\ElementContainerFieldInterface;
 use craft\base\FieldInterface;
 use craft\base\RelationalFieldInterface;
+use craft\elements\Entry;
 use craft\fields\Assets;
+use craft\fields\BaseRelationField;
 use craft\models\EntryType;
+use craft\models\Section;
 
 /**
  * The single source of truth for what a TMDB movie may be written to on the
@@ -53,5 +56,45 @@ final class ImportMappingPolicy
     public function isImageMappable(FieldInterface $field): bool
     {
         return $field instanceof Assets;
+    }
+
+    /**
+     * Whether the given field may hold the genre relation — i.e. it is a
+     * relational field whose related element type is Entry (the Entries field,
+     * and any subclass). Consulted by both settings.twig (to filter the genre
+     * field dropdown) and ImportService::applyGenres().
+     *
+     * Keyed on BaseRelationField + elementType() rather than `instanceof
+     * Entries` so it survives Craft 6's rename of craft\fields\Entries to
+     * CraftCms\Cms\Field\Entries.
+     */
+    public function isGenreMappable(FieldInterface $field): bool
+    {
+        return $field instanceof BaseRelationField
+            && $field::elementType() === Entry::class;
+    }
+
+    /**
+     * Whether the given genre field can actually relate entries from the given
+     * section. An Entries field restricts its sources; if the genre section
+     * isn't among them, the relation silently fails to save on import. The
+     * settings UI calls this to warn at configuration time.
+     */
+    public function canRelateToSection(FieldInterface $field, Section $section): bool
+    {
+        if (!$this->isGenreMappable($field)) {
+            return false;
+        }
+
+        /** @var BaseRelationField $field */
+        $sources = $field->sources;
+
+        // '*' means "all sources"; otherwise sources is a list of keys such as
+        // "section:<uid>".
+        if ($sources === '*') {
+            return true;
+        }
+
+        return in_array("section:{$section->uid}", (array)$sources, true);
     }
 }
