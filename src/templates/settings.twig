@@ -288,7 +288,10 @@
     {% for et in section.getEntryTypes() %}
         {% set sectionTypes = sectionTypes|merge([{ value: et.handle, label: et.name }]) %}
     {% endfor %}
-    {% set typesBySection = typesBySection|merge({ (section.id): sectionTypes }) %}
+    {# Key with an 's' prefix, NOT a bare section.id: Twig's merge is array_merge(),
+       which renumbers integer keys (5,12 → 0,1), which would break the JS lookup by
+       section id. A string key survives merge untouched. #}
+    {% set typesBySection = typesBySection|merge({ ('s' ~ section.id): sectionTypes }) %}
 {% endfor %}
 
 {% js %}
@@ -309,11 +312,11 @@
         }
         sectionEl.addEventListener('change', function () {
             var previous = typeEl.value;
-            var types = typesBySection[sectionEl.value] || [];
-            while (typeEl.options.length) {
-                typeEl.remove(0);
+            var types = typesBySection['s' + sectionEl.value] || [];
+            // Keep the select's existing leading blank option; replace the rest.
+            while (typeEl.options.length > 1) {
+                typeEl.remove(1);
             }
-            typeEl.add(new Option('—', ''));
             types.forEach(function (type) {
                 var option = new Option(type.label, type.value);
                 if (type.value === previous) {
