@@ -87,9 +87,9 @@ final class ImportMappingPolicy
         }
 
         /** @var BaseRelationField $field */
-        // Mirror Craft's own source resolution (BaseRelationField::getInputSources):
-        // a field limited to a single source stores it in $source, not $sources.
-        $sources = $field->allowMultipleSources ? $field->sources : [$field->source];
+        // Craft's own source resolution — reads $source vs $sources depending on
+        // allowMultipleSources, so we don't reimplement (or drift from) that rule.
+        $sources = $field->getInputSources();
 
         // '*' means "all sources"; otherwise sources is a list of keys such as
         // "section:<uid>".
