@@ -63,3 +63,19 @@ it('allows mass assignment of the image map via the safe rule', function () {
     $settings->setAttributes(['imageMap' => ['moviePoster' => 'poster']]);
     expect($settings->imageMap)->toBe(['moviePoster' => 'poster']);
 });
+
+it('defaults the genre settings to null', function () {
+    $settings = new Settings();
+    expect($settings->genreSectionId)->toBeNull()
+        ->and($settings->genreEntryTypeHandle)->toBeNull()
+        ->and($settings->genreFieldHandle)->toBeNull();
+});
+
+it('validates when genre settings are configured', function () {
+    $settings = new Settings();
+    $settings->apiKey = '$TMDB_API_KEY';
+    $settings->genreSectionId = 5;
+    $settings->genreEntryTypeHandle = 'genre';
+    $settings->genreFieldHandle = 'movieGenres';
+    expect($settings->validate())->toBeTrue();
+});
