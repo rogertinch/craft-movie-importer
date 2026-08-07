@@ -99,6 +99,11 @@ final class ImportService extends Component
             $this->applyImages($entry, $movie, $tmdbId, $siteId, $settings, $policy),
         );
 
+        $warnings = array_merge(
+            $warnings,
+            $this->applyGenres($entry, $movie, $siteId, $settings, $policy),
+        );
+
         // TMDB owns the title on every import, matching how mapped fields
         // already behave: a non-null TMDB value overwrites local edits.
         $entry->title = $movie->title;
@@ -391,6 +396,59 @@ final class ImportService extends Component
                 @unlink($downloaded->path);
             }
         }
+    }
+
+    /**
+     * Relates the movie's TMDB genres as find-or-create entries on the mapped
+     * Entries field. Optional: does nothing unless all three genre settings are
+     * configured. Union-merges with the field's current relations so a genre an
+     * editor added by hand is never removed on re-import. Every problem is a
+     * warning; genres never fail the import.
+     *
+     * @return list<string>
+     */
+    private function applyGenres(
+        Entry $entry,
+        MovieDetail $movie,
+        int $siteId,
+        Settings $settings,
+        ImportMappingPolicy $policy,
+    ): array {
+        if ($settings->genreFieldHandle === null
+            || $settings->genreSectionId === null
+            || $settings->genreEntryTypeHandle === null) {
+            return []; // genres not configured — nothing to do
+        }
+
+        $warnings = [];
+        $field = $this->resolveMappableField(
+            $entry->getFieldLayout(),
+            $settings->genreFieldHandle,
+            $policy->isGenreMappable(...),
+            'genre relation',
+            'related entries',
+            $warnings,
+        );
+        if ($field === null) {
+            return $warnings;
+        }
+
+        $resolution = (new GenreRelationService())->resolveIds($movie, $settings, $siteId);
+        $warnings = array_merge($warnings, $resolution->warnings);
+
+        if ($resolution->ids === []) {
+            return $warnings;
+        }
+
+        // Union merge: keep whatever's already related, add the resolved genres.
+        // getFieldValue() on a relational field returns an ElementQuery (empty
+        // on a new entry, the persisted relations on an update); ids() is the
+        // same read applyImages()'s setFieldValue([...]) pattern complements.
+        $existingIds = array_map('intval', $entry->getFieldValue($settings->genreFieldHandle)->ids());
+        $merged = array_values(array_unique([...$existingIds, ...$resolution->ids]));
+        $entry->setFieldValue($settings->genreFieldHandle, $merged);
+
+        return $warnings;
     }
 
     /**
