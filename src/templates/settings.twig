@@ -243,6 +243,13 @@
     disabled: not genreSection,
 }) }}
 
+{# The entry-type options can only be read from a SAVED section (this screen is
+   server-rendered, with no AJAX cascade), so the select stays disabled until the
+   chosen section is saved. Say so, or it reads as a bug on first setup. #}
+{% if not genreSection %}
+    <p class="light">{{ "Choose a genre section above and save this screen — its entry types load once the section is saved."|t('movie-importer') }}</p>
+{% endif %}
+
 {# The Entries field on the MOVIE entry type (targetType) holding the relation. #}
 {% set genreFieldOptions = [{ label: '—', value: '' }] %}
 {% set genreFieldRendered = false %}
