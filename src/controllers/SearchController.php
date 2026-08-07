@@ -5,6 +5,7 @@ namespace tinch\movieimporter\controllers;
 use Craft;
 use Throwable;
 use tinch\movieimporter\Plugin;
+use tinch\movieimporter\records\LinkRecord;
 use yii\web\Response;
 
 class SearchController extends BaseController
@@ -41,12 +42,28 @@ class SearchController extends BaseController
             }
         };
 
+        // Flag titles already imported (into the primary site, matching the
+        // import's own dedup) so the editor sees it before clicking, not only
+        // after — one indexed query over the batch of returned ids.
+        $importedIds = [];
+        if ($results !== []) {
+            $importedIds = array_flip(array_map('intval', LinkRecord::find()
+                ->select('tmdbId')
+                ->where([
+                    'tmdbId' => array_map(static fn($result): int => $result->tmdbId, $results),
+                    'type' => LinkRecord::TYPE_MOVIE,
+                    'siteId' => Craft::$app->getSites()->getPrimarySite()->id,
+                ])
+                ->column()));
+        }
+
         $payload = array_map(static fn($result): array => [
             'tmdbId' => $result->tmdbId,
             'title' => $result->title,
             'year' => $result->releaseDate !== null ? substr($result->releaseDate, 0, 4) : null,
             'poster' => $posterUrl($result->posterPath),
             'overview' => $result->overview,
+            'imported' => isset($importedIds[$result->tmdbId]),
         ], $results);
 
         return $this->asJson(['results' => $payload]);
