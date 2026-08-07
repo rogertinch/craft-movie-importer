@@ -44,17 +44,23 @@ class SearchController extends BaseController
 
         // Flag titles already imported (into the primary site, matching the
         // import's own dedup) so the editor sees it before clicking, not only
-        // after — one indexed query over the batch of returned ids.
+        // after — one indexed query over the batch of returned ids. Best-effort
+        // like the poster above: a lookup failure leaves rows un-flagged rather
+        // than failing a search that already succeeded.
         $importedIds = [];
         if ($results !== []) {
-            $importedIds = array_flip(array_map('intval', LinkRecord::find()
-                ->select('tmdbId')
-                ->where([
-                    'tmdbId' => array_map(static fn($result): int => $result->tmdbId, $results),
-                    'type' => LinkRecord::TYPE_MOVIE,
-                    'siteId' => Craft::$app->getSites()->getPrimarySite()->id,
-                ])
-                ->column()));
+            try {
+                $importedIds = array_flip(array_map('intval', LinkRecord::find()
+                    ->select('tmdbId')
+                    ->where([
+                        'tmdbId' => array_map(static fn($result): int => $result->tmdbId, $results),
+                        'type' => LinkRecord::TYPE_MOVIE,
+                        'siteId' => Craft::$app->getSites()->getPrimarySite()->id,
+                    ])
+                    ->column()));
+            } catch (Throwable) {
+                $importedIds = [];
+            }
         }
 
         $payload = array_map(static fn($result): array => [
