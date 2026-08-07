@@ -50,14 +50,11 @@ class SearchController extends BaseController
         $importedIds = [];
         if ($results !== []) {
             try {
-                $importedIds = array_flip(array_map('intval', LinkRecord::find()
-                    ->select('tmdbId')
-                    ->where([
-                        'tmdbId' => array_map(static fn($result): int => $result->tmdbId, $results),
-                        'type' => LinkRecord::TYPE_MOVIE,
-                        'siteId' => Craft::$app->getSites()->getPrimarySite()->id,
-                    ])
-                    ->column()));
+                $importedIds = array_flip(LinkRecord::importedTmdbIds(
+                    array_column($results, 'tmdbId'),
+                    LinkRecord::TYPE_MOVIE,
+                    Craft::$app->getSites()->getPrimarySite()->id,
+                ));
             } catch (Throwable) {
                 $importedIds = [];
             }

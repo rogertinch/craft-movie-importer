@@ -165,6 +165,13 @@
         return Craft.t('movie-importer', message, params || {});
     }
 
+    // Reflect whether a title was already imported on a prior visit — used for
+    // the initial render and to restore the state text if a fresh import fails.
+    function applyImportedState(el, imported) {
+        el.textContent = imported ? t('Imported') : '';
+        el.classList.toggle('mi-search__state--imported', imported);
+    }
+
     // Craft.sendActionRequest rejects with an axios-style error. On an
     // application error (4xx/5xx with JSON) the message is in
     // error.response.data.message; on a network/offline failure there is no
@@ -234,6 +241,7 @@
 
         // Guard an empty title so the row is never a blank, unlabelled button.
         const displayTitle = result.title || t('Untitled');
+        const yearSuffix = result.year ? ' (' + result.year + ')' : '';
 
         const title = document.createElement('span');
         title.className = 'mi-search__title';
@@ -241,7 +249,7 @@
         if (result.year) {
             const year = document.createElement('span');
             year.className = 'mi-search__year';
-            year.textContent = ' (' + result.year + ')';
+            year.textContent = yearSuffix;
             title.appendChild(year);
         }
         body.appendChild(title);
@@ -259,16 +267,12 @@
 
         // Accessible name is the title (+ year) only — not poster, overview,
         // or the transient state text.
-        button.setAttribute('aria-label', result.year ? displayTitle + ' (' + result.year + ')' : displayTitle);
+        button.setAttribute('aria-label', displayTitle + yearSuffix);
 
         const state = document.createElement('span');
         state.className = 'mi-search__state';
         state.setAttribute('aria-hidden', 'true');
-        if (result.imported) {
-            // Already imported on a prior visit — surfaced before the click.
-            state.textContent = t('Imported');
-            state.classList.add('mi-search__state--imported');
-        }
+        applyImportedState(state, result.imported); // surfaced before the click
         button.appendChild(state);
 
         button.addEventListener('keydown', function (event) {
@@ -301,10 +305,7 @@
             }).catch(function (error) {
                 button.disabled = false;
                 button.removeAttribute('aria-busy');
-                state.textContent = result.imported ? t('Imported') : '';
-                if (result.imported) {
-                    state.classList.add('mi-search__state--imported');
-                }
+                applyImportedState(state, result.imported); // restore prior state
                 Craft.cp.displayError(errorMessage(error));
             });
         });
