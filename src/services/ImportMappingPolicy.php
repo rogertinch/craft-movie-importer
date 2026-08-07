@@ -87,7 +87,9 @@ final class ImportMappingPolicy
         }
 
         /** @var BaseRelationField $field */
-        $sources = $field->sources;
+        // Mirror Craft's own source resolution (BaseRelationField::getInputSources):
+        // a field limited to a single source stores it in $source, not $sources.
+        $sources = $field->allowMultipleSources ? $field->sources : [$field->source];
 
         // '*' means "all sources"; otherwise sources is a list of keys such as
         // "section:<uid>".
