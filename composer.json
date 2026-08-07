@@ -2,7 +2,15 @@
   "name": "tinch/craft-movie-importer",
   "description": "Import movies from TMDB into Craft entries.",
   "type": "craft-plugin",
-  "license": "MIT",
+  "license": "proprietary",
+  "homepage": "https://github.com/rogertinch/craft-movie-importer",
+  "keywords": ["craft", "cms", "craftcms", "craft-plugin", "tmdb", "movies", "import"],
+  "support": {
+    "email": "ret@tinch.co",
+    "issues": "https://github.com/rogertinch/craft-movie-importer/issues",
+    "source": "https://github.com/rogertinch/craft-movie-importer",
+    "docs": "https://github.com/rogertinch/craft-movie-importer/blob/main/README.md"
+  },
   "require": {
     "php": "^8.2",
     "craftcms/cms": "^5.0.0",
@@ -22,7 +30,11 @@
     "handle": "movie-importer",
     "class": "tinch\\movieimporter\\Plugin",
     "schemaVersion": "1.0.0",
-    "hasCpSettings": true
+    "hasCpSettings": true,
+    "developer": "Tinch.Co",
+    "developerUrl": "https://tinch.co",
+    "documentationUrl": "https://github.com/rogertinch/craft-movie-importer/blob/main/README.md",
+    "changelogUrl": "https://raw.githubusercontent.com/rogertinch/craft-movie-importer/main/CHANGELOG.md"
   },
   "config": {
     "allow-plugins": {
