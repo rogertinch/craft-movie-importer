@@ -4,3 +4,6 @@
 /.claude
 composer.lock
 .DS_Store
+
+# Local /impeccable critique archive (not part of the plugin)
+.impeccable/
