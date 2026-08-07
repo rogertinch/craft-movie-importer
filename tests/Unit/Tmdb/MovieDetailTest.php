@@ -1,6 +1,7 @@
 <?php
 
 use tinch\movieimporter\tmdb\dto\MovieDetail;
+use tinch\movieimporter\tmdb\dto\Genre;
 
 function detailFixture(): array
 {
@@ -15,7 +16,12 @@ it('maps a full movie detail response', function () {
     expect($movie->runtime)->toBe(139);
     expect($movie->imdbId)->toBe('tt0137523');
     expect($movie->voteAverage)->toBe(8.438);
-    expect($movie->genres)->toBe(['Drama', 'Thriller']);
+    expect($movie->genres)->toHaveCount(2)
+        ->and($movie->genres[0])->toBeInstanceOf(Genre::class)
+        ->and($movie->genres[0]->id)->toBe(18)
+        ->and($movie->genres[0]->name)->toBe('Drama')
+        ->and($movie->genres[1]->id)->toBe(53)
+        ->and($movie->genres[1]->name)->toBe('Thriller');
 });
 
 it('resolves scalar values by dot path', function () {
