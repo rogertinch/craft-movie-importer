@@ -54,6 +54,13 @@
     disabled: not selectedSection,
 }) }}
 
+{# Server-rendered, no AJAX cascade: entry types can only be read from a SAVED
+   section, so this select stays disabled until the chosen section is saved.
+   Mirrors the same note on the genre entry-type select below. #}
+{% if not selectedSection %}
+    <p class="light">{{ "Choose a destination section above and save this screen — its entry types load once the section is saved."|t('movie-importer') }}</p>
+{% endif %}
+
 <hr>
 
 <h2>{{ "Field mapping"|t('movie-importer') }}</h2>
