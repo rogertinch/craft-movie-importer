@@ -1,5 +1,21 @@
 {% import "_includes/forms" as forms %}
 
+{# A section <select> with a small inline Save button. This settings screen is
+   server-rendered (no AJAX cascade), so the dependent entry-type dropdown only
+   populates once the chosen section is saved; the inline button lets the editor
+   save right there instead of hunting for the form's main Save. It's an ordinary
+   submit control — it submits the whole settings form like the bottom Save does. #}
+{% macro sectionSelectWithSave(label, id, name, options, value) %}
+    {% import "_includes/forms" as forms %}
+    {% set input %}
+        <div style="display: flex; gap: 8px; align-items: center;">
+            {{ forms.select({ id: id, name: name, options: options, value: value }) }}
+            <button type="submit" class="btn small" title="{{ 'Save settings'|t('movie-importer') }}">{{ "Save"|t('movie-importer') }}</button>
+        </div>
+    {% endset %}
+    {{ forms.field({ label: label, id: id }, input) }}
+{% endmacro %}
+
 <p class="light">
     {{ "This product uses the TMDB API but is not endorsed or certified by TMDB."|t('movie-importer') }}
 </p>
@@ -23,13 +39,7 @@
     }]) %}
 {% endfor %}
 
-{{ forms.selectField({
-    label: "Destination section"|t('movie-importer'),
-    id: 'defaultSectionId',
-    name: 'defaultSectionId',
-    options: sectionOptions,
-    value: settings.defaultSectionId,
-}) }}
+{{ _self.sectionSelectWithSave("Destination section"|t('movie-importer'), 'defaultSectionId', 'defaultSectionId', sectionOptions, settings.defaultSectionId) }}
 
 {% set entryTypeOptions = [{ label: ''|t, value: '' }] %}
 {% set selectedSection = settings.defaultSectionId
@@ -53,13 +63,6 @@
     value: settings.defaultEntryTypeHandle,
     disabled: not selectedSection,
 }) }}
-
-{# Server-rendered, no AJAX cascade: entry types can only be read from a SAVED
-   section, so this select stays disabled until the chosen section is saved.
-   Mirrors the same note on the genre entry-type select below. #}
-{% if not selectedSection %}
-    <p class="light">{{ "Choose a destination section above and save this screen — its entry types load once the section is saved."|t('movie-importer') }}</p>
-{% endif %}
 
 <hr>
 
@@ -222,13 +225,7 @@
     {% set genreSectionOptions = genreSectionOptions|merge([{ label: section.name, value: section.id }]) %}
 {% endfor %}
 
-{{ forms.selectField({
-    label: "Genre section"|t('movie-importer'),
-    id: 'genreSectionId',
-    name: 'genreSectionId',
-    options: genreSectionOptions,
-    value: settings.genreSectionId,
-}) }}
+{{ _self.sectionSelectWithSave("Genre section"|t('movie-importer'), 'genreSectionId', 'genreSectionId', genreSectionOptions, settings.genreSectionId) }}
 
 {% set genreSection = settings.genreSectionId
     ? craft.app.entries.getSectionById(settings.genreSectionId)
@@ -249,13 +246,6 @@
     value: settings.genreEntryTypeHandle,
     disabled: not genreSection,
 }) }}
-
-{# The entry-type options can only be read from a SAVED section (this screen is
-   server-rendered, with no AJAX cascade), so the select stays disabled until the
-   chosen section is saved. Say so, or it reads as a bug on first setup. #}
-{% if not genreSection %}
-    <p class="light">{{ "Choose a genre section above and save this screen — its entry types load once the section is saved."|t('movie-importer') }}</p>
-{% endif %}
 
 {# The Entries field on the MOVIE entry type (targetType) holding the relation. #}
 {% set genreFieldOptions = [{ label: '—', value: '' }] %}
