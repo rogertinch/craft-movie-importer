@@ -2,6 +2,9 @@
 
 namespace tinch\movieimporter\controllers;
 
+use Craft;
+use craft\helpers\UrlHelper;
+use tinch\movieimporter\Plugin;
 use yii\web\Response;
 
 /**
@@ -16,6 +19,21 @@ class DefaultController extends BaseController
 {
     public function actionIndex(): Response
     {
-        return $this->renderTemplate('movie-importer/index');
+        // Imports are queued and create disabled entries in the configured
+        // section, so "review them" points there (falling back to the Entries
+        // index if no section is configured yet).
+        $settings = Plugin::$plugin->getSettings();
+        $reviewUrl = UrlHelper::cpUrl('entries');
+
+        if ($settings->defaultSectionId !== null) {
+            $section = Craft::$app->getEntries()->getSectionById($settings->defaultSectionId);
+            if ($section !== null) {
+                $reviewUrl = UrlHelper::cpUrl('entries/' . $section->handle);
+            }
+        }
+
+        return $this->renderTemplate('movie-importer/index', [
+            'reviewUrl' => $reviewUrl,
+        ]);
     }
 }
