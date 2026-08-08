@@ -25,6 +25,10 @@
   "autoload-dev": {
     "psr-4": { "tinch\\movieimporter\\tests\\": "tests/" }
   },
+  "scripts": {
+    "test": "pest -c phpunit.xml",
+    "test:integration": "pest -c phpunit.integration.xml"
+  },
   "extra": {
     "name": "Movie Importer",
     "handle": "movie-importer",
