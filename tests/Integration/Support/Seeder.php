@@ -7,12 +7,13 @@ use craft\base\FieldInterface;
 use craft\elements\Entry;
 use craft\enums\PropagationMethod;
 use craft\fieldlayoutelements\CustomField;
+use craft\fieldlayoutelements\entries\EntryTitleField;
 use craft\fields\Assets;
 use craft\fields\Entries;
 use craft\fields\PlainText;
 use craft\models\EntryType;
+use craft\helpers\StringHelper;
 use craft\models\FieldLayout;
-use craft\models\FieldLayoutTab;
 use craft\models\Section;
 use craft\models\Section_SiteSettings;
 
@@ -89,6 +90,18 @@ final class Seeder
     }
 
     /**
+     * Config for a title layout element. The uid is required — without it the
+     * element is dropped during layout hydration and the entry type saves with
+     * hasTitleField=false (so assigned titles are silently discarded).
+     *
+     * @return array<string,mixed>
+     */
+    private static function titleElement(): array
+    {
+        return ['type' => EntryTitleField::class, 'uid' => StringHelper::UUID()];
+    }
+
+    /**
      * @param array<string,mixed> $settings extra field properties (e.g. sources)
      */
     private static function ensureField(string $class, string $handle, string $name, array $settings = []): FieldInterface
@@ -113,27 +126,61 @@ final class Seeder
         return Craft::$app->getFields()->getFieldByHandle($handle);
     }
 
+    /**
+     * Get-or-create an entry type, and guarantee its field layout carries a
+     * title element. Craft 5 entry types outlive the sections that reference
+     * them and can't be assumed absent, so this repairs an existing title-less
+     * type in place rather than only creating a fresh one — keeping the seeder
+     * genuinely idempotent.
+     */
+    private static function ensureEntryType(string $typeHandle, string $typeName): EntryType
+    {
+        $entryType = Craft::$app->getEntries()->getEntryTypeByHandle($typeHandle);
+
+        if ($entryType === null) {
+            $entryType = new EntryType();
+            $entryType->handle = $typeHandle;
+            $entryType->name = $typeName;
+            $entryType->setFieldLayout(new FieldLayout(['type' => Entry::class]));
+        }
+
+        $layout = $entryType->getFieldLayout();
+        if ($layout->isFieldIncluded('title')) {
+            return $entryType;
+        }
+
+        // hasTitleField is DERIVED on save from whether the layout includes a
+        // title element (craft\services\Entries::save() ~line 1632), so the flag
+        // alone is ignored — the layout must actually carry an EntryTitleField.
+        // Prepend it to a Content tab, preserving any custom fields already
+        // attached. Config-array form is what setTabs hydrates reliably.
+        $elements = [self::titleElement()];
+        foreach ($layout->getCustomFields() as $f) {
+            $elements[] = ['type' => CustomField::class, 'fieldUid' => $f->uid];
+        }
+        $layout->setTabs([['name' => 'Content', 'elements' => $elements]]);
+        $entryType->setFieldLayout($layout);
+
+        if (!Craft::$app->getEntries()->saveEntryType($entryType)) {
+            throw new \RuntimeException("Seeder: could not save entry type {$typeHandle}: " . json_encode($entryType->getErrors()));
+        }
+
+        return Craft::$app->getEntries()->getEntryTypeByHandle($typeHandle);
+    }
+
     private static function ensureSection(
         string $sectionHandle,
         string $sectionName,
         string $typeHandle,
         string $typeName,
     ): Section {
+        // Ensure/repair the entry type first, even when the section already
+        // exists — an existing section may reference a title-less type.
+        $entryType = self::ensureEntryType($typeHandle, $typeName);
+
         $existing = Craft::$app->getEntries()->getSectionByHandle($sectionHandle);
         if ($existing !== null) {
             return $existing;
-        }
-
-        $entryType = Craft::$app->getEntries()->getEntryTypeByHandle($typeHandle);
-        if ($entryType === null) {
-            $entryType = new EntryType();
-            $entryType->handle = $typeHandle;
-            $entryType->name = $typeName;
-            $entryType->hasTitleField = true;
-            $entryType->setFieldLayout(new FieldLayout(['type' => Entry::class]));
-            if (!Craft::$app->getEntries()->saveEntryType($entryType)) {
-                throw new \RuntimeException("Seeder: could not save entry type {$typeHandle}: " . json_encode($entryType->getErrors()));
-            }
         }
 
         $primarySiteId = Craft::$app->getSites()->getPrimarySite()->id;
@@ -177,14 +224,18 @@ final class Seeder
             return;
         }
 
-        $tabs = $layout->getTabs();
-        $tab = $tabs[0] ?? new FieldLayoutTab(['name' => 'Content', 'layout' => $layout]);
-        $elements = $tab->getElements();
-        foreach ($missing as $f) {
-            $elements[] = new CustomField($f);
+        // Rebuild the single Content tab from config: the title element plus a
+        // CustomField config (keyed by field uid) for every mapped field.
+        // Config-array form is what setTabs hydrates reliably.
+        $elements = [self::titleElement()];
+        foreach ($layout->getCustomFields() as $f) {
+            $elements[] = ['type' => CustomField::class, 'fieldUid' => $f->uid];
         }
-        $tab->setElements($elements);
-        $layout->setTabs([$tab]);
+        foreach ($missing as $f) {
+            $elements[] = ['type' => CustomField::class, 'fieldUid' => $f->uid];
+        }
+
+        $layout->setTabs([['name' => 'Content', 'elements' => $elements]]);
         $entryType->setFieldLayout($layout);
 
         if (!Craft::$app->getEntries()->saveEntryType($entryType)) {
