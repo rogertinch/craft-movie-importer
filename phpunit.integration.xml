@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Craft-bootstrapping Integration suite. Runs separately from the fast unit
+  suite (phpunit.xml). Deprecations don't fail the run and their details are
+  hidden: the suite runs on the host's PHP (8.5, one minor above the plugin's
+  8.3 target — Pest 3's Symfony 8 deps require >=8.4, so it can't run in the
+  8.3 container), where Craft/Yii emit "implicitly nullable parameter"
+  deprecations that don't occur on 8.3 and aren't ours to fix. A couple of
+  informational "deprecated" markers on the host are expected; a CI run on 8.3
+  sees none.
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests/bootstrap-craft.php"
+         cacheDirectory=".phpunit.cache"
+         colors="true"
+         displayDetailsOnTestsThatTriggerDeprecations="false"
+         displayDetailsOnTestsThatTriggerWarnings="false"
+         failOnDeprecation="false"
+         failOnWarning="false">
+  <testsuites>
+    <testsuite name="Integration">
+      <directory>tests/Integration</directory>
+    </testsuite>
+  </testsuites>
+  <!--
+    Scope notice/warning reporting to our own src/ (PHPUnit's defaults do this).
+    Vendor deprecations under PHP 8.5 are additionally masked at the PHP level in
+    tests/bootstrap-craft.php — see the note there.
+  -->
+  <source>
+    <include>
+      <directory>src</directory>
+    </include>
+  </source>
+</phpunit>
