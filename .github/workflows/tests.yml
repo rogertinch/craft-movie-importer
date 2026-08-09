@@ -1,0 +1,102 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Authenticate Composer against GitHub so dist downloads aren't rate-limited
+  # into slow full-clone fallbacks (craftcms/cms is large — see CLAUDE.md), and
+  # never let the largest clone time out. Inherited by every job + step, including
+  # the composer create-project inside tests/ci/setup-craft.sh.
+  COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+  COMPOSER_PROCESS_TIMEOUT: '0'
+
+jobs:
+  # Fast, Craft-free suite (tests/Unit). No app, no database — see phpunit.xml.
+  unit:
+    name: Unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          # The plugin declares php ^8.2 (consumers resolve their own deps against
+          # that), but the committed composer.lock's own installable floor is 8.4:
+          # Craft 5.10 pulls maennchen/zipstream-php (php ^8.3) and the dev lock
+          # resolved Symfony 8 (php >=8.4.1). So the plugin's *own* suites install
+          # only on 8.4+ — running the unit job lower would fail at composer install.
+          php-version: '8.4'
+          extensions: mbstring, intl, pdo_mysql, gd, bcmath, dom, curl, zip, iconv
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Run unit suite
+        run: composer test
+
+  # Craft-bootstrapping suite (tests/Integration). Boots a real Craft app on a
+  # MySQL service and covers the Craft-coupled layer — see phpunit.integration.xml.
+  integration:
+    name: Integration
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: craft
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      # Where setup-craft.sh provisions the throwaway Craft install, and where the
+      # suite boots it from. These two must be the same path. Kept OUTSIDE the
+      # checkout (runner.temp) so the plugin isn't symlinked back into a dir that
+      # sits under the Craft install it lives in.
+      CRAFT_DIR: ${{ runner.temp }}/ci-craft
+      MITEST_CRAFT_BASE_PATH: ${{ runner.temp }}/ci-craft
+      # Connection for both `craft install` and the suite (tests/bootstrap-craft.php).
+      MITEST_DB_SERVER: 127.0.0.1
+      MITEST_DB_PORT: '3306'
+      MITEST_DB_DATABASE: craft
+      MITEST_DB_USER: root
+      MITEST_DB_PASSWORD: root
+      MITEST_DB_TABLE_PREFIX: ''
+      # The Seeder writes mitest_* sections/fields to project config on first boot,
+      # which requires admin changes to be allowed.
+      CRAFT_ALLOW_ADMIN_CHANGES: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          # Pest 3's Symfony 8 deps require PHP >= 8.4 (the plugin itself declares
+          # ^8.2). failOnDeprecation is off in phpunit.integration.xml, so the
+          # host-only vendor deprecations under newer PHP don't fail the run.
+          php-version: '8.4'
+          extensions: mbstring, intl, pdo_mysql, gd, bcmath, dom, curl, zip, iconv
+          coverage: none
+
+      - name: Install plugin dependencies (Pest lives here)
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Provision Craft install + plugin
+        run: tests/ci/setup-craft.sh
+
+      - name: Run integration suite
+        run: composer test:integration
