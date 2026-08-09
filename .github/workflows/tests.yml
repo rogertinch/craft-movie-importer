@@ -63,12 +63,10 @@ jobs:
           --health-timeout=5s
           --health-retries=10
     env:
-      # Where setup-craft.sh provisions the throwaway Craft install, and where the
-      # suite boots it from. These two must be the same path. Kept OUTSIDE the
-      # checkout (runner.temp) so the plugin isn't symlinked back into a dir that
-      # sits under the Craft install it lives in.
-      CRAFT_DIR: ${{ runner.temp }}/ci-craft
-      MITEST_CRAFT_BASE_PATH: ${{ runner.temp }}/ci-craft
+      # CRAFT_DIR / MITEST_CRAFT_BASE_PATH are set in a step below from
+      # $RUNNER_TEMP (the runner context isn't available in job-level env), so the
+      # throwaway Craft install lives OUTSIDE the checkout — the plugin isn't
+      # symlinked back into a dir sitting under the Craft install it lives in.
       # Connection for both `craft install` and the suite (tests/bootstrap-craft.php).
       MITEST_DB_SERVER: 127.0.0.1
       MITEST_DB_PORT: '3306'
@@ -81,6 +79,11 @@ jobs:
       CRAFT_ALLOW_ADMIN_CHANGES: 'true'
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve Craft install path (outside the checkout)
+        run: |
+          echo "CRAFT_DIR=$RUNNER_TEMP/ci-craft" >> "$GITHUB_ENV"
+          echo "MITEST_CRAFT_BASE_PATH=$RUNNER_TEMP/ci-craft" >> "$GITHUB_ENV"
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
