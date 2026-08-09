@@ -19,21 +19,27 @@ class DefaultController extends BaseController
 {
     public function actionIndex(): Response
     {
-        // Imports are queued and create disabled entries in the configured
-        // section, so "review them" points there (falling back to the Entries
-        // index if no section is configured yet).
+        return $this->renderTemplate('movie-importer/index', [
+            'reviewUrl' => $this->reviewUrl(),
+        ]);
+    }
+
+    /**
+     * Imports are queued and create disabled entries in the configured section,
+     * so "review them" points there (falling back to the Entries index if no
+     * section is configured yet).
+     */
+    protected function reviewUrl(): string
+    {
         $settings = Plugin::$plugin->getSettings();
-        $reviewUrl = UrlHelper::cpUrl('entries');
 
         if ($settings->defaultSectionId !== null) {
             $section = Craft::$app->getEntries()->getSectionById($settings->defaultSectionId);
             if ($section !== null) {
-                $reviewUrl = UrlHelper::cpUrl('entries/' . $section->handle);
+                return UrlHelper::cpUrl('entries/' . $section->handle);
             }
         }
 
-        return $this->renderTemplate('movie-importer/index', [
-            'reviewUrl' => $reviewUrl,
-        ]);
+        return UrlHelper::cpUrl('entries');
     }
 }
