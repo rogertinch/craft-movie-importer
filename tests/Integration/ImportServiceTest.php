@@ -1,6 +1,5 @@
 <?php
 
-use Craft;
 use craft\elements\Entry;
 use tinch\movieimporter\models\ImportResult;
 use tinch\movieimporter\Plugin;
