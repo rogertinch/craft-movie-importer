@@ -9,8 +9,13 @@ use tinch\movieimporter\services\ImportService;
 use tinch\movieimporter\tests\Integration\Support\FakeTmdb;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
 
-// movie-550.json is TMDB id 550 (Fight Club), tagline "Mischief. Mayhem. Soap.".
-const IS_TMDB_ID = 550;
+// The movie-550.json fixture holds Fight Club's data (tagline "Mischief. Mayhem.
+// Soap."), but we import under a SYNTHETIC id: the links table is keyed on the
+// import() argument, not the fixture, and the testsite's real phase-4 rows
+// (which include the canonical id 550) live outside the per-test transaction.
+// A synthetic id keeps create-vs-update deterministic. The MockHandler ignores
+// the request URL, so getMovie() still returns the 550 fixture body.
+const IS_TMDB_ID = 990550;
 
 function is_configure(): void
 {

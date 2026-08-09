@@ -4,6 +4,7 @@ namespace tinch\movieimporter\tests\Integration\Support;
 
 use Craft;
 use PHPUnit\Framework\TestCase;
+use tinch\movieimporter\Plugin;
 use yii\db\Transaction;
 
 /**
@@ -33,6 +34,10 @@ abstract class CraftTestCase extends TestCase
         // Drop Craft's in-request element identity map so a rolled-back element
         // isn't served from memory to the next test.
         Craft::$app->getElements()->invalidateAllCaches();
+
+        // Reset any faked TMDB client injected via FakeTmdb so it doesn't leak
+        // to a later test (the plugin lazily rebuilds a real client on demand).
+        (new \ReflectionProperty(Plugin::class, 'tmdb'))->setValue(Plugin::$plugin, null);
 
         parent::tearDown();
     }
