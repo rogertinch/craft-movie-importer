@@ -3,11 +3,14 @@
 namespace tinch\movieimporter\tests\Integration\Support;
 
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Request as GuzzleRequest;
 use GuzzleHttp\Psr7\Response;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\tmdb\TmdbClient;
+use tinch\movieimporter\tmdb\TmdbConfig;
 
 /**
  * Points Plugin::$plugin->getTmdb() at a TmdbClient whose HTTP layer returns a
@@ -49,5 +52,37 @@ final class FakeTmdb
             $movie['genres'][] = ['id' => $id, 'name' => $name];
         }
         return json_encode($movie);
+    }
+
+    /**
+     * Point getTmdb()->search() at a transport failure so it raises the client's
+     * TmdbException (ConnectException extends Guzzle's TransferException, which
+     * TmdbClient catches and translates).
+     */
+    public static function injectError(): void
+    {
+        $mock = new MockHandler([
+            new ConnectException('Simulated TMDB transport failure', new GuzzleRequest('GET', 'search/movie')),
+        ]);
+        $client = new Client(['handler' => HandlerStack::create($mock)]);
+        (new \ReflectionProperty(Plugin::class, 'tmdb'))->setValue(Plugin::$plugin, new TmdbClient($client, 'test-key'));
+    }
+
+    /**
+     * Swap the plugin's TmdbConfig for one whose cache callable returns a canned
+     * configuration, so imageUrl() resolves to a deterministic URL without any
+     * network call to /configuration.
+     */
+    public static function injectConfig(): void
+    {
+        $client = new TmdbClient(new Client(['handler' => HandlerStack::create(new MockHandler([]))]), 'test-key');
+        $cache = static fn(string $key, callable $generate): array => [
+            'images' => [
+                'secure_base_url' => 'https://img.test/',
+                'poster_sizes' => ['w92', 'w500', 'original'],
+                'backdrop_sizes' => ['w300', 'original'],
+            ],
+        ];
+        (new \ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, new TmdbConfig($client, $cache));
     }
 }
