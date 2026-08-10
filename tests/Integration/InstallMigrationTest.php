@@ -71,12 +71,15 @@ it('cascades the link away when the linked element is hard-deleted', function ()
     expect(LinkRecord::find()->where(['tmdbId' => 990701])->exists())->toBeFalse();
 });
 
-it('declares ON DELETE CASCADE on the elementId and siteId foreign keys', function () {
+it('declares ON DELETE CASCADE foreign keys onto the right tables', function () {
     $db = Craft::$app->getDb();
     $table = $db->getSchema()->getRawTableName(LinkRecord::tableName());
 
-    $deleteRule = fn(string $column): ?string => $db->createCommand(
-        'SELECT rc.DELETE_RULE
+    // Returns [referenced_table, delete_rule] for the FK on the given column, so
+    // the assertion pins both the target table and the cascade rule — a FK to the
+    // wrong table would otherwise pass a rule-only check.
+    $fk = fn(string $column): array => $db->createCommand(
+        'SELECT kcu.REFERENCED_TABLE_NAME AS ref, rc.DELETE_RULE AS rule
            FROM information_schema.REFERENTIAL_CONSTRAINTS rc
            JOIN information_schema.KEY_COLUMN_USAGE kcu
              ON rc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
@@ -86,10 +89,10 @@ it('declares ON DELETE CASCADE on the elementId and siteId foreign keys', functi
             AND kcu.COLUMN_NAME = :c
           LIMIT 1',
         [':t' => $table, ':c' => $column],
-    )->queryScalar();
+    )->queryOne();
 
-    expect($deleteRule('elementId'))->toBe('CASCADE');
-    expect($deleteRule('siteId'))->toBe('CASCADE');
+    expect($fk('elementId'))->toBe(['ref' => $db->getSchema()->getRawTableName('{{%elements}}'), 'rule' => 'CASCADE']);
+    expect($fk('siteId'))->toBe(['ref' => $db->getSchema()->getRawTableName('{{%sites}}'), 'rule' => 'CASCADE']);
 });
 
 it('is idempotent — safeUp() returns true when the table already exists', function () {
