@@ -55,5 +55,5 @@ it('passes when the section is valid and an admin is authenticated', function ()
     expect($admin)->not->toBeNull();
     Craft::$app->getUser()->setIdentity($admin);
 
-    (bc_guard())();   // no throw == pass
-})->throwsNoExceptions();
+    expect(fn() => (bc_guard())())->not->toThrow(Throwable::class);
+});

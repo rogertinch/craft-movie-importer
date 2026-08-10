@@ -39,6 +39,7 @@ it('rejects a non-numeric tmdbId with a failure and queues nothing', function ()
     $response = $controller->actionIndex();
 
     expect($response->statusCode)->toBe(400);
+    expect($response->data['message'])->toBe('A valid TMDB ID is required.');
     expect($queue->pushed)->toBe([]);
 });
 
