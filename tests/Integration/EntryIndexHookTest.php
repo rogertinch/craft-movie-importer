@@ -55,21 +55,31 @@ it('stays out of every other element type’s index', function () {
     expect($this->hook->destinationFor(eih_context(['elementType' => User::class])))->toBeNull();
 });
 
-it('stays out of element selector modals', function () {
+it('refuses a non-index context', function () {
     $admin = User::find()->admin(true)->status(null)->one();
     expect($admin)->not->toBeNull();
     Craft::$app->getUser()->setIdentity($admin);
 
-    // Same layout, different job: a modal is picking an existing entry, not
-    // making one, and Craft's own "New entry" behaves differently there too.
+    // This is defence-in-depth, not a proof that modals are excluded by this
+    // check: element selector modals never render _layouts/elementindex at
+    // all (they're assembled client-side from element-indexes/* responses),
+    // so this hook never fires for one, and Craft's own handler on this same
+    // hook always forces context to 'index' before ours runs anyway (see the
+    // class docblock, citing View.php:380/2656). This test just pins that the
+    // guard still refuses a non-'index' context if one is ever passed
+    // directly, the way this test does.
     expect($this->hook->destinationFor(eih_context(['context' => 'modal'])))->toBeNull();
 });
 
-it('tolerates a context with no element type at all', function () {
+it('refuses a context with no element type at all', function () {
     $admin = User::find()->admin(true)->status(null)->one();
     expect($admin)->not->toBeNull();
     Craft::$app->getUser()->setIdentity($admin);
 
+    // Not a state production traffic can reach: Craft's own handler on this
+    // hook reads $context['elementType'] with no null-coalesce (View.php:2653)
+    // and would fatal before ours ever ran. This guards destinationFor()
+    // against direct calls with a malformed context, like this test's.
     expect($this->hook->destinationFor([]))->toBeNull();
 });
 

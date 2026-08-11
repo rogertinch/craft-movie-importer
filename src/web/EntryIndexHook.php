@@ -20,6 +20,33 @@ use tinch\movieimporter\web\assets\entryindex\EntryIndexAsset;
  * (View::_prepareElementIndexVariables) likewise mutates context and returns
  * null. The button is therefore added client-side, which is also Craft's own
  * precedent: EntryIndex adds "New entry" via BaseElementIndex::addButton().
+ *
+ * What actually keeps this off the assets/categories/users indexes and out of
+ * element selector modals — corrected after code review, which traced Craft's
+ * own source rather than assuming (vendor/craftcms/cms/src/web/View.php):
+ * - The `elementType` check in destinationFor() is what excludes the other
+ *   three element-type indexes; they extend the same layout and fire this
+ *   same hook.
+ *   Modals do *not* need excluding by context: only four templates extend
+ *   _layouts/elementindex — templates/entries/index.twig, categories/_index.twig,
+ *   users/_index.twig, assets/_index.twig — and all four are full-page
+ *   indexes. Element selector modals are assembled client-side from
+ *   element-indexes/* JSON responses and never render this layout, so this
+ *   hook never fires for one at all.
+ * - Craft registers its own handler on this exact hook inside `View::init()`
+ *   (View.php:380). `hook()` appends and `invokeHook()` iterates in
+ *   registration order, so Craft's handler always runs before ours and
+ *   unconditionally sets `$context['context'] = 'index'`
+ *   (`_prepareElementIndexVariables()`, View.php:2656) — by the time
+ *   destinationFor() runs, that key is always 'index' already. The
+ *   `context !== 'index'` guard is kept anyway as defence-in-depth against a
+ *   context this hook doesn't fire under today (an embedded index, say), not
+ *   because it does anything on the live path. Note also that Craft's own
+ *   handler reads `$context['elementType']` with no null-coalesce
+ *   (View.php:2653) — a context missing that key fatals inside Craft's
+ *   handler before ours ever runs, so destinationFor()'s own null-coalesce on
+ *   `elementType` is likewise defence-in-depth for direct calls (as the tests
+ *   make), not a case production traffic can reach.
  */
 class EntryIndexHook
 {
@@ -66,12 +93,19 @@ class EntryIndexHook
     public function destinationFor(array $context): ?Section
     {
         // This hook fires for the assets, categories and users indexes too —
-        // they all extend the same layout — and for element selector modals,
-        // which are picking an existing entry rather than making one.
+        // they all extend the same layout — so elementType is the check doing
+        // the real exclusion work. See the class docblock for why element
+        // selector modals need no exclusion here at all: they never render
+        // this layout in the first place.
         if (($context['elementType'] ?? null) !== Entry::class) {
             return null;
         }
 
+        // Defence-in-depth, not a live path: Craft's own handler on this same
+        // hook (registered first, see the class docblock) always sets
+        // $context['context'] = 'index' before ours runs, so this can never
+        // actually return null today. Kept for a future context (an embedded
+        // index, say) this hook doesn't fire under yet.
         if (($context['context'] ?? null) !== 'index') {
             return null;
         }
