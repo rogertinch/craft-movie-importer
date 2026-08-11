@@ -821,7 +821,19 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
             }).then(function (response) {
                 // aria-busy stays set for the whole wait, not just the POST —
                 // the row is still resolving, and the spinner still says so.
-                Craft.cp.displayNotice(response.data.message);
+                // No toast. The row said "Importing…" in the same tick as the
+                // click and will say what actually happened about a second
+                // later — a notice reading "Import queued." was the louder of
+                // the two channels carrying the less true message, and it went
+                // stale while still on screen.
+                //
+                // The acknowledgement itself is not dropped, only moved:
+                // displayNotice was also what announced the click to assistive
+                // tech, and an aria-label change on a freshly disabled button
+                // announces nothing. This says the same thing scoped to the row
+                // rather than to the queue, and the outcome announcement on
+                // resolve replaces it.
+                Craft.cp.announce(t('Importing {title}…', { title: labelFor(result) }));
                 runQueue();
                 pollStatus(li, result, response.data.jobId || null, 0, hadFocus);
             }).catch(function (error) {
