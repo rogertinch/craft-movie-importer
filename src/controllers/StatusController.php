@@ -41,23 +41,37 @@ class StatusController extends BaseController
 
         $link = $this->findLink($tmdbId);
 
-        if ($link !== null) {
-            $entry = Craft::$app->getElements()->getElementById(
-                $link->elementId,
-                Entry::class,
-                $link->siteId,
-            );
+        if ($link === null) {
+            $state = $this->jobState($jobId);
 
-            return $this->asJson([
-                'state' => 'imported',
-                // A link whose element is gone (hard-deleted rather than
-                // cascaded) still proves the import ran; only the link is lost.
-                'editUrl' => $entry?->getCpEditUrl(),
-                'title' => $entry?->title,
-            ]);
+            // The two lookups are separate queries, and a finished job deletes
+            // its own queue row (Queue::release()), so "no row" reads as DONE.
+            // An import that committed its link between them would therefore be
+            // reported as nothing-imported — the one terminal state offering no
+            // way back — for a movie that imported fine. Re-read once now that
+            // the job is known to be over.
+            if ($state === 'nothing-imported') {
+                $link = $this->findLink($tmdbId);
+            }
+
+            if ($link === null) {
+                return $this->asJson(['state' => $state]);
+            }
         }
 
-        return $this->asJson(['state' => $this->jobState($jobId)]);
+        $entry = Craft::$app->getElements()->getElementById(
+            $link->elementId,
+            Entry::class,
+            $link->siteId,
+        );
+
+        return $this->asJson([
+            'state' => 'imported',
+            // A link whose element is gone (hard-deleted rather than cascaded)
+            // still proves the import ran; only the destination is lost.
+            'editUrl' => $entry?->getCpEditUrl(),
+            'title' => $entry?->title,
+        ]);
     }
 
     /**
@@ -96,9 +110,13 @@ class StatusController extends BaseController
 
         $queue = Craft::$app->getQueue();
 
-        // Only Craft's own DB-backed queue exposes per-job status; a site running
-        // a swapped-in driver (Redis, SQS) has no id to interrogate here. Degrade
-        // to "pending" rather than reporting a failure that never happened.
+        // Every yii2-queue driver implements status(), but the reading below is
+        // Craft's: DONE means the row is gone, because Craft's queue deletes on
+        // release. A swapped-in driver (Redis, SQS) does not share that
+        // semantic — and some throw NotSupportedException outright — so rather
+        // than misreport, degrade to "pending" and let the links table (which is
+        // driver-independent) carry success detection. The cost is losing
+        // failure detection on those setups.
         if (!$queue instanceof Queue) {
             return 'pending';
         }

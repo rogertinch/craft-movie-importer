@@ -82,8 +82,12 @@ class SearchController extends BaseController
      * A link whose element has been hard-deleted yields no entry and is dropped,
      * which correctly re-offers the title for import.
      *
+     * The value is nullable: Element::getCpEditUrl() returns null for an element
+     * with no editable CP URL, and a key present with a null value still means
+     * "imported" — only the destination is missing.
+     *
      * @param list<int> $tmdbIds
-     * @return array<int, string>
+     * @return array<int, string|null>
      */
     protected function editUrls(array $tmdbIds): array
     {

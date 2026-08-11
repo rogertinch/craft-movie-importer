@@ -120,6 +120,20 @@ it('reports failed for a job the queue has marked failed', function () {
     expect($response->data['state'])->toBe('failed');
 });
 
+it('prefers a written link over a job id the queue has already forgotten', function () {
+    // The success path and the "job is over" path can both be true at once: a
+    // finished job deletes its own queue row, so its id reads as DONE. Pin the
+    // ordering — the link is the definitive record and must win, or a successful
+    // import gets reported as nothing-imported, the one state with no way back.
+    $entry = stc_entry('Race Fixture');
+    stc_link(990108, (int)$entry->id);
+
+    $response = stc_make(['tmdbId' => '990108', 'jobId' => '99999999'])->actionIndex();
+
+    expect($response->data['state'])->toBe('imported');
+    expect($response->data['editUrl'])->toBeString()->toContain((string)$entry->id);
+});
+
 it('reports nothing-imported when the job finished but wrote no link', function () {
     // Craft's Queue::status() returns STATUS_DONE for an id it can no longer
     // find, which for this plugin means the job ran and created nothing —
