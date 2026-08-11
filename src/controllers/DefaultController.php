@@ -17,11 +17,42 @@ use yii\web\Response;
  */
 class DefaultController extends BaseController
 {
+    /**
+     * The nav item this controller backs is added by installing the plugin, so
+     * it exists before anyone has configured anything. Refusing here meant a
+     * fresh install led straight from its own nav item to a raw Yii 403 — the
+     * first thing a buyer sees. Explaining the gap is this page's job when
+     * there is nothing to search into; the endpoints that would actually write
+     * still refuse.
+     */
+    protected bool $requiresDestination = false;
+
     public function actionIndex(): Response
     {
+        $settings = Plugin::$plugin->getSettings();
+        $section = $this->destinationSection();
+
         return $this->renderTemplate('movie-importer/index', [
+            'section' => $section,
+            // Distinguishes "never set up" from "the section it pointed at is
+            // gone", because the fix differs: pick one, versus pick a new one.
+            'sectionMissing' => $section === null && $settings->defaultSectionId !== null,
+            'canConfigure' => $this->canConfigure(),
+            'settingsUrl' => UrlHelper::cpUrl('settings/plugins/movie-importer'),
             'reviewUrl' => $this->reviewUrl(),
         ]);
+    }
+
+    /**
+     * Whether to offer the settings link at all. Plugin settings are an admin
+     * surface and are read-only when admin changes are disallowed, so pointing
+     * a non-admin at a screen they cannot act on is worse than telling them who
+     * can.
+     */
+    protected function canConfigure(): bool
+    {
+        return Craft::$app->getUser()->getIsAdmin()
+            && Craft::$app->getConfig()->getGeneral()->allowAdminChanges;
     }
 
     /**

@@ -30,23 +30,44 @@ class LinkRecord extends ActiveRecord
     }
 
     /**
-     * The subset of the given TMDB ids that already have a link of this type
-     * on this site — the batch form of the identity ImportService resolves per
-     * import, so "is this already imported?" is answered by one indexed query
-     * in one place rather than re-encoded at each call site.
+     * The link for one TMDB id, if this site already has it — the single-row
+     * form of the identity the batch method below resolves. Both exist so the
+     * `tmdbId + type + siteId` triple is written once rather than re-encoded at
+     * each call site; `ImportService` and `StatusController` share this.
+     */
+    public static function forTmdbId(int $tmdbId, string $type, int $siteId): ?self
+    {
+        /** @var self|null */
+        return static::findOne([
+            'tmdbId' => $tmdbId,
+            'type' => $type,
+            'siteId' => $siteId,
+        ]);
+    }
+
+    /**
+     * The elements the given TMDB ids already link to, keyed by TMDB id — the
+     * batch form of the identity ImportService resolves per import, so "is this
+     * already imported, and what did it become?" is answered by one indexed
+     * query in one place rather than re-encoded at each call site.
+     *
+     * The keys alone answer "is this imported?"; the values are what lets a
+     * search result link straight to the entry instead of to a section index.
      *
      * @param list<int> $tmdbIds
-     * @return list<int>
+     * @return array<int, int> tmdbId => elementId
      */
-    public static function importedTmdbIds(array $tmdbIds, string $type, int $siteId): array
+    public static function importedElementIds(array $tmdbIds, string $type, int $siteId): array
     {
         if ($tmdbIds === []) {
             return [];
         }
 
+        // Query::column() honours indexBy, so this is the map directly.
         return array_map('intval', static::find()
-            ->select(['tmdbId'])
+            ->select(['elementId'])
             ->where(['tmdbId' => $tmdbIds, 'type' => $type, 'siteId' => $siteId])
+            ->indexBy('tmdbId')
             ->column());
     }
 }

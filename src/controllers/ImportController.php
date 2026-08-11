@@ -24,11 +24,15 @@ class ImportController extends BaseController
 
         $title = $this->request->getBodyParam('title');
 
-        \Craft::$app->getQueue()->push(new ImportMovieJob([
+        // The job id is what lets the CP row resolve past "queued": StatusController
+        // needs it to tell a job that failed from one that is still waiting. Craft's
+        // Queue::push() returns null if a plugin cancelled the push via the queue's
+        // beforePush event, so this is nullable by contract, not by accident.
+        $jobId = \Craft::$app->getQueue()->push(new ImportMovieJob([
             'tmdbId' => $tmdbId,
             'movieTitle' => is_string($title) ? $title : null,
         ]));
 
-        return $this->asSuccess('Import queued.');
+        return $this->asSuccess('Import queued.', ['jobId' => $jobId]);
     }
 }
