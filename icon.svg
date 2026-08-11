@@ -1,23 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Movie Importer">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="mi-bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#6366f1"/>
       <stop offset="1" stop-color="#14b8a6"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="92" height="92" rx="20" fill="url(#bg)"/>
-  <!-- clapper bar (tilted open), stripes = indigo diagonals on the white bar -->
-  <g transform="rotate(-9 22 40)">
-    <rect x="20" y="26" width="60" height="14" rx="2" fill="#ffffff"/>
+  <rect x="3" y="3" width="94" height="94" rx="22" fill="url(#mi-bg)"/>
+  <!-- Clapperboard slate (white) with a downward import arrow punched through,
+       so the gradient reads inside the arrow and ties it to the ground. -->
+  <path fill="#ffffff" fill-rule="evenodd"
+        d="M23 44 h54 a5 5 0 0 1 5 5 v28 a5 5 0 0 1 -5 5 h-54 a5 5 0 0 1 -5 -5 v-28 a5 5 0 0 1 5 -5 z
+           M46 53 h8 v9 h8 l-12 12 l-12 -12 h8 z"/>
+  <!-- Clapper bar, hinged open; white with indigo diagonal stripes. -->
+  <g transform="rotate(-8 20 41)">
+    <path fill="#ffffff"
+          d="M21 27 h54 a3 3 0 0 1 3 3 v8 a3 3 0 0 1 -3 3 h-54 a3 3 0 0 1 -3 -3 v-8 a3 3 0 0 1 3 -3 z"/>
     <g fill="#4f46e5">
-      <polygon points="37,26 41,26 33,40 29,40"/>
-      <polygon points="53,26 57,26 49,40 45,40"/>
-      <polygon points="69,26 73,26 65,40 61,40"/>
+      <path d="M34 27 h5 l-9 14 h-5 z"/>
+      <path d="M49 27 h5 l-9 14 h-5 z"/>
+      <path d="M64 27 h5 l-9 14 h-5 z"/>
     </g>
   </g>
-  <!-- slate -->
-  <rect x="20" y="44" width="60" height="32" rx="4" fill="#ffffff"/>
-  <!-- import (download) arrow -->
-  <path d="M50 51 V61 M44 56 l6 6 6 -6" fill="none" stroke="#4f46e5" stroke-width="4"
-        stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
