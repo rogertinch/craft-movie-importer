@@ -109,10 +109,13 @@ it('offers nothing to a user who cannot save entries in the destination', functi
     expect($this->hook->destinationFor(eih_context()))->toBeNull();
 });
 
-it('returns nothing to echo, because anything it echoed would land before the doctype', function () {
-    // {% hook %} sits at line 3 of a template that extends _layouts/cp, so the
-    // hook's output precedes <!DOCTYPE html>. It is a side-effect hook; this
-    // pins that understanding so a future edit doesn't "helpfully" return markup.
+it('returns nothing when the user lacks permission', function () {
+    // This pins the refused path: when permission is denied, handle() returns
+    // null early at the permission gate and never reaches registerAssetBundle()
+    // or registerHtml(). The live path cannot be exercised here — handle()
+    // pulls in CpAsset, which asks the request for the client OS, and this
+    // suite boots a console app — so every decision lives in destinationFor(),
+    // which is fully tested, and handle() is left as the thin registering wrapper.
     Craft::$app->getUser()->setIdentity(null);
     $context = eih_context();
 
