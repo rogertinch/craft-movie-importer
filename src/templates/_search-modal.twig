@@ -1,4 +1,5 @@
-<div id="movie-importer-search" class="mi-search pane" role="search">
+<div id="movie-importer-search" class="mi-search pane" role="search"
+     aria-label="{{ 'Movie search'|t('movie-importer') }}">
     <label class="mi-search__label" for="movie-importer-query">
         {{ "Find a movie"|t('movie-importer') }}
     </label>
@@ -14,19 +15,21 @@
         aria-describedby="movie-importer-status"
         placeholder="{{ 'Search TMDB by title'|t('movie-importer') }}">
 
-    <p class="mi-search__help">
-        {{ "Imports are queued and land as disabled entries for you to review."|t('movie-importer') }}
-        {% if reviewUrl is defined %}<a href="{{ reviewUrl }}">{{ "Open Entries"|t('movie-importer') }}</a>{% endif %}
-    </p>
-
+    {# Status sits directly under the input so live feedback is adjacent to the
+       control that produced it; the standing explanation moved below the results. #}
     <p id="movie-importer-status" class="mi-search__status" role="status" aria-live="polite">
-        {{ "Type at least two characters to search."|t('movie-importer') }}
+        <span class="mi-search__status-text">{{ "Type at least two characters to search."|t('movie-importer') }}</span>
     </p>
 
     <ul
         id="movie-importer-results"
         class="mi-search__results"
         aria-label="{{ 'Search results'|t('movie-importer') }}"></ul>
+
+    <p class="mi-search__help">
+        {{ "Imports are queued and land as disabled entries for you to review."|t('movie-importer') }}
+        {% if reviewUrl is defined %}<a href="{{ reviewUrl }}">{{ "Open Entries"|t('movie-importer') }}</a>{% endif %}
+    </p>
 </div>
 
 {% css %}
@@ -36,14 +39,39 @@
     margin-bottom: 5px;
 }
 .mi-search__help {
-    margin: 8px 0 0;
+    margin: 16px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--hairline-color, var(--gray-200));
     color: var(--medium-text-color);
     font-size: 12px;
 }
 .mi-search__status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     margin: 8px 0 0;
     color: var(--medium-text-color);
     font-size: 13px;
+}
+/* An error must not read as the idle hint: it changes colour, gains an icon,
+   and offers the retry the hint never needed. */
+.mi-search__status--error {
+    color: var(--error-color);
+}
+.mi-search__retry {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    padding: 0;
+    margin-inline-start: 2px;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.mi-search__retry:focus-visible {
+    outline: 2px solid var(--focus-ring-color, var(--link-color));
+    outline-offset: 2px;
+    border-radius: 2px;
 }
 .mi-search__results {
     list-style: none;
@@ -56,7 +84,13 @@
 .mi-search__results:empty {
     display: none;
 }
-.mi-search__result {
+/* Results from a superseded query stay on screen only until the new ones land;
+   while that is true they must not look or behave like live choices. */
+.mi-search__results--stale {
+    opacity: .5;
+    pointer-events: none;
+}
+.mi-search__row {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -69,25 +103,24 @@
     background: transparent;
     border: none;
     border-radius: 6px;
-    cursor: pointer;
-    transition: background-color .12s ease-out, opacity .12s ease-out;
 }
-.mi-search__result:hover {
+button.mi-search__row {
+    cursor: pointer;
+    transition: background-color .12s ease-out;
+}
+button.mi-search__row:hover {
     background: var(--gray-100);
 }
-.mi-search__result:active {
+button.mi-search__row:active {
     background: var(--gray-200);
 }
-.mi-search__result:focus-visible {
+button.mi-search__row:focus-visible {
     outline: 2px solid var(--focus-ring-color, var(--link-color));
     outline-offset: -2px;
     background: var(--gray-100);
 }
-.mi-search__result:disabled {
+button.mi-search__row:disabled {
     cursor: default;
-}
-.mi-search__result.is-queued {
-    opacity: .7;
 }
 .mi-search__poster {
     flex: none;
@@ -128,26 +161,56 @@
 }
 .mi-search__state {
     flex: none;
+    display: flex;
+    align-items: center;
+    gap: 5px;
     color: var(--medium-text-color);
     font-size: 12px;
     white-space: nowrap;
 }
-.mi-search__state--imported {
-    color: var(--link-color);
+/* Terminal states carry full contrast. A resolved row is a record, not a
+   choice, so it never takes the hover tint that would dilute them. */
+.mi-search__state--done {
+    color: var(--success-color);
     font-weight: 500;
 }
-.mi-search__result.is-queued .mi-search__state {
-    color: var(--link-color);
+.mi-search__state--failed {
+    color: var(--error-color);
+    font-weight: 500;
+}
+.mi-search__glyph {
+    flex: none;
+}
+.mi-search__action {
+    flex: none;
+    font-size: 12px;
+    white-space: nowrap;
+}
+.mi-search__spinner {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--gray-200);
+    border-top-color: var(--medium-text-color);
+    border-radius: 50%;
+    animation: mi-spin .7s linear infinite;
+}
+@keyframes mi-spin {
+    to { transform: rotate(360deg); }
 }
 @media (prefers-reduced-motion: reduce) {
-    .mi-search__result {
+    button.mi-search__row {
         transition: none;
+    }
+    .mi-search__spinner {
+        animation-duration: 2.4s;
     }
 }
 {% endcss %}
 
 {% js %}
 (function () {
+    const root = document.getElementById('movie-importer-search');
     const input = document.getElementById('movie-importer-query');
     const list = document.getElementById('movie-importer-results');
     const status = document.getElementById('movie-importer-status');
@@ -156,21 +219,26 @@
     const DEBOUNCE_MS = 350;
     const TYPE_HINT = {{ "Type at least two characters to search."|t('movie-importer')|json_encode|raw }};
 
+    // Resolving an import means waiting on a queue runner we do not control, so
+    // poll on a widening interval and stop rather than hammer: ~40s of cover,
+    // after which the row says so honestly instead of claiming a result.
+    const POLL_STEPS_MS = [1200, 1800, 2600, 3600, 5000, 6500, 8000, 10000];
+
     let timer = null;
     // Monotonic token so an earlier, slower response can never overwrite the
     // results of a later query.
     let latestRequest = 0;
+    let lastQuery = '';
 
     function t(message, params) {
         return Craft.t('movie-importer', message, params || {});
     }
 
-    // Reflect whether a title was already imported on a prior visit — used for
-    // the initial render and to restore the state text if a fresh import fails.
-    function applyImportedState(el, imported) {
-        el.textContent = imported ? t('Imported') : '';
-        el.classList.toggle('mi-search__state--imported', imported);
-    }
+    const ICONS = {
+        check: '<svg class="mi-search__glyph" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+        alert: '<svg class="mi-search__glyph" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>',
+        film: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16"/></svg>',
+    };
 
     // Craft.sendActionRequest rejects with an axios-style error. On an
     // application error (4xx/5xx with JSON) the message is in
@@ -183,18 +251,40 @@
         return message || t('Something went wrong. Please check your connection and try again.');
     }
 
-    function setStatus(message) {
-        status.textContent = message;
+    // Three classes of message share one slot, so the slot has to distinguish
+    // them: an error is not a quieter version of a hint.
+    function setStatus(message, variant) {
+        status.className = 'mi-search__status'
+            + (variant === 'error' ? ' mi-search__status--error' : '');
+        status.innerHTML = variant === 'error' ? ICONS.alert : '';
+
+        const text = document.createElement('span');
+        text.className = 'mi-search__status-text';
+        text.textContent = message;
+        status.appendChild(text);
+
+        if (variant === 'error' && lastQuery) {
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'mi-search__retry';
+            retry.textContent = t('Try again');
+            retry.addEventListener('click', function () {
+                search(lastQuery);
+            });
+            status.appendChild(retry);
+        }
     }
 
     function clearResults() {
         list.innerHTML = '';
+        list.classList.remove('mi-search__results--stale');
     }
 
-    // Roving keyboard navigation between the input and the result rows.
+    // Roving keyboard navigation between the input and the actionable rows.
+    // Resolved rows drop out of the ring — their link is reachable by Tab.
     function focusables() {
         return [input].concat(Array.prototype.slice.call(
-            list.querySelectorAll('.mi-search__result:not(:disabled)')
+            list.querySelectorAll('button.mi-search__row:not(:disabled)')
         ));
     }
 
@@ -210,14 +300,7 @@
         }
     }
 
-    function renderResult(result) {
-        const li = document.createElement('li');
-
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'mi-search__result';
-
-        // Poster (decorative — the title is the accessible label).
+    function posterNode(result) {
         if (result.poster) {
             const img = document.createElement('img');
             img.className = 'mi-search__poster';
@@ -226,30 +309,28 @@
             img.loading = 'lazy';
             img.width = 40;
             img.height = 60;
-            button.appendChild(img);
-        } else {
-            const placeholder = document.createElement('span');
-            placeholder.className = 'mi-search__poster mi-search__poster--empty';
-            placeholder.setAttribute('aria-hidden', 'true');
-            // A CP-consistent line icon rather than an emoji glyph.
-            placeholder.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16"/></svg>';
-            button.appendChild(placeholder);
+            return img;
         }
 
+        const placeholder = document.createElement('span');
+        placeholder.className = 'mi-search__poster mi-search__poster--empty';
+        placeholder.setAttribute('aria-hidden', 'true');
+        // A CP-consistent line icon rather than an emoji glyph.
+        placeholder.innerHTML = ICONS.film;
+        return placeholder;
+    }
+
+    function bodyNode(result) {
         const body = document.createElement('span');
         body.className = 'mi-search__body';
 
-        // Guard an empty title so the row is never a blank, unlabelled button.
-        const displayTitle = result.title || t('Untitled');
-        const yearSuffix = result.year ? ' (' + result.year + ')' : '';
-
         const title = document.createElement('span');
         title.className = 'mi-search__title';
-        title.textContent = displayTitle;
+        title.textContent = result.title || t('Untitled');
         if (result.year) {
             const year = document.createElement('span');
             year.className = 'mi-search__year';
-            year.textContent = yearSuffix;
+            year.textContent = ' (' + result.year + ')';
             title.appendChild(year);
         }
         body.appendChild(title);
@@ -263,17 +344,136 @@
             overview.textContent = result.overview;
             body.appendChild(overview);
         }
-        button.appendChild(body);
 
-        // Accessible name is the title (+ year) only — not poster, overview,
-        // or the transient state text.
-        button.setAttribute('aria-label', displayTitle + yearSuffix);
+        return body;
+    }
+
+    function labelFor(result) {
+        return (result.title || t('Untitled')) + (result.year ? ' (' + result.year + ')' : '');
+    }
+
+    /**
+     * Replace an actionable row with its terminal record. A resolved row is no
+     * longer a choice, so it stops being a button entirely — which also keeps
+     * the edit link out of a button, where it would be invalid and unreachable.
+     */
+    function resolveRow(li, result, state, editUrl, restoreFocus) {
+        const row = document.createElement('div');
+        row.className = 'mi-search__row';
+        row.appendChild(posterNode(result));
+        row.appendChild(bodyNode(result));
+
+        const stateEl = document.createElement('span');
+        stateEl.className = 'mi-search__state';
+
+        if (state === 'imported') {
+            stateEl.className += ' mi-search__state--done';
+            stateEl.innerHTML = ICONS.check;
+            stateEl.appendChild(document.createTextNode(t('Imported')));
+        } else if (state === 'failed') {
+            stateEl.className += ' mi-search__state--failed';
+            stateEl.innerHTML = ICONS.alert;
+            stateEl.appendChild(document.createTextNode(t('Import failed')));
+        } else if (state === 'nothing-imported') {
+            stateEl.className += ' mi-search__state--failed';
+            stateEl.innerHTML = ICONS.alert;
+            stateEl.appendChild(document.createTextNode(t('Nothing imported')));
+        } else {
+            stateEl.appendChild(document.createTextNode(t('Still queued')));
+        }
+        row.appendChild(stateEl);
+
+        if (editUrl) {
+            const link = document.createElement('a');
+            link.className = 'mi-search__action';
+            link.href = editUrl;
+            link.textContent = t('Edit entry');
+            link.setAttribute('aria-label', t('Edit entry for {title}', { title: labelFor(result) }));
+            row.appendChild(link);
+        }
+
+        li.replaceChildren(row);
+
+        // The keyboard user who started this import has already lost focus:
+        // disabling the button dropped it to <body> long before we got here, so
+        // this cannot be inferred from document.activeElement — the caller has
+        // to remember. Land them on the new link, or back in the input.
+        if (restoreFocus && li.isConnected) {
+            (row.querySelector('a') || input).focus();
+        }
+    }
+
+    /**
+     * Ask the server what became of a queued import until it reaches a terminal
+     * state or the schedule runs out. State lives in the links table, so this
+     * is answered correctly even for a job that finished before the first poll.
+     */
+    function pollStatus(li, result, jobId, step, restoreFocus) {
+        const delay = POLL_STEPS_MS[step];
+
+        // The user has searched again and this row is gone. Stop: the request
+        // would be wasted, and resolving a detached row could pull focus out of
+        // whatever they are doing now.
+        if (!li.isConnected) {
+            return;
+        }
+
+        if (delay === undefined) {
+            resolveRow(li, result, 'pending', null, restoreFocus);
+            return;
+        }
+
+        window.setTimeout(function () {
+            if (!li.isConnected) {
+                return;
+            }
+
+            Craft.sendActionRequest('POST', 'movie-importer/status', {
+                data: { tmdbId: result.tmdbId, jobId: jobId },
+            }).then(function (response) {
+                const state = response.data.state;
+
+                if (state === 'pending' || state === 'unknown') {
+                    pollStatus(li, result, jobId, step + 1, restoreFocus);
+                    return;
+                }
+
+                resolveRow(li, result, state, response.data.editUrl || null, restoreFocus);
+            }).catch(function () {
+                // A failed status check says nothing about the import itself;
+                // keep waiting rather than reporting a failure that may not
+                // have happened.
+                pollStatus(li, result, jobId, step + 1, restoreFocus);
+            });
+        }, delay);
+    }
+
+    function renderResult(result) {
+        const li = document.createElement('li');
+        li.className = 'mi-search__item';
+
+        // Already imported on a previous visit: a record, not an offer.
+        if (result.imported) {
+            resolveRow(li, result, 'imported', result.editUrl || null, false);
+            return li;
+        }
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mi-search__row';
+        button.appendChild(posterNode(result));
+        button.appendChild(bodyNode(result));
 
         const state = document.createElement('span');
         state.className = 'mi-search__state';
+        // The button's aria-label overrides its contents for the accessible
+        // name, so state is carried there rather than here — one source, no
+        // double announcement. Rows that have already resolved aren't buttons
+        // at all, which is what puts their state in reach of a screen reader.
         state.setAttribute('aria-hidden', 'true');
-        applyImportedState(state, result.imported); // surfaced before the click
         button.appendChild(state);
+
+        button.setAttribute('aria-label', labelFor(result));
 
         button.addEventListener('keydown', function (event) {
             if (event.key === 'ArrowDown') {
@@ -289,23 +489,29 @@
         });
 
         button.addEventListener('click', function () {
+            // Read this before disabling: a disabled button is dropped from the
+            // focus order immediately, so by the time the import resolves there
+            // is no longer any evidence the keyboard was ever here.
+            const hadFocus = document.activeElement === button;
+
             button.disabled = true;
             button.setAttribute('aria-busy', 'true');
-            state.classList.remove('mi-search__state--imported');
-            state.textContent = t('Importing…');
+            state.innerHTML = '<span class="mi-search__spinner" aria-hidden="true"></span>';
+            state.appendChild(document.createTextNode(t('Importing…')));
+            button.setAttribute('aria-label', t('{title} — importing', { title: labelFor(result) }));
 
             Craft.sendActionRequest('POST', 'movie-importer/import', {
-                data: { tmdbId: result.tmdbId, title: displayTitle },
+                data: { tmdbId: result.tmdbId, title: result.title || t('Untitled') },
             }).then(function (response) {
-                button.removeAttribute('aria-busy');
-                button.classList.add('is-queued');
-                // The import is queued, not finished — say so honestly.
-                state.textContent = t('Queued for review');
+                // aria-busy stays set for the whole wait, not just the POST —
+                // the row is still resolving, and the spinner still says so.
                 Craft.cp.displayNotice(response.data.message);
+                pollStatus(li, result, response.data.jobId || null, 0, hadFocus);
             }).catch(function (error) {
                 button.disabled = false;
                 button.removeAttribute('aria-busy');
-                applyImportedState(state, result.imported); // restore prior state
+                state.textContent = '';
+                button.setAttribute('aria-label', labelFor(result));
                 Craft.cp.displayError(errorMessage(error));
             });
         });
@@ -337,13 +543,18 @@
     function reset() {
         window.clearTimeout(timer);
         latestRequest += 1; // invalidate any in-flight request
+        lastQuery = '';
         clearResults();
         setStatus(TYPE_HINT);
     }
 
     function search(query) {
         const requestId = ++latestRequest;
+        lastQuery = query;
         setStatus(t('Searching…'));
+        // The rows on screen answer a question the user has already moved on
+        // from; freeze them until the new ones arrive.
+        list.classList.add('mi-search__results--stale');
 
         Craft.sendActionRequest('POST', 'movie-importer/search', {
             data: { query: query },
@@ -358,7 +569,7 @@
             }
             clearResults();
             const message = errorMessage(error);
-            setStatus(message);
+            setStatus(message, 'error');
             Craft.cp.displayError(message);
         });
     }
@@ -380,10 +591,18 @@
 
     input.addEventListener('keydown', function (event) {
         if (event.key === 'ArrowDown') {
-            const first = list.querySelector('.mi-search__result:not(:disabled)');
+            const first = list.querySelector('button.mi-search__row:not(:disabled)');
             if (first) {
                 event.preventDefault();
                 first.focus();
+            }
+        } else if (event.key === 'Enter') {
+            // The keyboard model already walks the list; this is the keystroke
+            // it was missing — commit the top result without leaving the input.
+            const first = list.querySelector('button.mi-search__row:not(:disabled)');
+            if (first) {
+                event.preventDefault();
+                first.click();
             }
         } else if (event.key === 'Escape' && input.value !== '') {
             event.preventDefault();
@@ -391,5 +610,8 @@
             reset();
         }
     });
+
+    // This page exists to be typed into. Don't charge a click for that.
+    input.focus();
 })();
 {% endjs %}
