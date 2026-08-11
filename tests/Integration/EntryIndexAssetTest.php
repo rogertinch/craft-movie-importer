@@ -55,3 +55,120 @@ it('keeps PHP out of the published directory', function () {
 
     expect(glob($bundle->sourcePath . '/*.php'))->toBe([]);
 });
+
+it('attaches to the element index through Garnish’s class-level afterInit', function () {
+    $js = eia_asset('entry-index.js');
+
+    // Craft.elementIndex is assigned inside a POS_READY block that runs after
+    // this script, so reading the global at load is a race. Registering a
+    // class-level handler before the index is constructed is not.
+    expect($js)->toContain("Garnish.on(Craft.BaseElementIndex, 'afterInit'");
+});
+
+it('does not try to register its own element index class', function () {
+    // Craft.registerElementIndexClass throws if one is already registered for
+    // the element type, and Craft registers Craft.EntryIndex at load.
+    expect(eia_asset('entry-index.js'))->not->toContain('registerElementIndexClass');
+});
+
+it('re-asserts the button on source and site changes', function () {
+    $js = eia_asset('entry-index.js');
+
+    // Craft.EntryIndex.updateButton() removes and re-appends its own "New entry"
+    // group on both events, so a button added once at init drifts in front of it.
+    expect($js)->toContain("'selectSource selectSite'");
+});
+
+it('adds the button through Craft’s own API rather than reaching into the DOM', function () {
+    $js = eia_asset('entry-index.js');
+
+    expect($js)->toContain('addButton');
+    expect($js)->not->toContain('#action-buttons');
+});
+
+it('keeps the primary slot for Craft’s own New entry button', function () {
+    // Craft.ui.createButton already applies `btn`; what must never appear is the
+    // `submit` that makes a button primary. There is one primary action on this
+    // toolbar and it is Craft's "New entry", not ours.
+    $js = eia_asset('entry-index.js');
+
+    // Matched narrowly: the word "submit" also appears in the comments
+    // explaining why CpScreenSlideout's form wrapper was rejected.
+    expect($js)->toContain('Craft.ui.createButton(');
+    expect($js)->not->toContain("addClass('submit')");
+    expect($js)->not->toContain('btn submit');
+});
+
+it('registers every string the script asks Craft to translate', function () {
+    $js = eia_asset('entry-index.js');
+    // The lookbehind matters: a bare \b would also match the t( inside
+    // Craft.t(, capturing the category name as if it were a message (see the
+    // identical fix in SearchTemplateRenderTest).
+    preg_match_all("/(?<![\w.])t\(\s*'((?:[^'\\\\]|\\\\.)*)'/", $js, $matches);
+
+    $used = array_unique($matches[1]);
+    expect($used)->not->toBeEmpty();
+
+    foreach ($used as $string) {
+        expect(EntryIndexAsset::translations())->toContain(stripslashes($string));
+    }
+});
+
+it('registers no string the script has stopped using', function () {
+    $js = eia_asset('entry-index.js');
+    preg_match_all("/(?<![\w.])t\(\s*'((?:[^'\\\\]|\\\\.)*)'/", $js, $matches);
+
+    $used = array_map('stripslashes', array_unique($matches[1]));
+
+    foreach (EntryIndexAsset::translations() as $string) {
+        expect($used)->toContain($string);
+    }
+});
+
+it('uses the base Slideout, not the CP screen one', function () {
+    $js = eia_asset('entry-index.js');
+
+    // CpScreenSlideout defaults to containerElement: 'form', and a form wrapper
+    // makes Enter submit — which fights the search's own Enter-to-import handler.
+    expect($js)->toContain('new Craft.Slideout(');
+    expect($js)->not->toContain('CpScreenSlideout');
+});
+
+it('boots the shared search module rather than reimplementing it', function () {
+    expect(eia_asset('entry-index.js'))->toContain('Craft.MovieImporter.boot(');
+});
+
+it('refreshes the index when an import resolves', function () {
+    $js = eia_asset('entry-index.js');
+
+    // The whole argument for a slideout over navigating away: the new disabled
+    // entry appears in the index behind the open panel.
+    expect($js)->toContain("'movie-importer:resolved'");
+    expect($js)->toContain('updateElements(');
+});
+
+it('refreshes only for a row that just resolved, not every re-render', function () {
+    $js = eia_asset('entry-index.js');
+
+    // search.js re-runs its resolve path for already-imported rows on every
+    // debounced keystroke. Without this guard, searching while one result is
+    // already imported reloads the entire index on every keypress.
+    expect($js)->toContain('fresh');
+});
+
+it('builds the slideout once and reuses it', function () {
+    $js = eia_asset('entry-index.js');
+
+    // Slideout.close() only adds a `hidden` class; the container stays in the
+    // DOM. Reusing it means an in-flight poll's li.isConnected stays true, so
+    // an import started before the editor closed the panel still resolves and
+    // still refreshes the index. Destroying it would silently lose that outcome.
+    expect($js)->not->toContain('.destroy()');
+});
+
+it('clones the template rather than moving its content', function () {
+    $js = eia_asset('entry-index.js');
+
+    // Moving it would empty the <template>, so a second open would mount nothing.
+    expect($js)->toContain('cloneNode(true)');
+});

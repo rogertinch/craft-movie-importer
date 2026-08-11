@@ -250,5 +250,5 @@ it('signals whether a resolved row just transitioned or was already in that stat
     // was already imported when the search rendered. Without this distinction,
     // every keystroke that returns already-imported results would trigger
     // refresh cycles on the host side.
-    expect($js)->toContain('fresh:');
+    expect($js)->toContain('fresh: fresh');
 });
