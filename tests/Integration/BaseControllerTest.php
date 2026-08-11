@@ -57,3 +57,39 @@ it('passes when the section is valid and an admin is authenticated', function ()
 
     expect(fn() => (bc_guard())())->not->toThrow(Throwable::class);
 });
+
+/** The same guard on a controller that opts out of needing a destination. */
+function bc_optionalGuard(): callable
+{
+    $controller = new class('movie-importer', Plugin::$plugin) extends BaseController {
+        protected bool $requiresDestination = false;
+
+        public function callGuard(): void
+        {
+            $this->requireImportPermission();
+        }
+    };
+    return fn() => $controller->callGuard();
+}
+
+it('lets a destination-optional action through when nothing is configured', function () {
+    // The CP index has to render and explain itself; a fresh install reached its
+    // own nav item and got a raw 403 before this.
+    Plugin::$plugin->getSettings()->defaultSectionId = null;
+
+    expect(fn() => (bc_optionalGuard())())->not->toThrow(Throwable::class);
+});
+
+it('lets a destination-optional action through when the section has been deleted', function () {
+    Plugin::$plugin->getSettings()->defaultSectionId = 99999999;
+
+    expect(fn() => (bc_optionalGuard())())->not->toThrow(Throwable::class);
+});
+
+it('still enforces entry permissions on a destination-optional action once configured', function () {
+    // Opting out of the destination requirement must not opt out of authorisation.
+    Plugin::$plugin->getSettings()->defaultSectionId = Seeder::moviesSectionId();
+    Craft::$app->getUser()->setIdentity(null);
+
+    (bc_optionalGuard())();
+})->throws(ForbiddenHttpException::class);

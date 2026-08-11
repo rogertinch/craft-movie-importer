@@ -3,5 +3,63 @@
 {% set title = "Movie Importer"|t('movie-importer') %}
 
 {% block content %}
-    {% include "movie-importer/_search-modal" %}
+    {% if section is defined and section %}
+        {% include "movie-importer/_search-modal" %}
+    {% else %}
+        {# Nothing to import into. This page exists to say so — the endpoints
+           that would write still refuse — so it names the gap, the fix, and who
+           can apply it, rather than throwing a 403 at someone who followed a
+           nav item the install itself added. #}
+        {# No .pane wrapper: #content is already one, and Craft renders a nested
+           pane as a tinted shadowless inset — an inset panel around an empty
+           state is a box for the sake of a box. Craft's own empty states sit
+           bare in the content area (see settings/plugins/index.twig). #}
+        <div class="mi-empty">
+            <p class="zilch">
+                {% if sectionMissing|default(false) %}
+                    {{ "The section Movie Importer was set to import into no longer exists."|t('movie-importer') }}
+                {% else %}
+                    {{ "Movie Importer isn’t set up yet."|t('movie-importer') }}
+                {% endif %}
+            </p>
+
+            <p class="mi-empty__help">
+                {% if canConfigure|default(false) %}
+                    {{ "Choose a destination section and entry type, then map the TMDB fields you want."|t('movie-importer') }}
+                {% else %}
+                    {{ "An administrator needs to choose a destination section and map the TMDB fields before movies can be imported."|t('movie-importer') }}
+                {% endif %}
+            </p>
+
+            {% if canConfigure|default(false) %}
+                <div class="mi-empty__action">
+                    <a class="btn submit" href="{{ settingsUrl }}">
+                        {{ "Go to settings"|t('movie-importer') }}
+                    </a>
+                </div>
+            {% endif %}
+        </div>
+    {% endif %}
 {% endblock %}
+
+{% css %}
+.mi-empty {
+    text-align: center;
+}
+/* .zilch already carries 100px of block padding; the supporting line and the
+   action sit inside that rhythm rather than adding another stack to it. */
+.mi-empty .zilch {
+    padding-block-end: 0;
+}
+.mi-empty__help {
+    max-width: 52ch;
+    margin: 8px auto 0;
+    color: var(--medium-text-color);
+    font-size: 14px;
+    text-wrap: pretty;
+}
+.mi-empty__action {
+    margin-top: 24px;
+    padding-block-end: 100px;
+}
+{% endcss %}
