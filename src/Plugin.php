@@ -15,6 +15,7 @@ use tinch\movieimporter\tmdb\dto\MovieDetail;
 use tinch\movieimporter\tmdb\ImageDownloader;
 use tinch\movieimporter\tmdb\TmdbClient;
 use tinch\movieimporter\tmdb\TmdbConfig;
+use tinch\movieimporter\web\EntryIndexHook;
 use yii\base\Event;
 
 class Plugin extends BasePlugin
@@ -52,6 +53,14 @@ class Plugin extends BasePlugin
                 // permission check) the thing that actually runs.
                 $event->rules['movie-importer'] = 'movie-importer/default/index';
             },
+        );
+
+        // Craft has no PHP API for adding a button to an element index toolbar,
+        // so this registers the client module that adds one — see EntryIndexHook
+        // for why this hook cannot simply emit the markup.
+        Craft::$app->getView()->hook(
+            'cp.layouts.elementindex',
+            [new EntryIndexHook(), 'handle'],
         );
     }
 
