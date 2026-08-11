@@ -2,6 +2,7 @@
 /.phpunit.cache
 /.superpowers
 /.claude
+/.playwright-mcp
 composer.lock
 .DS_Store
 
