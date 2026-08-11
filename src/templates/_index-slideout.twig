@@ -1,0 +1,17 @@
+{# The entries-index mount, delivered as an inert <template>.
+
+   Three things resolve at once by wrapping it this way. <template> content is
+   not rendered, not focusable and absent from the accessibility tree, so this
+   costs a closed slideout nothing; and document.querySelectorAll does not
+   descend into it, which matters because search.js auto-boots across the whole
+   document at load and would otherwise boot this mount and pull focus into a
+   hidden input on every entries-index page view.
+
+   Delivered by EntryIndexHook via View::registerHtml() rather than by an AJAX
+   action: the markup stays one partial rendered through the same code path the
+   nav page uses, and there is no fetch, CSRF or error path to get wrong. #}
+<template data-movie-importer-slideout
+          data-mi-section-handle="{{ sectionHandle }}"
+          data-mi-heading="{{ 'New entry from TMDB'|t('movie-importer') }}">
+    {% include "movie-importer/_search-modal" %}
+</template>
