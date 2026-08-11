@@ -147,6 +147,26 @@ it('refreshes the index when an import resolves', function () {
     expect($js)->toContain('updateElements(');
 });
 
+it('does not leave the index refresh promise unhandled', function () {
+    $js = eia_asset('entry-index.js');
+
+    // updateElements() rejects on cancellation as well as failure, and it
+    // cancels any in-flight call on entry — so two imports resolving close
+    // together put an uncaught error in the editor's console for something
+    // that worked. Browser-verified 2026-08-11: without the catch, the console
+    // carries "Uncaught (in promise) Error: Request cancelled".
+    expect($js)->toContain('updateElements().catch(');
+});
+
+it('gives the slideout dialog an accessible name', function () {
+    $js = eia_asset('entry-index.js');
+
+    // Garnish.addModalAttributes() puts role="dialog" aria-modal="true" on the
+    // Slideout's $outerContainer with no label, and containerAttributes cannot
+    // reach that element. Without this the panel announces as "dialog".
+    expect($js)->toContain('aria-labelledby');
+});
+
 it('refreshes only for a row that just resolved, not every re-render', function () {
     $js = eia_asset('entry-index.js');
 

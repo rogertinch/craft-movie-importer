@@ -58,6 +58,10 @@
         const heading = document.createElement('h1');
         heading.className = 'mi-slideout__heading';
         heading.textContent = template.dataset.miHeading;
+        // Named for the dialog to point at. Suffixed rather than fixed because
+        // ids resolve document-wide, following the same rule the search markup
+        // follows for its own ARIA wiring.
+        heading.id = 'mi-slideout-heading-' + Math.random().toString(36).slice(2, 8);
         content.appendChild(heading);
 
         // Clone, don't adopt: moving the content would empty the <template>, and
@@ -74,7 +78,16 @@
         // refresh the whole index on every keypress.
         content.addEventListener('movie-importer:resolved', function (event) {
             if (event.detail.state === 'imported' && event.detail.fresh) {
-                index.updateElements();
+                // Fire-and-forget, but not *unhandled*. updateElements() returns
+                // a promise that rejects on request failure and on cancellation
+                // — and it cancels any in-flight call on entry
+                // (BaseElementIndex::_cancelRequests). Two imports resolving
+                // within a second of each other therefore reject the first
+                // call, and with no catch that surfaces in the editor's console
+                // as an uncaught error for something that worked. Craft already
+                // reports a genuine failure itself, from inside updateElements()
+                // (Craft.cp.displayError), so there is nothing left to do here.
+                index.updateElements().catch(function () {});
             }
         });
 
@@ -86,6 +99,13 @@
             containerElement: 'div',
             triggerElement: triggerElement,
         });
+
+        // Name the dialog. Garnish.addModalAttributes() sets role="dialog"
+        // aria-modal="true" on $outerContainer and nothing else, so the panel
+        // otherwise announces as an unnamed dialog. The `containerAttributes`
+        // setting is not the fix — it applies to $container, one level inside
+        // the element that actually carries the role.
+        slideout.$outerContainer.attr('aria-labelledby', heading.id);
 
         // The markup arrived after page load, which is exactly what boot(scope)
         // exists for — the nav page and this share one module rather than two
