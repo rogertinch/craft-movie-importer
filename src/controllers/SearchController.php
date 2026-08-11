@@ -56,7 +56,6 @@ class SearchController extends BaseController
                 $editUrls = $this->editUrls(array_column($results, 'tmdbId'));
             } catch (Throwable $e) {
                 Craft::error("Movie Importer link lookup failed: {$e->getMessage()}", __METHOD__);
-                $editUrls = [];
             }
         }
 
@@ -99,10 +98,13 @@ class SearchController extends BaseController
             return [];
         }
 
+        // Only getCpEditUrl() is read off these, which needs sectionId/slug and
+        // no custom fields — skip the field-layout work a populated element pays.
         $entries = Entry::find()
             ->id(array_values($elementIds))
             ->siteId($siteId)
             ->status(null)
+            ->withCustomFields(false)
             ->indexBy('id')
             ->all();
 

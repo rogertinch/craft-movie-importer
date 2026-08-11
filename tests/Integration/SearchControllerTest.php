@@ -56,22 +56,9 @@ it('flags a result as imported when a movie link exists for it', function () {
     FakeTmdb::injectConfig();
 
     // movieimporter_links.elementId is NOT NULL with an FK to elements, so the
-    // link needs a real element. Create a throwaway entry (rolls back with the
-    // per-test transaction) as SmokeTest does.
-    $entry = new \craft\elements\Entry();
-    $entry->sectionId = Seeder::moviesSectionId();
-    $entry->typeId = Craft::$app->getEntries()->getEntryTypeByHandle(Seeder::moviesEntryTypeHandle())->id;
-    $entry->title = 'Imported Fixture';
-    expect(Craft::$app->getElements()->saveElement($entry, false))->toBeTrue();
-
-    // Create a link for 990001 in the primary site so importedElementIds() finds it.
-    $link = new LinkRecord();
-    $link->tmdbId = 990001;
-    $link->elementId = (int)$entry->id;
-    $link->type = LinkRecord::TYPE_MOVIE;
-    $link->siteId = Craft::$app->getSites()->getPrimarySite()->id;
-    $link->lastImported = new DateTime();
-    $link->save(false);
+    // link needs a real element; both roll back with the per-test transaction.
+    $entry = Seeder::movieEntry('Imported Fixture');
+    Seeder::movieLink(990001, (int)$entry->id);
 
     $results = sc_make(['query' => 'anything'])->actionIndex()->data['results'];
     $byId = array_column($results, 'imported', 'tmdbId');
@@ -90,19 +77,8 @@ it('does not flag a link whose entry has been hard-deleted', function () {
     FakeTmdb::inject(sc_searchBody([990003 => 'Deleted Entry']));
     FakeTmdb::injectConfig();
 
-    $entry = new \craft\elements\Entry();
-    $entry->sectionId = Seeder::moviesSectionId();
-    $entry->typeId = Craft::$app->getEntries()->getEntryTypeByHandle(Seeder::moviesEntryTypeHandle())->id;
-    $entry->title = 'Doomed Fixture';
-    expect(Craft::$app->getElements()->saveElement($entry, false))->toBeTrue();
-
-    $link = new LinkRecord();
-    $link->tmdbId = 990003;
-    $link->elementId = (int)$entry->id;
-    $link->type = LinkRecord::TYPE_MOVIE;
-    $link->siteId = Craft::$app->getSites()->getPrimarySite()->id;
-    $link->lastImported = new DateTime();
-    $link->save(false);
+    $entry = Seeder::movieEntry('Doomed Fixture');
+    Seeder::movieLink(990003, (int)$entry->id);
 
     // Soft-delete: the link row survives (the FK cascades only on hard delete),
     // so this exercises the entry-query miss rather than the cascade.

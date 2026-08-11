@@ -230,11 +230,7 @@ final class ImportService extends Component
 
     private function findLink(int $tmdbId, int $siteId, string $type = LinkRecord::TYPE_MOVIE): ?LinkRecord
     {
-        return LinkRecord::findOne([
-            'tmdbId' => $tmdbId,
-            'type' => $type,
-            'siteId' => $siteId,
-        ]);
+        return LinkRecord::forTmdbId($tmdbId, $type, $siteId);
     }
 
     /**

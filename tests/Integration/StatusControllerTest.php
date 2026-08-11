@@ -4,7 +4,6 @@ use craft\queue\Queue;
 use tinch\movieimporter\controllers\StatusController;
 use tinch\movieimporter\jobs\ImportMovieJob;
 use tinch\movieimporter\Plugin;
-use tinch\movieimporter\records\LinkRecord;
 use tinch\movieimporter\tests\Integration\Support\CapturingQueue;
 use tinch\movieimporter\tests\Integration\Support\FakeRequest;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
@@ -16,28 +15,6 @@ function stc_make(array $body): StatusController
     $controller->request = new FakeRequest(bodyParams: $body);
     $controller->response = new \craft\web\Response();
     return $controller;
-}
-
-/** A saved throwaway entry; rolls back with the per-test transaction. */
-function stc_entry(string $title): \craft\elements\Entry
-{
-    $entry = new \craft\elements\Entry();
-    $entry->sectionId = Seeder::moviesSectionId();
-    $entry->typeId = Craft::$app->getEntries()->getEntryTypeByHandle(Seeder::moviesEntryTypeHandle())->id;
-    $entry->title = $title;
-    expect(Craft::$app->getElements()->saveElement($entry, false))->toBeTrue();
-    return $entry;
-}
-
-function stc_link(int $tmdbId, int $elementId): void
-{
-    $link = new LinkRecord();
-    $link->tmdbId = $tmdbId;
-    $link->elementId = $elementId;
-    $link->type = LinkRecord::TYPE_MOVIE;
-    $link->siteId = Craft::$app->getSites()->getPrimarySite()->id;
-    $link->lastImported = new DateTime();
-    $link->save(false);
 }
 
 it('rejects a non-positive tmdbId', function () {
@@ -52,19 +29,18 @@ it('throws BadRequest when tmdbId is missing entirely', function () {
 })->throws(BadRequestHttpException::class);
 
 it('reports imported with the entry edit URL once the link exists', function () {
-    $entry = stc_entry('Status Fixture');
-    stc_link(990101, (int)$entry->id);
+    $entry = Seeder::movieEntry('Status Fixture');
+    Seeder::movieLink(990101, (int)$entry->id);
 
     $response = stc_make(['tmdbId' => '990101', 'jobId' => '123'])->actionIndex();
 
     expect($response->data['state'])->toBe('imported');
     expect($response->data['editUrl'])->toBeString()->toContain((string)$entry->id);
-    expect($response->data['title'])->toBe('Status Fixture');
 });
 
 it('reports imported without an edit URL when the linked element is gone', function () {
-    $entry = stc_entry('Vanishing Fixture');
-    stc_link(990102, (int)$entry->id);
+    $entry = Seeder::movieEntry('Vanishing Fixture');
+    Seeder::movieLink(990102, (int)$entry->id);
     Craft::$app->getElements()->deleteElement($entry);
 
     $response = stc_make(['tmdbId' => '990102', 'jobId' => '123'])->actionIndex();
@@ -125,8 +101,8 @@ it('prefers a written link over a job id the queue has already forgotten', funct
     // finished job deletes its own queue row, so its id reads as DONE. Pin the
     // ordering — the link is the definitive record and must win, or a successful
     // import gets reported as nothing-imported, the one state with no way back.
-    $entry = stc_entry('Race Fixture');
-    stc_link(990108, (int)$entry->id);
+    $entry = Seeder::movieEntry('Race Fixture');
+    Seeder::movieLink(990108, (int)$entry->id);
 
     $response = stc_make(['tmdbId' => '990108', 'jobId' => '99999999'])->actionIndex();
 

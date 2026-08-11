@@ -30,6 +30,22 @@ class LinkRecord extends ActiveRecord
     }
 
     /**
+     * The link for one TMDB id, if this site already has it — the single-row
+     * form of the identity the batch method below resolves. Both exist so the
+     * `tmdbId + type + siteId` triple is written once rather than re-encoded at
+     * each call site; `ImportService` and `StatusController` share this.
+     */
+    public static function forTmdbId(int $tmdbId, string $type, int $siteId): ?self
+    {
+        /** @var self|null */
+        return static::findOne([
+            'tmdbId' => $tmdbId,
+            'type' => $type,
+            'siteId' => $siteId,
+        ]);
+    }
+
+    /**
      * The elements the given TMDB ids already link to, keyed by TMDB id — the
      * batch form of the identity ImportService resolves per import, so "is this
      * already imported, and what did it become?" is answered by one indexed
@@ -47,17 +63,11 @@ class LinkRecord extends ActiveRecord
             return [];
         }
 
-        $rows = static::find()
-            ->select(['tmdbId', 'elementId'])
+        // Query::column() honours indexBy, so this is the map directly.
+        return array_map('intval', static::find()
+            ->select(['elementId'])
             ->where(['tmdbId' => $tmdbIds, 'type' => $type, 'siteId' => $siteId])
-            ->asArray()
-            ->all();
-
-        $map = [];
-        foreach ($rows as $row) {
-            $map[(int)$row['tmdbId']] = (int)$row['elementId'];
-        }
-
-        return $map;
+            ->indexBy('tmdbId')
+            ->column());
     }
 }

@@ -1,6 +1,7 @@
 <?php
 
 use craft\web\View;
+use tinch\movieimporter\models\ImportState;
 
 /**
  * The search partial carries the whole CP interaction — markup, styles and the
@@ -66,49 +67,21 @@ it('registers the behaviour script with the status endpoint and no leftover Twig
     expect($body)->not->toContain('{{');
 });
 
-/**
- * The tests below assert on the *text of the registered script*. Be clear-eyed
- * about what that is worth: it catches a string or call site disappearing in a
- * refactor, and nothing else. None of the behaviour these strings belong to —
- * polling, retry, focus restoration, stale-freezing — is executed here, because
- * the suites are PHP-only by design (see CLAUDE.md). Read a green run as "the
- * script still contains this", never as "this works".
- */
-it('still registers the queue-runner call at both sites that need it', function () {
+it('speaks the same state vocabulary the server does', function () {
     str_render();
     $body = Craft::$app->getView()->getBodyHtml();
 
-    // Craft only auto-starts a runner from non-AJAX site requests
-    // (craft\queue\Queue::push), and importing is a CP AJAX request — so without
-    // these calls a job can sit unclaimed indefinitely. Found by a live run, not
-    // by review: the first import happened to get a runner and the second did not.
-    //
-    // Asserting on the *call sites*, not on Craft.cp.runQueue() — that literal
-    // lives in the wrapper's own body, so matching it would pass even with every
-    // caller deleted and the bug fully reintroduced.
-    expect(substr_count($body, 'runQueue();'))->toBeGreaterThanOrEqual(3);
-});
-
-it('still registers an action for every recoverable terminal state', function () {
-    str_render();
-    $body = Craft::$app->getView()->getBodyHtml();
-
-    // A row that resolves must never be a dead end. Success links to the entry;
-    // a failure can be re-queued; a job that outlived the poll schedule can be
-    // chased. "Nothing imported" is deliberately actionless — TMDB had no movie
-    // for that id, and retrying will not change that.
-    expect($body)->toContain('Edit entry');
-    expect($body)->toContain('Retry import');
-    expect($body)->toContain('Check again');
-});
-
-it('still guards the rendered rows against a superseded query', function () {
-    str_render();
-    $body = Craft::$app->getView()->getBodyHtml();
-
-    // Staleness has to begin when the input diverges from what is rendered, not
-    // when the next request goes out: the debounce leaves a window in which the
-    // old rows are live and one Enter away from importing the wrong film.
-    expect($body)->toContain('resultsQuery');
-    expect($body)->toContain('markStale');
+    // These four strings are the wire contract, not internal names: the server
+    // produces them (ImportState) and the script's STATES table keys on them, so
+    // a rename on one side alone silently routes every row to the pending
+    // fallback. That makes this the one source-text assertion worth keeping —
+    // it pins an interface, not an implementation detail.
+    foreach ([
+        ImportState::IMPORTED,
+        ImportState::FAILED,
+        ImportState::NOTHING_IMPORTED,
+        ImportState::PENDING,
+    ] as $state) {
+        expect($body)->toContain("'{$state}'");
+    }
 });

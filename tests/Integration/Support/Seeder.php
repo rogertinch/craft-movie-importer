@@ -16,6 +16,7 @@ use craft\models\EntryType;
 use craft\models\FieldLayout;
 use craft\models\Section;
 use craft\models\Section_SiteSettings;
+use tinch\movieimporter\records\LinkRecord;
 
 /**
  * One-time, idempotent creation of the mitest_* schema the Integration suite
@@ -241,5 +242,40 @@ final class Seeder
         if (!Craft::$app->getEntries()->saveEntryType($entryType)) {
             throw new \RuntimeException("Seeder: could not attach fields to {$typeHandle}: " . json_encode($entryType->getErrors()));
         }
+    }
+
+    /**
+     * A saved throwaway entry in the seeded movies section, plus the matching
+     * movie link. Both encode conventions the suite must not drift on — the
+     * Seeder lookups and saveElement($e, false) for the entry; the
+     * TYPE_MOVIE/primary-site/DateTime triple for the link (CLAUDE.md calls the
+     * links table load-bearing) — so they live here rather than being copied
+     * into each test file. Per-test writes roll back with the transaction.
+     */
+    public static function movieEntry(string $title): Entry
+    {
+        $entry = new Entry();
+        $entry->sectionId = self::moviesSectionId();
+        $entry->typeId = Craft::$app->getEntries()->getEntryTypeByHandle(self::moviesEntryTypeHandle())->id;
+        $entry->title = $title;
+
+        if (!Craft::$app->getElements()->saveElement($entry, false)) {
+            throw new \RuntimeException('Could not save fixture entry: ' . implode(', ', $entry->getErrorSummary(true)));
+        }
+
+        return $entry;
+    }
+
+    public static function movieLink(int $tmdbId, int $elementId): LinkRecord
+    {
+        $link = new LinkRecord();
+        $link->tmdbId = $tmdbId;
+        $link->elementId = $elementId;
+        $link->type = LinkRecord::TYPE_MOVIE;
+        $link->siteId = Craft::$app->getSites()->getPrimarySite()->id;
+        $link->lastImported = new \DateTime();
+        $link->save(false);
+
+        return $link;
     }
 }

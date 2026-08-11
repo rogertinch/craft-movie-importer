@@ -6,6 +6,7 @@ use Craft;
 use craft\elements\Entry;
 use craft\queue\Queue;
 use Throwable;
+use tinch\movieimporter\models\ImportState;
 use tinch\movieimporter\records\LinkRecord;
 use yii\web\Response;
 
@@ -44,13 +45,14 @@ class StatusController extends BaseController
         if ($link === null) {
             $state = $this->jobState($jobId);
 
-            // The two lookups are separate queries, and a finished job deletes
-            // its own queue row (Queue::release()), so "no row" reads as DONE.
-            // An import that committed its link between them would therefore be
-            // reported as nothing-imported — the one terminal state offering no
-            // way back — for a movie that imported fine. Re-read once now that
-            // the job is known to be over.
-            if ($state === 'nothing-imported') {
+            // The two lookups are separate queries and are not in one
+            // transaction, so a job that committed its link between them would
+            // be reported from a stale read — as nothing-imported, the one
+            // terminal state offering no way back, for a movie that imported
+            // fine. Re-read once for any verdict that says the job is over and
+            // left no link, rather than scoping this to a single state and
+            // leaning on ImportService's internal write ordering to stay true.
+            if (in_array($state, [ImportState::NOTHING_IMPORTED, ImportState::FAILED], true)) {
                 $link = $this->findLink($tmdbId);
             }
 
@@ -59,18 +61,21 @@ class StatusController extends BaseController
             }
         }
 
+        // Nothing in the response needs custom fields — getCpEditUrl() reads
+        // sectionId/canonicalId/slug — so skip the field-layout and
+        // custom-field-param work a fully populated element would pay for.
         $entry = Craft::$app->getElements()->getElementById(
             $link->elementId,
             Entry::class,
             $link->siteId,
+            ['withCustomFields' => false],
         );
 
         return $this->asJson([
-            'state' => 'imported',
+            'state' => ImportState::IMPORTED,
             // A link whose element is gone (hard-deleted rather than cascaded)
             // still proves the import ran; only the destination is lost.
             'editUrl' => $entry?->getCpEditUrl(),
-            'title' => $entry?->title,
         ]);
     }
 
@@ -81,16 +86,11 @@ class StatusController extends BaseController
     protected function findLink(int $tmdbId): ?LinkRecord
     {
         try {
-            /** @var LinkRecord|null $link */
-            $link = LinkRecord::find()
-                ->where([
-                    'tmdbId' => $tmdbId,
-                    'type' => LinkRecord::TYPE_MOVIE,
-                    'siteId' => Craft::$app->getSites()->getPrimarySite()->id,
-                ])
-                ->one();
-
-            return $link;
+            return LinkRecord::forTmdbId(
+                $tmdbId,
+                LinkRecord::TYPE_MOVIE,
+                Craft::$app->getSites()->getPrimarySite()->id,
+            );
         } catch (Throwable $e) {
             Craft::error("Movie Importer status lookup failed: {$e->getMessage()}", __METHOD__);
 
@@ -105,7 +105,7 @@ class StatusController extends BaseController
     protected function jobState(?string $jobId): string
     {
         if ($jobId === null) {
-            return 'unknown';
+            return ImportState::UNKNOWN;
         }
 
         $queue = Craft::$app->getQueue();
@@ -118,19 +118,19 @@ class StatusController extends BaseController
         // driver-independent) carry success detection. The cost is losing
         // failure detection on those setups.
         if (!$queue instanceof Queue) {
-            return 'pending';
+            return ImportState::PENDING;
         }
 
         try {
             $status = $queue->status($jobId);
         } catch (Throwable) {
-            return 'unknown';
+            return ImportState::UNKNOWN;
         }
 
         return match ($status) {
-            Queue::STATUS_FAILED => 'failed',
-            Queue::STATUS_DONE => 'nothing-imported',
-            default => 'pending',
+            Queue::STATUS_FAILED => ImportState::FAILED,
+            Queue::STATUS_DONE => ImportState::NOTHING_IMPORTED,
+            default => ImportState::PENDING,
         };
     }
 }

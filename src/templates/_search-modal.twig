@@ -26,11 +26,6 @@
         class="mi-search__results"
         aria-label="{{ 'Search results'|t('movie-importer') }}"></ul>
 
-    {# A row's outcome is rendered inside the row itself, which is not a live
-       region — without this a screen-reader user who is not focused on that row
-       never learns how their import ended. Kept separate from the status line so
-       announcing an outcome doesn't wipe the visible result count. #}
-    <p id="movie-importer-announce" class="mi-search__sr-only" role="status" aria-live="polite"></p>
 
     <p class="mi-search__help">
         {{ "Imports are queued and land as disabled entries for you to review."|t('movie-importer') }}
@@ -50,18 +45,6 @@
     border-top: 1px solid var(--hairline-color, var(--gray-200));
     color: var(--medium-text-color);
     font-size: 12px;
-}
-.mi-search__sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
 }
 .mi-search__status {
     display: flex;
@@ -224,23 +207,16 @@ button.mi-search__row:disabled {
     outline-offset: 2px;
     border-radius: 2px;
 }
-.mi-search__spinner {
+/* Craft's own .spinner/.small (12px, currentcolor) rather than a second
+   rotating circle and a second keyframe name in the global namespace. */
+.mi-search__state .spinner {
     flex: none;
-    width: 12px;
-    height: 12px;
-    border: 2px solid var(--gray-200);
-    border-top-color: var(--medium-text-color);
-    border-radius: 50%;
-    animation: mi-spin .7s linear infinite;
-}
-@keyframes mi-spin {
-    to { transform: rotate(360deg); }
 }
 @media (prefers-reduced-motion: reduce) {
     button.mi-search__row {
         transition: none;
     }
-    .mi-search__spinner {
+    .mi-search__state .spinner::before {
         animation-duration: 2.4s;
     }
 }
@@ -251,7 +227,6 @@ button.mi-search__row:disabled {
     const input = document.getElementById('movie-importer-query');
     const list = document.getElementById('movie-importer-results');
     const status = document.getElementById('movie-importer-status');
-    const announcer = document.getElementById('movie-importer-announce');
 
     const MIN_CHARS = 2;
     const DEBOUNCE_MS = 350;
@@ -272,6 +247,11 @@ button.mi-search__row:disabled {
     // the debounce leaves a window in which the old rows are still on screen,
     // still focusable, and still one keystroke from being imported.
     let resultsQuery = null;
+    // Pending poll wake-ups. The isConnected guards stop an abandoned chain, but
+    // only once its timer fires — until then the closure retains the detached
+    // row and everything hanging off it, for up to the 10s tail step. Tracking
+    // the ids lets clearResults() drop both the retention and the wasted wakeup.
+    const pollTimers = new Set();
 
     function t(message, params) {
         return Craft.t('movie-importer', message, params || {});
@@ -281,6 +261,17 @@ button.mi-search__row:disabled {
         check: '<svg class="mi-search__glyph" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
         alert: '<svg class="mi-search__glyph" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>',
         film: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16"/></svg>',
+    };
+
+    // The terminal-state vocabulary, matching StatusController's ImportState
+    // constants. Presentation stays here — the server decides which state, the
+    // client decides how it looks — but the keys are the wire contract and must
+    // not drift from the PHP side.
+    const STATES = {
+        imported: { modifier: 'mi-search__state--done', icon: ICONS.check, label: 'Imported' },
+        failed: { modifier: 'mi-search__state--failed', icon: ICONS.alert, label: 'Import failed' },
+        'nothing-imported': { modifier: 'mi-search__state--failed', icon: ICONS.alert, label: 'Nothing imported' },
+        pending: { modifier: '', icon: '', label: 'Still queued' },
     };
 
     // Craft.sendActionRequest rejects with an axios-style error. On an
@@ -294,8 +285,6 @@ button.mi-search__row:disabled {
         return message || t('Something went wrong. Please check your connection and try again.');
     }
 
-    // Three classes of message share one slot, so the slot has to distinguish
-    // them: an error is not a quieter version of a hint.
     /**
      * Queuing a job does not run it. craft\queue\Queue::push() only registers a
      * runner for non-AJAX *site* requests, and everything here is a CP AJAX
@@ -310,19 +299,8 @@ button.mi-search__row:disabled {
         }
     }
 
-    /**
-     * Speak a row's outcome to assistive tech. Separate from setStatus() so an
-     * announcement never overwrites the visible result count, and so repeating
-     * the same text still re-announces (a live region ignores an identical
-     * value being set again).
-     */
-    function announce(message) {
-        announcer.textContent = '';
-        window.setTimeout(function () {
-            announcer.textContent = message;
-        }, 50);
-    }
-
+    // Three classes of message share one slot, so the slot has to distinguish
+    // them: an error is not a quieter version of a hint.
     function setStatus(message, variant) {
         status.className = 'mi-search__status'
             + (variant === 'error' ? ' mi-search__status--error' : '');
@@ -353,6 +331,8 @@ button.mi-search__row:disabled {
     }
 
     function clearResults() {
+        pollTimers.forEach(window.clearTimeout);
+        pollTimers.clear();
         list.innerHTML = '';
         list.classList.remove('mi-search__results--stale');
         resultsQuery = null;
@@ -372,12 +352,9 @@ button.mi-search__row:disabled {
         }
 
         list.classList.add('mi-search__results--stale');
-        Array.prototype.forEach.call(
-            list.querySelectorAll('button.mi-search__row:not(:disabled)'),
-            function (button) {
-                button.disabled = true;
-            },
-        );
+        list.querySelectorAll('button.mi-search__row:not(:disabled)').forEach(function (button) {
+            button.disabled = true;
+        });
     }
 
     // Roving keyboard navigation between the input and the actionable rows.
@@ -453,12 +430,9 @@ button.mi-search__row:disabled {
     }
 
     /**
-     * Replace an actionable row with its terminal record. A resolved row is no
-     * longer a choice, so it stops being a button entirely — which also keeps
-     * the edit link out of a button, where it would be invalid and unreachable.
-     */
-    /**
-     * Render a row's terminal state.
+     * Render a row's terminal state. A resolved row is no longer a choice, so it
+     * stops being a button entirely — which also keeps the edit link out of a
+     * button, where it would be invalid and unreachable.
      *
      * Takes an options object rather than a tail of positional flags: three of
      * these decide whether a keyboard user keeps their place or is dropped to
@@ -468,7 +442,8 @@ button.mi-search__row:disabled {
      * @param options.state        imported | failed | nothing-imported | pending
      * @param options.editUrl      CP edit URL when the entry exists
      * @param options.restoreFocus move focus into the row's new action
-     * @param options.jobId        needed by "Check again" to resume polling
+     * @param options.jobId        'pending' rows only — "Check again" resumes
+     *                             polling with it; other states never read it
      * @param options.announce     announce the outcome; false for rows that were
      *                             already in this state when the search rendered
      */
@@ -485,21 +460,14 @@ button.mi-search__row:disabled {
         const stateEl = document.createElement('span');
         stateEl.className = 'mi-search__state';
 
-        if (state === 'imported') {
-            stateEl.className += ' mi-search__state--done';
-            stateEl.innerHTML = ICONS.check;
-            stateEl.appendChild(document.createTextNode(t('Imported')));
-        } else if (state === 'failed') {
-            stateEl.className += ' mi-search__state--failed';
-            stateEl.innerHTML = ICONS.alert;
-            stateEl.appendChild(document.createTextNode(t('Import failed')));
-        } else if (state === 'nothing-imported') {
-            stateEl.className += ' mi-search__state--failed';
-            stateEl.innerHTML = ICONS.alert;
-            stateEl.appendChild(document.createTextNode(t('Nothing imported')));
-        } else {
-            stateEl.appendChild(document.createTextNode(t('Still queued')));
+        // An unrecognised state falls through to pending, which is the only
+        // honest reading of "the server said something we don't understand".
+        const spec = STATES[state] || STATES.pending;
+        if (spec.modifier) {
+            stateEl.className += ' ' + spec.modifier;
         }
+        stateEl.innerHTML = spec.icon;
+        stateEl.appendChild(document.createTextNode(t(spec.label)));
         row.appendChild(stateEl);
 
         // Every state a user can act on gets exactly one next step. Without this
@@ -536,7 +504,7 @@ button.mi-search__row:disabled {
                     // import button, one caller further out.
                     const hadFocus = document.activeElement === event.currentTarget;
 
-                    stateEl.innerHTML = '<span class="mi-search__spinner" aria-hidden="true"></span>';
+                    stateEl.innerHTML = '<span class="spinner small" aria-hidden="true"></span>';
                     stateEl.appendChild(document.createTextNode(t('Checking…')));
                     event.currentTarget.remove();
                     runQueue();
@@ -551,7 +519,11 @@ button.mi-search__row:disabled {
         // screen-reader user whose focus is not in the row would never hear it —
         // they'd get "Import queued." and then silence.
         if (options.announce) {
-            announce(t('{title}: {state}', {
+            // Craft's own CP live region, not a second one: it re-points at the
+            // topmost modal/slideout layer and self-clears, which a local region
+            // would not. It empties before setting, so an identical message still
+            // re-announces. (CP.js announce())
+            Craft.cp.announce(t('{title}: {state}', {
                 title: labelFor(result),
                 state: stateEl.textContent.trim(),
             }));
@@ -623,7 +595,9 @@ button.mi-search__row:disabled {
             return;
         }
 
-        window.setTimeout(function () {
+        const handle = window.setTimeout(function () {
+            pollTimers.delete(handle);
+
             if (!li.isConnected) {
                 return;
             }
@@ -652,11 +626,12 @@ button.mi-search__row:disabled {
                 pollStatus(li, result, jobId, step + 1, restoreFocus);
             });
         }, delay);
+
+        pollTimers.add(handle);
     }
 
     function renderResult(result) {
         const li = document.createElement('li');
-        li.className = 'mi-search__item';
 
         // Already imported on a previous visit: a record, not an offer.
         if (result.imported) {
@@ -711,7 +686,7 @@ button.mi-search__row:disabled {
 
             button.disabled = true;
             button.setAttribute('aria-busy', 'true');
-            state.innerHTML = '<span class="mi-search__spinner" aria-hidden="true"></span>';
+            state.innerHTML = '<span class="spinner small" aria-hidden="true"></span>';
             state.appendChild(document.createTextNode(t('Importing…')));
             button.setAttribute('aria-label', t('{title} — importing', { title: labelFor(result) }));
 
