@@ -1,0 +1,752 @@
+/** global: Craft */
+/**
+ * Movie Importer — CP search behaviour.
+ *
+ * Scoped to a root element rather than to the document. Every part is found by
+ * data attribute *within* that root, and every piece of state lives in the
+ * init() closure, so a second mount (the entries-index slideout) boots its own
+ * instance without colliding on ids or sharing a poll schedule with the first.
+ * The markup contract is: [data-movie-importer-search] containing [data-mi-query],
+ * [data-mi-status] and [data-mi-results].
+ */
+(function () {
+    'use strict';
+
+    const MIN_CHARS = 2;
+    const DEBOUNCE_MS = 350;
+
+    // Resolving an import means waiting on a queue runner we do not control, so
+    // poll on a widening interval and stop rather than hammer: ~40s of cover,
+    // after which the row says so honestly instead of claiming a result.
+    const POLL_STEPS_MS = [1200, 1800, 2600, 3600, 5000, 6500, 8000, 10000];
+
+    function t(message, params) {
+        return Craft.t('movie-importer', message, params || {});
+    }
+
+    const ICONS = {
+        check: '<svg class="mi-search__glyph" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+        alert: '<svg class="mi-search__glyph" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>',
+        film: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16"/></svg>',
+    };
+
+    // The terminal-state vocabulary, matching StatusController's ImportState
+    // constants. Presentation stays here — the server decides which state, the
+    // client decides how it looks — but the keys are the wire contract and must
+    // not drift from the PHP side.
+    const STATES = {
+        imported: { modifier: 'mi-search__state--done', icon: ICONS.check, label: 'Imported' },
+        failed: { modifier: 'mi-search__state--failed', icon: ICONS.alert, label: 'Import failed' },
+        'nothing-imported': { modifier: 'mi-search__state--failed', icon: ICONS.alert, label: 'Nothing imported' },
+        // Pending is the state that actually requires the user to do something,
+        // so it cannot be the only one rendered as plain caption grey.
+        pending: { modifier: 'mi-search__state--waiting', icon: ICONS.alert, label: 'Still queued' },
+    };
+
+    /**
+     * Craft.sendActionRequest rejects with an axios-style error. On an
+     * application error (4xx/5xx with JSON) the message is in
+     * error.response.data.message; on a network/offline failure there is no
+     * response at all, so reaching for .data.message would itself throw and
+     * swallow the feedback. Extract defensively and fall back to a clear line.
+     */
+    function errorMessage(error) {
+        const message = error && error.response && error.response.data
+            && error.response.data.message;
+        return message || t('Something went wrong. Please check your connection and try again.');
+    }
+
+    /**
+     * Queuing a job does not run it. craft\queue\Queue::push() only registers a
+     * runner for non-AJAX *site* requests, and everything here is a CP AJAX
+     * request — so without this the job waits for whatever else happens to
+     * trigger the queue, which in a CP-only session may be nothing. Craft's own
+     * CP calls this after every push it cares about; the guard keeps a site
+     * running an external runner (or a stubbed Craft) from throwing.
+     */
+    function runQueue() {
+        if (Craft.cp && typeof Craft.cp.runQueue === 'function') {
+            Craft.cp.runQueue();
+        }
+    }
+
+    function labelFor(result) {
+        return (result.title || t('Untitled')) + (result.year ? ' (' + result.year + ')' : '');
+    }
+
+    function posterNode(result) {
+        if (result.poster) {
+            const img = document.createElement('img');
+            img.className = 'mi-search__poster';
+            img.src = result.poster;
+            img.alt = '';
+            img.loading = 'lazy';
+            img.width = 40;
+            img.height = 60;
+            return img;
+        }
+
+        const placeholder = document.createElement('span');
+        placeholder.className = 'mi-search__poster mi-search__poster--empty';
+        placeholder.setAttribute('aria-hidden', 'true');
+        // A CP-consistent line icon rather than an emoji glyph.
+        placeholder.innerHTML = ICONS.film;
+        return placeholder;
+    }
+
+    function bodyNode(result) {
+        const body = document.createElement('span');
+        body.className = 'mi-search__body';
+
+        const title = document.createElement('span');
+        title.className = 'mi-search__title';
+        title.textContent = result.title || t('Untitled');
+        if (result.year) {
+            const year = document.createElement('span');
+            year.className = 'mi-search__year';
+            year.textContent = '\u00a0(' + result.year + ')';
+            title.appendChild(year);
+        }
+        body.appendChild(title);
+
+        if (result.overview) {
+            const overview = document.createElement('span');
+            overview.className = 'mi-search__overview';
+            // Hidden from assistive tech: arrowing through results shouldn't
+            // read a full synopsis before each choice; the label is the identity.
+            overview.setAttribute('aria-hidden', 'true');
+            overview.textContent = result.overview;
+            body.appendChild(overview);
+        }
+
+        return body;
+    }
+
+    function actionButton(label, ariaLabel, onClick) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mi-search__action mi-search__action--button';
+        button.textContent = label;
+        button.setAttribute('aria-label', ariaLabel);
+        button.addEventListener('click', onClick);
+        return button;
+    }
+
+    /**
+     * Wire up one search instance. Everything below closes over this root's own
+     * elements and its own timers — nothing reaches out to the document.
+     */
+    function init(root) {
+        const input = root.querySelector('[data-mi-query]');
+        const list = root.querySelector('[data-mi-results]');
+        const status = root.querySelector('[data-mi-status]');
+
+        if (!input || !list || !status) {
+            return;
+        }
+
+        // Ids have to be unique per mount, because two instances can be on the
+        // page at once and aria-describedby is a document-wide reference.
+        const idPrefix = root.dataset.miIdPrefix || 'movie-importer-';
+
+        let timer = null;
+        // Monotonic token so an earlier, slower response can never overwrite the
+        // results of a later query.
+        let latestRequest = 0;
+        let lastQuery = '';
+        // The query the rendered rows actually answer. Staleness begins the moment
+        // the input diverges from it — not when the next request goes out — because
+        // the debounce leaves a window in which the old rows are still on screen,
+        // still focusable, and still one keystroke from being imported.
+        let resultsQuery = null;
+        // Pending poll wake-ups. The isConnected guards stop an abandoned chain, but
+        // only once its timer fires — until then the closure retains the detached
+        // row and everything hanging off it, for up to the 10s tail step. Tracking
+        // the ids lets clearResults() drop both the retention and the wasted wakeup.
+        const pollTimers = new Set();
+
+        // Three classes of message share one slot, so the slot has to distinguish
+        // them: an error is not a quieter version of a hint.
+        function setStatus(message, variant) {
+            status.className = 'mi-search__status'
+                + (variant === 'error' ? ' mi-search__status--error' : '');
+            status.innerHTML = variant === 'error' ? ICONS.alert : '';
+
+            const text = document.createElement('span');
+            text.className = 'mi-search__status-text';
+            text.textContent = message;
+            status.appendChild(text);
+
+            if (variant === 'error' && lastQuery) {
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.className = 'mi-search__retry';
+                retry.textContent = t('Try again');
+                retry.addEventListener('click', function () {
+                    // search() calls setStatus(), which rebuilds this element's own
+                    // container — destroying the button the keyboard is on. Move
+                    // focus somewhere deliberate first rather than letting it fall
+                    // to <body>; the input is where a retry naturally continues.
+                    if (document.activeElement === retry) {
+                        input.focus();
+                    }
+                    search(lastQuery);
+                });
+                status.appendChild(retry);
+            }
+        }
+
+        function clearResults() {
+            pollTimers.forEach(window.clearTimeout);
+            pollTimers.clear();
+            list.innerHTML = '';
+            list.classList.remove('mi-search__results--stale');
+            list.inert = false;
+            resultsQuery = null;
+        }
+
+        /**
+         * Take the on-screen rows out of play. They answer a question the user has
+         * already moved on from, and every route into them has to close at once:
+         * pointer-events stops a real pointer but not element.click(), not Enter on
+         * a focused row, and not the arrow-key ring. Disabling the buttons is what
+         * actually does it — and it makes the existing :not(:disabled) selectors
+         * skip them for free.
+         */
+        function markStale() {
+            if (!list.children.length || list.classList.contains('mi-search__results--stale')) {
+                return;
+            }
+
+            // Disabling the element the keyboard is standing on removes it from the
+            // focus order and drops the user to <body> with no way back. Rescue
+            // first, then freeze.
+            if (list.contains(document.activeElement)) {
+                input.focus();
+            }
+
+            list.classList.add('mi-search__results--stale');
+
+            // inert covers every route at once — buttons, the edit links, and the
+            // retry/check actions on resolved rows — where the previous selector
+            // caught only `button.mi-search__row`. That left "Retry import" on a
+            // resolved row focusable and Enter-activatable in a stale list, firing
+            // an import for the query the user had already moved on from.
+            list.inert = true;
+            list.querySelectorAll('button.mi-search__row:not(:disabled)').forEach(function (button) {
+                button.disabled = true; // also the visual disabled state, not just inertness
+            });
+        }
+
+        // Roving keyboard navigation between the input and the actionable rows.
+        // Resolved rows drop out of the ring — their link is reachable by Tab.
+        function focusables() {
+            return [input].concat(Array.prototype.slice.call(
+                list.querySelectorAll('button.mi-search__row:not(:disabled)')
+            ));
+        }
+
+        function move(current, delta) {
+            const items = focusables();
+            const index = items.indexOf(current);
+            if (index === -1) {
+                return;
+            }
+            const next = items[index + delta];
+            if (next) {
+                next.focus();
+            }
+        }
+
+        /**
+         * Render a row's terminal state. A resolved row is no longer a choice, so it
+         * stops being a button entirely — which also keeps the edit link out of a
+         * button, where it would be invalid and unreachable.
+         *
+         * Takes an options object rather than a tail of positional flags: three of
+         * these decide whether a keyboard user keeps their place or is dropped to
+         * <body>, and a bare `false` in the fifth argument slot is too easy to get
+         * wrong silently. Named at every call site, it has to be considered.
+         *
+         * @param options.state        imported | failed | nothing-imported | pending
+         * @param options.editUrl      CP edit URL when the entry exists
+         * @param options.restoreFocus move focus into the row's new action
+         * @param options.error        failure reason from the queue, when it has one
+         * @param options.jobId        'pending' rows only — "Check again" resumes
+         *                             polling with it; other states never read it
+         * @param options.announce     announce the outcome; false for rows that were
+         *                             already in this state when the search rendered
+         */
+        function resolveRow(li, result, options) {
+            const state = options.state;
+            const editUrl = options.editUrl;
+            const restoreFocus = options.restoreFocus;
+            const jobId = options.jobId;
+            const row = document.createElement('div');
+            row.className = 'mi-search__row';
+            row.appendChild(posterNode(result));
+            row.appendChild(bodyNode(result));
+
+            const stateEl = document.createElement('span');
+            stateEl.className = 'mi-search__state';
+
+            // An unrecognised state falls through to pending, which is the only
+            // honest reading of "the server said something we don't understand".
+            const spec = STATES[state] || STATES.pending;
+            if (spec.modifier) {
+                stateEl.className += ' ' + spec.modifier;
+            }
+            stateEl.innerHTML = spec.icon;
+            stateEl.appendChild(document.createTextNode(t(spec.label)));
+            row.appendChild(stateEl);
+
+            // Name the cause. "Import failed" with no reason leaves retrying as the
+            // only move, which is useless against a bad API key or an unmappable
+            // field; "Still queued" after ~40s almost always means no queue runner
+            // ever claimed the job, which the code knew and never said.
+            const detail = state === 'failed'
+                ? (options.error || null)
+                : (state === 'pending' ? t('No queue runner has picked this up yet.') : null);
+
+            if (detail) {
+                const note = document.createElement('span');
+                note.className = 'mi-search__detail';
+                note.textContent = detail;
+                row.querySelector('.mi-search__body').appendChild(note);
+            }
+
+            // Every state a user can act on gets exactly one next step. Without this
+            // the two non-success outcomes are dead ends: the editor is told the
+            // import failed, or that it never ran, and given nothing to do about it.
+            if (editUrl) {
+                const link = document.createElement('a');
+                link.className = 'mi-search__action';
+                link.href = editUrl;
+                link.textContent = t('Edit entry');
+                link.setAttribute('aria-label', t('Edit entry for {title}', { title: labelFor(result) }));
+                row.appendChild(link);
+            } else if (state === 'failed') {
+                // A failed import is usually transient — a TMDB hiccup or a rate
+                // limit — so the useful action is to queue it again, not to explain.
+                row.appendChild(actionButton(
+                    t('Retry import'),
+                    t('Retry importing {title}', { title: labelFor(result) }),
+                    function () {
+                        restartImport(li, result);
+                    },
+                ));
+            } else if (state === 'pending') {
+                // The job outlived the poll schedule. Checking again is only useful
+                // if something also runs it — the usual cause is that no runner ever
+                // picked it up — so this nudges the queue before it resumes waiting.
+                row.appendChild(actionButton(
+                    t('Check again'),
+                    t('Check again for {title}', { title: labelFor(result) }),
+                    function (event) {
+                        // Read this before removing the button: it is the element the
+                        // keyboard is standing on, and removing it drops focus to
+                        // <body> with nothing to return to. Same trap as the disabled
+                        // import button, one caller further out.
+                        const hadFocus = document.activeElement === event.currentTarget;
+
+                        stateEl.innerHTML = '<span class="spinner small" aria-hidden="true"></span>';
+                        stateEl.appendChild(document.createTextNode(t('Checking…')));
+                        event.currentTarget.remove();
+                        runQueue();
+                        pollStatus(li, result, jobId, 0, hadFocus);
+                    },
+                ));
+            }
+
+            li.replaceChildren(row);
+
+            // A row's outcome lives in a plain <div> outside any live region, so a
+            // screen-reader user whose focus is not in the row would never hear it —
+            // they'd get "Import queued." and then silence.
+            if (options.announce) {
+                // Craft's own CP live region, not a second one: it re-points at the
+                // topmost modal/slideout layer and self-clears, which a local region
+                // would not. It empties before setting, so an identical message still
+                // re-announces. (CP.js announce())
+                Craft.cp.announce(t('{title}: {state}', {
+                    title: labelFor(result),
+                    state: stateEl.textContent.trim(),
+                }));
+            }
+
+            // The keyboard user who started this import has already lost focus:
+            // disabling the button dropped it to <body> long before we got here, so
+            // this cannot be inferred from document.activeElement — the caller has
+            // to remember. Land them on whatever this row now offers, or the input.
+            if (restoreFocus && li.isConnected) {
+                (row.querySelector('.mi-search__action') || input).focus();
+            }
+        }
+
+        /**
+         * Put a resolved row back into play and immediately re-run the import, so a
+         * retry is the same code path as the original click rather than a parallel
+         * one that can drift from it.
+         */
+        function restartImport(li, result) {
+            // Swap the whole <li>, not just its contents: renderResult() builds its
+            // own element and everything it wires up — the click handler, the poll,
+            // the eventual resolveRow — closes over that one. Keeping the old <li>
+            // and moving only the children would leave all of it pointing at a
+            // detached node, and the retry would stall after "Importing…".
+            const fresh = renderResult(Object.assign({}, result, { imported: false }));
+            li.replaceWith(fresh);
+
+            const button = fresh.querySelector('button.mi-search__row');
+            if (button) {
+                button.focus(); // the retry came from a click or Enter; keep the keyboard here
+                button.click();
+            }
+        }
+
+        /**
+         * Ask the server what became of a queued import until it reaches a terminal
+         * state or the schedule runs out. State lives in the links table, so this
+         * is answered correctly even for a job that finished before the first poll.
+         */
+        function pollStatus(li, result, jobId, step, restoreFocus) {
+            const delay = POLL_STEPS_MS[step];
+
+            // The user has searched again and this row is gone. Stop: the request
+            // would be wasted, and resolving a detached row could pull focus out of
+            // whatever they are doing now.
+            if (!li.isConnected) {
+                return;
+            }
+
+            if (delay === undefined) {
+                resolveRow(li, result, {
+                    state: 'pending',
+                    editUrl: null,
+                    restoreFocus: restoreFocus,
+                    jobId: jobId,
+                    announce: true,
+                });
+                return;
+            }
+
+            const handle = window.setTimeout(function () {
+                pollTimers.delete(handle);
+
+                if (!li.isConnected) {
+                    return;
+                }
+
+                Craft.sendActionRequest('POST', 'movie-importer/status', {
+                    data: { tmdbId: result.tmdbId, jobId: jobId },
+                }).then(function (response) {
+                    const state = response.data.state;
+
+                    if (state === 'pending' || state === 'unknown') {
+                        pollStatus(li, result, jobId, step + 1, restoreFocus);
+                        return;
+                    }
+
+                    resolveRow(li, result, {
+                        state: state,
+                        error: response.data.error || null,
+                        editUrl: response.data.editUrl || null,
+                        restoreFocus: restoreFocus,
+                        jobId: jobId,
+                        announce: true,
+                    });
+                }).catch(function () {
+                    // A failed status check says nothing about the import itself;
+                    // keep waiting rather than reporting a failure that may not
+                    // have happened.
+                    pollStatus(li, result, jobId, step + 1, restoreFocus);
+                });
+            }, delay);
+
+            pollTimers.add(handle);
+        }
+
+        function renderResult(result) {
+            const li = document.createElement('li');
+
+            // Already imported on a previous visit: a record, not an offer.
+            if (result.imported) {
+                resolveRow(li, result, {
+                    state: 'imported',
+                    editUrl: result.editUrl || null,
+                    restoreFocus: false,
+                    jobId: null,
+                    // Already imported when the search ran — a standing fact, not
+                    // an outcome. Announcing every one of these would read the
+                    // whole result set aloud on each keystroke.
+                    announce: false,
+                });
+                return li;
+            }
+
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'mi-search__row';
+            button.appendChild(posterNode(result));
+            button.appendChild(bodyNode(result));
+
+            const state = document.createElement('span');
+            state.className = 'mi-search__state mi-search__state--cta';
+            // Something has to say the row is clickable. Nothing did: no chevron, no
+            // border, and a hover tint ~4% lighter than the pane. Worse, the only
+            // rows carrying visible right-side content were the ones you *cannot*
+            // act on, which inverted the affordance. This label is always rendered
+            // so the column never shifts, and strengthens on hover/focus.
+            state.textContent = t('Import');
+            // The button's aria-label overrides its contents for the accessible
+            // name, so state is carried there rather than here — one source, no
+            // double announcement. Rows that have already resolved aren't buttons
+            // at all, which is what puts their state in reach of a screen reader.
+            state.setAttribute('aria-hidden', 'true');
+            button.appendChild(state);
+
+            // Holds the column a resolved row fills with "Edit entry" / "Retry", so
+            // the two kinds of row line up instead of differing by ~79px.
+            const spacer = document.createElement('span');
+            spacer.className = 'mi-search__action';
+            spacer.setAttribute('aria-hidden', 'true');
+            button.appendChild(spacer);
+
+            // Name the verb. "Blade Runner (1982), button" told a screen-reader user
+            // nothing about what pressing it would do, so the primary action — an
+            // irreversible content write — was discoverable only by performing it.
+            button.setAttribute('aria-label', t('Import {title}', { title: labelFor(result) }));
+
+            // The synopsis stays out of the accessible *name* (arrowing a list
+            // shouldn't read a plot summary before each choice) but is reachable on
+            // demand as a description, so disambiguating two same-titled films
+            // doesn't require sight.
+            if (result.overview) {
+                const overviewId = idPrefix + 'overview-' + result.tmdbId;
+                button.querySelector('.mi-search__overview').id = overviewId;
+                button.setAttribute('aria-describedby', overviewId);
+            }
+
+            button.addEventListener('keydown', function (event) {
+                if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    move(button, 1);
+                } else if (event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    move(button, -1);
+                } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    // Rung 1 of the Escape ladder. Stop here: a slideout mount
+                    // binds Escape at the document level to close itself, and
+                    // backing out to the input must not also close the panel.
+                    event.stopPropagation();
+                    input.focus(); // back out to the input; keep the results
+                }
+            });
+
+            button.addEventListener('click', function () {
+                // Read this before disabling: a disabled button is dropped from the
+                // focus order immediately, so by the time the import resolves there
+                // is no longer any evidence the keyboard was ever here.
+                const hadFocus = document.activeElement === button;
+
+                button.disabled = true;
+                button.setAttribute('aria-busy', 'true');
+                state.classList.remove('mi-search__state--cta');
+                state.innerHTML = '<span class="spinner small" aria-hidden="true"></span>';
+                state.appendChild(document.createTextNode(t('Importing…')));
+                button.setAttribute('aria-label', t('{title} — importing', { title: labelFor(result) }));
+
+                Craft.sendActionRequest('POST', 'movie-importer/import', {
+                    data: { tmdbId: result.tmdbId, title: result.title || t('Untitled') },
+                }).then(function (response) {
+                    // aria-busy stays set for the whole wait, not just the POST —
+                    // the row is still resolving, and the spinner still says so.
+                    // No toast. The row said "Importing…" in the same tick as the
+                    // click and will say what actually happened about a second
+                    // later — a notice reading "Import queued." was the louder of
+                    // the two channels carrying the less true message, and it went
+                    // stale while still on screen.
+                    //
+                    // The acknowledgement itself is not dropped, only moved:
+                    // displayNotice was also what announced the click to assistive
+                    // tech, and an aria-label change on a freshly disabled button
+                    // announces nothing. This says the same thing scoped to the row
+                    // rather than to the queue, and the outcome announcement on
+                    // resolve replaces it.
+                    Craft.cp.announce(t('Importing {title}…', { title: labelFor(result) }));
+                    runQueue();
+                    pollStatus(li, result, response.data.jobId || null, 0, hadFocus);
+                }).catch(function (error) {
+                    button.disabled = false;
+                    button.removeAttribute('aria-busy');
+                    state.className = 'mi-search__state mi-search__state--cta';
+                    state.textContent = t('Import');
+                    button.setAttribute('aria-label', t('Import {title}', { title: labelFor(result) }));
+                    Craft.cp.displayError(errorMessage(error));
+                });
+            });
+
+            li.appendChild(button);
+            return li;
+        }
+
+        function render(results, query) {
+            clearResults();
+
+            if (!results.length) {
+                setStatus(t('No matches for “{query}”.', { query: query }));
+                return;
+            }
+
+            const fragment = document.createDocumentFragment();
+            results.forEach(function (result) {
+                fragment.appendChild(renderResult(result));
+            });
+            list.appendChild(fragment);
+
+            resultsQuery = query;
+
+            setStatus(t('{count, number} {count, plural, =1{result} other{results}} for “{query}”.', {
+                count: results.length,
+                query: query,
+            }));
+        }
+
+        function reset() {
+            window.clearTimeout(timer);
+            latestRequest += 1; // invalidate any in-flight request
+            lastQuery = '';
+            clearResults();
+            setStatus(t('Type at least two characters to search.'));
+        }
+
+        function search(query) {
+            const requestId = ++latestRequest;
+            lastQuery = query;
+            setStatus(t('Searching…'));
+            markStale();
+
+            Craft.sendActionRequest('POST', 'movie-importer/search', {
+                data: { query: query },
+            }).then(function (response) {
+                if (requestId !== latestRequest) {
+                    return; // a newer search has superseded this one
+                }
+                render(response.data.results, query);
+            }).catch(function (error) {
+                if (requestId !== latestRequest) {
+                    return;
+                }
+                clearResults();
+                const message = errorMessage(error);
+                setStatus(message, 'error');
+                Craft.cp.displayError(message);
+            });
+        }
+
+        input.addEventListener('input', function () {
+            window.clearTimeout(timer);
+            const query = input.value.trim();
+
+            // The moment the box stops matching what is on screen, those rows are
+            // stale — including for the whole debounce, before any request goes out.
+            // Without this, typing "the matr", continuing to "ix", and pressing
+            // Enter inside 350ms imports the top result for "the matr": a real
+            // content write for a film the editor never chose.
+            if (query !== resultsQuery) {
+                markStale();
+            }
+
+            if (query.length < MIN_CHARS) {
+                reset();
+                return;
+            }
+
+            // TMDB is rate limited; do not fire on every keystroke.
+            timer = window.setTimeout(function () {
+                search(query);
+            }, DEBOUNCE_MS);
+        });
+
+        input.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown') {
+                const first = list.querySelector('button.mi-search__row:not(:disabled)');
+                if (first) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            } else if (event.key === 'Enter') {
+                // Commit the row the user is actually looking at — the FIRST one —
+                // not the first one that happens to be actionable. Targeting the
+                // first enabled button silently skipped past already-imported rows
+                // and imported something several rows down that the editor never
+                // chose: a content write for the wrong film, reported as success.
+                const top = list.firstElementChild;
+                if (!top) {
+                    return;
+                }
+
+                event.preventDefault();
+
+                const actionable = top.querySelector('button.mi-search__row:not(:disabled)');
+                if (actionable) {
+                    actionable.click();
+                    return;
+                }
+
+                // The top result is already resolved. Move to whatever it offers
+                // rather than reaching past it, and say so — a silent no-op reads
+                // as a broken key.
+                const action = top.querySelector('.mi-search__action');
+                if (action) {
+                    action.focus();
+                }
+                Craft.cp.announce(t('{title} is already imported.', {
+                    title: top.querySelector('.mi-search__title').textContent.trim(),
+                }));
+            } else if (event.key === 'Escape' && input.value !== '') {
+                event.preventDefault();
+                // Rung 2 of the Escape ladder: clear the box. Only an *empty* box
+                // lets Escape through to close an enclosing slideout, so the two
+                // meanings never fire on the same keypress.
+                event.stopPropagation();
+                input.value = '';
+                reset();
+            }
+        });
+
+        // This surface exists to be typed into. Don't charge a click for that.
+        input.focus();
+    }
+
+    /**
+     * Boot every un-booted search root inside `scope`. Exposed so a mount whose
+     * markup arrives after page load — the entries-index slideout — can start
+     * its own instance on the content it just inserted.
+     */
+    function boot(scope) {
+        (scope || document).querySelectorAll('[data-movie-importer-search]').forEach(function (root) {
+            // Idempotent: booting a scope twice must not wire a second set of
+            // listeners onto the same root.
+            if (root.dataset.miBooted) {
+                return;
+            }
+            root.dataset.miBooted = '1';
+            init(root);
+        });
+    }
+
+    Craft.MovieImporter = Craft.MovieImporter || {};
+    Craft.MovieImporter.boot = boot;
+
+    if (document.readyState === 'loading') {
+        // Not `addEventListener('DOMContentLoaded', boot)` — that hands the
+        // Event to boot() as `scope`, and an Event has no querySelectorAll.
+        document.addEventListener('DOMContentLoaded', function () {
+            boot();
+        });
+    } else {
+        boot();
+    }
+})();

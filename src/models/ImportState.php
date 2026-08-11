@@ -7,10 +7,10 @@ namespace tinch\movieimporter\models;
  *
  * These strings are a wire contract, not an internal enum: the client owns the
  * label, icon and affordance for each one (see the STATES table in
- * _search-modal.twig), and the server owns deriving which one applies. That
- * split is deliberate — sharing behaviour across the HTTP boundary would mean
- * generating JS from PHP, which is more machinery than a five-value vocabulary
- * is worth.
+ * web/assets/search/dist/search.js), and the server owns deriving which one
+ * applies. That split is deliberate — sharing behaviour across the HTTP
+ * boundary would mean generating JS from PHP, which is more machinery than a
+ * five-value vocabulary is worth.
  *
  * They are named here because the PHP side both *produces* and *compares* them,
  * and a typo in either direction fails silently by routing to the pending path.

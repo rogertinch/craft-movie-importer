@@ -38,7 +38,9 @@ it('renders the search UI when a destination section is configured', function ()
         'reviewUrl' => '/admin/entries/movies',
     ]);
 
-    expect($html)->toContain('id="movie-importer-search"');
+    // The mount contract, not an id — the partial's default id prefix is now
+    // unique per render, and this attribute is what the script actually binds.
+    expect($html)->toContain('data-movie-importer-search');
     expect($html)->not->toContain('mi-empty');
 });
 
@@ -55,7 +57,7 @@ it('explains itself instead of refusing when nothing is configured', function ()
     expect($html)->toContain('isn’t set up yet');
     expect($html)->toContain('/admin/settings/plugins/movie-importer');
     expect($html)->toContain('Go to settings');
-    expect($html)->not->toContain('id="movie-importer-search"');
+    expect($html)->not->toContain('data-movie-importer-search');
 });
 
 it('distinguishes a deleted section from a never-configured one', function () {

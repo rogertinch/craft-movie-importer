@@ -1,0 +1,295 @@
+/**
+ * Movie Importer — CP search styles.
+ *
+ * Craft's own tokens throughout, with fallbacks where Craft does not define the
+ * variable in every theme. The plugin contributes no colour of its own.
+ */
+
+.mi-search__label {
+    display: block;
+    font-weight: 500;
+    margin-bottom: 5px;
+}
+
+.mi-search__help {
+    margin: 16px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--hairline-color, var(--gray-200));
+    color: var(--medium-text-color);
+    font-size: 12px;
+}
+
+.mi-search__status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 0 0;
+    color: var(--medium-text-color);
+    font-size: 13px;
+}
+
+/* An error must not read as the idle hint: it changes colour, gains an icon,
+   and offers the retry the hint never needed. */
+.mi-search__status--error {
+    color: var(--error-color);
+}
+
+.mi-search__retry {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    padding: 0;
+    margin-inline-start: 2px;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.mi-search__retry:hover {
+    text-decoration-thickness: 2px;
+}
+
+.mi-search__retry:focus-visible {
+    outline: 2px solid var(--focus-ring-color, var(--link-color));
+    outline-offset: 2px;
+    border-radius: 2px;
+}
+
+.mi-search__results {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.mi-search__results:empty {
+    display: none;
+}
+
+/* Results from a superseded query stay on screen only until the new ones land;
+   while that is true they must not look or behave like live choices. */
+.mi-search__results--stale {
+    opacity: .5;
+    pointer-events: none;
+}
+
+.mi-search__row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    text-align: start;
+    font: inherit;
+    color: var(--text-color);
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+}
+
+button.mi-search__row {
+    cursor: pointer;
+    transition: background-color .12s ease-out;
+}
+
+button.mi-search__row:hover {
+    background: var(--gray-100);
+}
+
+button.mi-search__row:active {
+    background: var(--gray-200);
+}
+
+button.mi-search__row:focus-visible {
+    outline: 2px solid var(--focus-ring-color, var(--link-color));
+    outline-offset: -2px;
+    background: var(--gray-100);
+}
+
+button.mi-search__row:disabled {
+    cursor: default;
+}
+
+.mi-search__poster {
+    flex: none;
+    width: 40px;
+    height: 60px;
+    object-fit: cover;
+    border-radius: 4px;
+    background: var(--gray-100);
+}
+
+.mi-search__poster--empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--light-text-color);
+}
+
+.mi-search__body {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.mi-search__title {
+    font-weight: 500;
+}
+
+.mi-search__year {
+    color: var(--medium-text-color);
+    font-weight: 400;
+}
+
+.mi-search__overview {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    /* A synopsis is a disambiguator, not reading matter: one line at a readable
+       measure, rather than ~190 characters per line across ten rows. */
+    max-width: 68ch;
+    margin-top: 2px;
+    color: var(--medium-text-color);
+    font-size: 12px;
+    line-height: 1.4;
+    overflow: hidden;
+}
+
+.mi-search__detail {
+    display: block;
+    max-width: 68ch;
+    margin-top: 2px;
+    color: var(--medium-text-color);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+/* One reserved column on every row, whatever its state. Without it the right
+   edge moved 138px between an imported row and an unimported one. */
+.mi-search__state {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+    min-width: 116px;
+    color: var(--medium-text-color);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.mi-search__state--cta {
+    opacity: .55;
+    transition: opacity .12s ease-out;
+}
+
+button.mi-search__row:hover .mi-search__state--cta,
+button.mi-search__row:focus-visible .mi-search__state--cta {
+    opacity: 1;
+    color: var(--link-color);
+}
+
+.mi-search__state--waiting {
+    color: var(--amber-700, #b45309);
+    font-weight: 500;
+}
+
+/* Terminal states carry full contrast. A resolved row is a record, not a
+   choice, so it never takes the hover tint that would dilute them. */
+.mi-search__state--done {
+    color: var(--success-color);
+    font-weight: 500;
+}
+
+.mi-search__state--failed {
+    color: var(--error-color);
+    font-weight: 500;
+}
+
+.mi-search__glyph {
+    flex: none;
+}
+
+/* Reserved on every row, including the ones with no action, so the body's right
+   edge does not move between an actionable row and a resolved one. */
+.mi-search__action {
+    flex: none;
+    min-width: 72px;
+    margin-inline-start: 12px;
+    text-align: end;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+/* The retry/check affordances are buttons, not navigation, but they sit in the
+   same slot as the edit link and carry the same weight — one next step per row,
+   presented one way. */
+/* Matches Craft's own anchor behaviour: no underline at rest, underline on
+   hover. Previously the link and the button were opposites — the link
+   underlined on hover, the button was permanently underlined and had no hover
+   state at all, because --link-color-hover is defined nowhere in Craft. */
+.mi-search__action--button {
+    font-family: inherit;
+    color: var(--link-color);
+    background: none;
+    border: none;
+    padding: 0;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.mi-search__action--button:hover {
+    text-decoration: underline;
+}
+
+.mi-search__action:focus-visible {
+    outline: 2px solid var(--focus-ring-color, var(--link-color));
+    outline-offset: 2px;
+    border-radius: 2px;
+}
+
+/* Craft's own .spinner/.small (12px, currentcolor) rather than a second
+   rotating circle and a second keyframe name in the global namespace. */
+.mi-search__state .spinner {
+    flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    button.mi-search__row,
+    .mi-search__state--cta {
+        transition: none;
+    }
+
+    .mi-search__state .spinner::before {
+        animation-duration: 2.4s;
+    }
+}
+
+/* Below this the reserved column costs more than it buys: two nowrap siblings
+   plus translated labels leave the title nothing to live in. Stack instead. */
+@media (max-width: 600px) {
+    .mi-search__row {
+        flex-wrap: wrap;
+    }
+
+    .mi-search__body {
+        flex: 1 1 100%;
+        order: 2;
+    }
+
+    .mi-search__state {
+        min-width: 0;
+        justify-content: flex-start;
+        order: 3;
+    }
+
+    .mi-search__action {
+        min-width: 0;
+        margin-inline-start: auto;
+        order: 4;
+    }
+}

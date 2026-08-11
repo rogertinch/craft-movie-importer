@@ -5,6 +5,7 @@ namespace tinch\movieimporter\controllers;
 use Craft;
 use craft\helpers\UrlHelper;
 use tinch\movieimporter\Plugin;
+use tinch\movieimporter\web\assets\search\SearchAsset;
 use yii\web\Response;
 
 /**
@@ -31,6 +32,13 @@ class DefaultController extends BaseController
     {
         $settings = Plugin::$plugin->getSettings();
         $section = $this->destinationSection();
+
+        // Only when there is something to search into. The unconfigured state is
+        // static markup, and registering the bundle for it would publish the
+        // assets and register the translations to no purpose.
+        if ($section !== null) {
+            $this->getView()->registerAssetBundle(SearchAsset::class);
+        }
 
         return $this->renderTemplate('movie-importer/index', [
             'section' => $section,
