@@ -30,23 +30,34 @@ class LinkRecord extends ActiveRecord
     }
 
     /**
-     * The subset of the given TMDB ids that already have a link of this type
-     * on this site — the batch form of the identity ImportService resolves per
-     * import, so "is this already imported?" is answered by one indexed query
-     * in one place rather than re-encoded at each call site.
+     * The elements the given TMDB ids already link to, keyed by TMDB id — the
+     * batch form of the identity ImportService resolves per import, so "is this
+     * already imported, and what did it become?" is answered by one indexed
+     * query in one place rather than re-encoded at each call site.
+     *
+     * The keys alone answer "is this imported?"; the values are what lets a
+     * search result link straight to the entry instead of to a section index.
      *
      * @param list<int> $tmdbIds
-     * @return list<int>
+     * @return array<int, int> tmdbId => elementId
      */
-    public static function importedTmdbIds(array $tmdbIds, string $type, int $siteId): array
+    public static function importedElementIds(array $tmdbIds, string $type, int $siteId): array
     {
         if ($tmdbIds === []) {
             return [];
         }
 
-        return array_map('intval', static::find()
-            ->select(['tmdbId'])
+        $rows = static::find()
+            ->select(['tmdbId', 'elementId'])
             ->where(['tmdbId' => $tmdbIds, 'type' => $type, 'siteId' => $siteId])
-            ->column());
+            ->asArray()
+            ->all();
+
+        $map = [];
+        foreach ($rows as $row) {
+            $map[(int)$row['tmdbId']] = (int)$row['elementId'];
+        }
+
+        return $map;
     }
 }

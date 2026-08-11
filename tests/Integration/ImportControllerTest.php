@@ -62,6 +62,17 @@ it('queues an ImportMovieJob and reports success for a valid tmdbId', function (
     expect($queue->pushed[0]->movieTitle)->toBe('Fight Club');
 });
 
+it('returns the queue job id so the row can resolve past "queued"', function () {
+    [$controller] = ic_make(['tmdbId' => '990550', 'title' => 'Fight Club']);
+
+    $response = $controller->actionIndex();
+
+    // CapturingQueue::push() returns '0'; the contract under test is that
+    // whatever the queue hands back reaches the client rather than being dropped.
+    expect($response->data)->toHaveKey('jobId');
+    expect($response->data['jobId'])->toBe('0');
+});
+
 beforeEach(function () {
     // Craft::$app->set('queue', null) doesn't just clear the cached instance —
     // yii\di\ServiceLocator::set() with a null definition removes the component
