@@ -241,3 +241,14 @@ it('carries enough in the resolve event for a host to act without re-querying', 
     expect($js)->toContain('tmdbId:');
     expect($js)->toContain('state: state');
 });
+
+it('signals whether a resolved row just transitioned or was already in that state', function () {
+    $js = str_asset('search.js');
+
+    // The `fresh` flag gates expensive host operations like index refresh: `true`
+    // means the row just imported (or reached pending), while `false` means it
+    // was already imported when the search rendered. Without this distinction,
+    // every keystroke that returns already-imported results would trigger
+    // refresh cycles on the host side.
+    expect($js)->toContain('fresh:');
+});

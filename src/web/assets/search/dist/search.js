@@ -77,14 +77,23 @@
      * uses it to refresh the index behind itself, so the new disabled entry
      * appears without the editor navigating anywhere. Bubbling, because the
      * listener sits on the slideout container rather than on the search root.
+     *
+     * The `fresh` flag is essential for expensive host operations: `true` means
+     * the row just transitioned to this state (a direct import outcome or a poll
+     * reaching 'pending'), while `false` means the row was already in this state
+     * when the search rendered (re-rendering an already-imported row on every
+     * keystroke). A host that refreshes an expensive resource must gate on `fresh`,
+     * otherwise every search keystroke that includes already-imported results
+     * triggers unnecessary refresh cycles.
      */
-    function announceResolved(root, result, state, editUrl) {
+    function announceResolved(root, result, state, editUrl, fresh) {
         root.dispatchEvent(new CustomEvent('movie-importer:resolved', {
             bubbles: true,
             detail: {
                 tmdbId: result.tmdbId,
                 state: state,
                 editUrl: editUrl || null,
+                fresh: fresh,
             },
         }));
     }
@@ -379,7 +388,7 @@
 
             li.replaceChildren(row);
 
-            announceResolved(root, result, state, editUrl);
+            announceResolved(root, result, state, editUrl, options.announce);
 
             // A row's outcome lives in a plain <div> outside any live region, so a
             // screen-reader user whose focus is not in the row would never hear it —
