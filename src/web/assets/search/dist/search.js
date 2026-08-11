@@ -70,6 +70,25 @@
         }
     }
 
+    /**
+     * Tell whatever is hosting this mount that a row reached a terminal state.
+     *
+     * The nav page has no listener and is unaffected. The entries-index slideout
+     * uses it to refresh the index behind itself, so the new disabled entry
+     * appears without the editor navigating anywhere. Bubbling, because the
+     * listener sits on the slideout container rather than on the search root.
+     */
+    function announceResolved(root, result, state, editUrl) {
+        root.dispatchEvent(new CustomEvent('movie-importer:resolved', {
+            bubbles: true,
+            detail: {
+                tmdbId: result.tmdbId,
+                state: state,
+                editUrl: editUrl || null,
+            },
+        }));
+    }
+
     function labelFor(result) {
         return (result.title || t('Untitled')) + (result.year ? ' (' + result.year + ')' : '');
     }
@@ -359,6 +378,8 @@
             }
 
             li.replaceChildren(row);
+
+            announceResolved(root, result, state, editUrl);
 
             // A row's outcome lives in a plain <div> outside any live region, so a
             // screen-reader user whose focus is not in the row would never hear it —

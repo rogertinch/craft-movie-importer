@@ -223,3 +223,21 @@ it('registers no string the script has stopped using', function () {
         expect($js)->toContain(addcslashes($string, "'\\"));
     }
 });
+
+it('announces a resolved import so a host surface can react to it', function () {
+    $js = str_asset('search.js');
+
+    // The entries-index slideout turns this into Craft.elementIndex.updateElements(),
+    // which is the entire argument for a slideout over navigating away: the new
+    // disabled entry appears in the index behind the open panel.
+    expect($js)->toContain("'movie-importer:resolved'");
+    // It must bubble: the listener is on the slideout container, not the root.
+    expect($js)->toContain('bubbles: true');
+});
+
+it('carries enough in the resolve event for a host to act without re-querying', function () {
+    $js = str_asset('search.js');
+
+    expect($js)->toContain('tmdbId:');
+    expect($js)->toContain('state: state');
+});
