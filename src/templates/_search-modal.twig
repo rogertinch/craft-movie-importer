@@ -186,6 +186,26 @@ button.mi-search__row:disabled {
     font-size: 12px;
     white-space: nowrap;
 }
+/* The retry/check affordances are buttons, not navigation, but they sit in the
+   same slot as the edit link and carry the same weight — one next step per row,
+   presented one way. */
+.mi-search__action--button {
+    font-family: inherit;
+    color: var(--link-color);
+    background: none;
+    border: none;
+    padding: 0;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.mi-search__action--button:hover {
+    color: var(--link-color-hover, var(--link-color));
+}
+.mi-search__action:focus-visible {
+    outline: 2px solid var(--focus-ring-color, var(--link-color));
+    outline-offset: 2px;
+    border-radius: 2px;
+}
 .mi-search__spinner {
     flex: none;
     width: 12px;
@@ -253,6 +273,20 @@ button.mi-search__row:disabled {
 
     // Three classes of message share one slot, so the slot has to distinguish
     // them: an error is not a quieter version of a hint.
+    /**
+     * Queuing a job does not run it. craft\queue\Queue::push() only registers a
+     * runner for non-AJAX *site* requests, and everything here is a CP AJAX
+     * request — so without this the job waits for whatever else happens to
+     * trigger the queue, which in a CP-only session may be nothing. Craft's own
+     * CP calls this after every push it cares about; the guard keeps a site
+     * running an external runner (or a stubbed Craft) from throwing.
+     */
+    function runQueue() {
+        if (Craft.cp && typeof Craft.cp.runQueue === 'function') {
+            Craft.cp.runQueue();
+        }
+    }
+
     function setStatus(message, variant) {
         status.className = 'mi-search__status'
             + (variant === 'error' ? ' mi-search__status--error' : '');
@@ -357,7 +391,7 @@ button.mi-search__row:disabled {
      * longer a choice, so it stops being a button entirely — which also keeps
      * the edit link out of a button, where it would be invalid and unreachable.
      */
-    function resolveRow(li, result, state, editUrl, restoreFocus) {
+    function resolveRow(li, result, state, editUrl, restoreFocus, jobId) {
         const row = document.createElement('div');
         row.className = 'mi-search__row';
         row.appendChild(posterNode(result));
@@ -383,6 +417,9 @@ button.mi-search__row:disabled {
         }
         row.appendChild(stateEl);
 
+        // Every state a user can act on gets exactly one next step. Without this
+        // the two non-success outcomes are dead ends: the editor is told the
+        // import failed, or that it never ran, and given nothing to do about it.
         if (editUrl) {
             const link = document.createElement('a');
             link.className = 'mi-search__action';
@@ -390,6 +427,31 @@ button.mi-search__row:disabled {
             link.textContent = t('Edit entry');
             link.setAttribute('aria-label', t('Edit entry for {title}', { title: labelFor(result) }));
             row.appendChild(link);
+        } else if (state === 'failed') {
+            // A failed import is usually transient — a TMDB hiccup or a rate
+            // limit — so the useful action is to queue it again, not to explain.
+            row.appendChild(actionButton(
+                t('Retry import'),
+                t('Retry importing {title}', { title: labelFor(result) }),
+                function () {
+                    restartImport(li, result);
+                },
+            ));
+        } else if (state === 'pending') {
+            // The job outlived the poll schedule. Checking again is only useful
+            // if something also runs it — the usual cause is that no runner ever
+            // picked it up — so this nudges the queue before it resumes waiting.
+            row.appendChild(actionButton(
+                t('Check again'),
+                t('Check again for {title}', { title: labelFor(result) }),
+                function () {
+                    stateEl.innerHTML = '<span class="mi-search__spinner" aria-hidden="true"></span>';
+                    stateEl.appendChild(document.createTextNode(t('Checking…')));
+                    row.querySelector('.mi-search__action').remove();
+                    runQueue();
+                    pollStatus(li, result, jobId, 0, false);
+                },
+            ));
         }
 
         li.replaceChildren(row);
@@ -397,9 +459,40 @@ button.mi-search__row:disabled {
         // The keyboard user who started this import has already lost focus:
         // disabling the button dropped it to <body> long before we got here, so
         // this cannot be inferred from document.activeElement — the caller has
-        // to remember. Land them on the new link, or back in the input.
+        // to remember. Land them on whatever this row now offers, or the input.
         if (restoreFocus && li.isConnected) {
-            (row.querySelector('a') || input).focus();
+            (row.querySelector('.mi-search__action') || input).focus();
+        }
+    }
+
+    function actionButton(label, ariaLabel, onClick) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mi-search__action mi-search__action--button';
+        button.textContent = label;
+        button.setAttribute('aria-label', ariaLabel);
+        button.addEventListener('click', onClick);
+        return button;
+    }
+
+    /**
+     * Put a resolved row back into play and immediately re-run the import, so a
+     * retry is the same code path as the original click rather than a parallel
+     * one that can drift from it.
+     */
+    function restartImport(li, result) {
+        // Swap the whole <li>, not just its contents: renderResult() builds its
+        // own element and everything it wires up — the click handler, the poll,
+        // the eventual resolveRow — closes over that one. Keeping the old <li>
+        // and moving only the children would leave all of it pointing at a
+        // detached node, and the retry would stall after "Importing…".
+        const fresh = renderResult(Object.assign({}, result, { imported: false }));
+        li.replaceWith(fresh);
+
+        const button = fresh.querySelector('button.mi-search__row');
+        if (button) {
+            button.focus(); // the retry came from a click or Enter; keep the keyboard here
+            button.click();
         }
     }
 
@@ -419,7 +512,7 @@ button.mi-search__row:disabled {
         }
 
         if (delay === undefined) {
-            resolveRow(li, result, 'pending', null, restoreFocus);
+            resolveRow(li, result, 'pending', null, restoreFocus, jobId);
             return;
         }
 
@@ -438,7 +531,7 @@ button.mi-search__row:disabled {
                     return;
                 }
 
-                resolveRow(li, result, state, response.data.editUrl || null, restoreFocus);
+                resolveRow(li, result, state, response.data.editUrl || null, restoreFocus, jobId);
             }).catch(function () {
                 // A failed status check says nothing about the import itself;
                 // keep waiting rather than reporting a failure that may not
@@ -454,7 +547,7 @@ button.mi-search__row:disabled {
 
         // Already imported on a previous visit: a record, not an offer.
         if (result.imported) {
-            resolveRow(li, result, 'imported', result.editUrl || null, false);
+            resolveRow(li, result, 'imported', result.editUrl || null, false, null);
             return li;
         }
 
@@ -506,18 +599,7 @@ button.mi-search__row:disabled {
                 // aria-busy stays set for the whole wait, not just the POST —
                 // the row is still resolving, and the spinner still says so.
                 Craft.cp.displayNotice(response.data.message);
-
-                // Queuing a job does not run it. Craft only auto-starts a runner
-                // from non-AJAX *site* requests (craft\queue\Queue::push), and
-                // this is a CP AJAX request — so without this the import waits
-                // for whatever else happens to trigger the queue, which in a
-                // CP-only session may be nothing. Craft's own CP calls this after
-                // every push it cares about; the guard keeps a site running an
-                // external runner (or a stubbed Craft) from throwing.
-                if (Craft.cp && typeof Craft.cp.runQueue === 'function') {
-                    Craft.cp.runQueue();
-                }
-
+                runQueue();
                 pollStatus(li, result, response.data.jobId || null, 0, hadFocus);
             }).catch(function (error) {
                 button.disabled = false;

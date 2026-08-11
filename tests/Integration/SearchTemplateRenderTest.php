@@ -75,3 +75,16 @@ it('kicks off a queue runner after queuing an import', function () {
     // by review: the first import happened to get a runner and the second did not.
     expect(Craft::$app->getView()->getBodyHtml())->toContain('Craft.cp.runQueue()');
 });
+
+it('offers a next step from every recoverable terminal state', function () {
+    str_render();
+    $body = Craft::$app->getView()->getBodyHtml();
+
+    // A row that resolves must never be a dead end. Success links to the entry;
+    // a failure can be re-queued; a job that outlived the poll schedule can be
+    // chased. "Nothing imported" is deliberately actionless — TMDB had no movie
+    // for that id, and retrying will not change that.
+    expect($body)->toContain('Edit entry');
+    expect($body)->toContain('Retry import');
+    expect($body)->toContain('Check again');
+});
