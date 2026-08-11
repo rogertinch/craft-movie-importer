@@ -1,0 +1,9 @@
+/* The slideout's own chrome. Everything inside it is styled by search.css,
+   which the bundle depends on. Craft's .slideout has no padding of its own. */
+.mi-slideout {
+    padding: 24px;
+}
+
+.mi-slideout__heading {
+    margin-block-end: 16px;
+}
