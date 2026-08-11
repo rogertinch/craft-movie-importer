@@ -86,6 +86,19 @@ it('adds the button through Craft’s own API rather than reaching into the DOM'
     expect($js)->not->toContain('#action-buttons');
 });
 
+it('lays the button out beside Craft’s own rather than under it', function () {
+    // Craft's layout writes <div id="action-buttons" class="flex"> only when the
+    // page has server-rendered action buttons (_layouts/cp.twig:231). The entries
+    // index has none, so BaseElementIndex::getButtonContainer() creates the
+    // container bare — no class, therefore display:block — and a second child
+    // stacks under the first instead of sitting beside it. Live-verified on a
+    // real install: without this the button wrapped to its own row at every
+    // viewport width.
+    $js = eia_asset('entry-index.js');
+
+    expect($js)->toContain("getButtonContainer().addClass('flex')");
+});
+
 it('keeps the primary slot for Craft’s own New entry button', function () {
     // Craft.ui.createButton already applies `btn`; what must never appear is the
     // `submit` that makes a button primary. There is one primary action on this

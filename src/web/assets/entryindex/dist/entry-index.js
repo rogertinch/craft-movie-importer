@@ -152,6 +152,18 @@
                 openSlideout(index, template, $button[0]);
             });
 
+            // Craft's own layout writes <div id="action-buttons" class="flex">
+            // (_layouts/cp.twig:231), but only when the page has server-rendered
+            // action buttons — the entries index has none, so the container is
+            // instead created bare by BaseElementIndex::getButtonContainer(),
+            // with no class and therefore display:block. One child (Craft's own
+            // button group) looks right either way; a second one stacks under it
+            // rather than sitting beside it. Adding the class Craft's own markup
+            // uses is what puts this button after "New entry" visually and not
+            // just in the DOM. Idempotent, and a no-op on a page whose container
+            // did come from the template.
+            index.getButtonContainer().addClass('flex');
+
             index.addButton($button);
         }
 
