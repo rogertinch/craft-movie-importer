@@ -24,6 +24,9 @@
     <ul
         id="movie-importer-results"
         class="mi-search__results"
+        {# list-style:none strips list semantics in Safari/VoiceOver, taking
+           "list, 10 items" with it. #}
+        role="list"
         aria-label="{{ 'Search results'|t('movie-importer') }}"></ul>
 
 
@@ -68,6 +71,9 @@
     margin-inline-start: 2px;
     text-decoration: underline;
     cursor: pointer;
+}
+.mi-search__retry:hover {
+    text-decoration-thickness: 2px;
 }
 .mi-search__retry:focus-visible {
     outline: 2px solid var(--focus-ring-color, var(--link-color));
@@ -152,22 +158,50 @@ button.mi-search__row:disabled {
 .mi-search__overview {
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    /* A synopsis is a disambiguator, not reading matter: one line at a readable
+       measure, rather than ~190 characters per line across ten rows. */
+    max-width: 68ch;
     margin-top: 2px;
     color: var(--medium-text-color);
     font-size: 12px;
     line-height: 1.4;
     overflow: hidden;
 }
+.mi-search__detail {
+    display: block;
+    max-width: 68ch;
+    margin-top: 2px;
+    color: var(--medium-text-color);
+    font-size: 12px;
+    line-height: 1.4;
+}
+/* One reserved column on every row, whatever its state. Without it the right
+   edge moved 138px between an imported row and an unimported one. */
 .mi-search__state {
     flex: none;
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 5px;
+    min-width: 116px;
     color: var(--medium-text-color);
     font-size: 12px;
     white-space: nowrap;
+}
+.mi-search__state--cta {
+    opacity: .55;
+    transition: opacity .12s ease-out;
+}
+button.mi-search__row:hover .mi-search__state--cta,
+button.mi-search__row:focus-visible .mi-search__state--cta {
+    opacity: 1;
+    color: var(--link-color);
+}
+.mi-search__state--waiting {
+    color: var(--amber-700, #b45309);
+    font-weight: 500;
 }
 /* Terminal states carry full contrast. A resolved row is a record, not a
    choice, so it never takes the hover tint that would dilute them. */
@@ -182,25 +216,34 @@ button.mi-search__row:disabled {
 .mi-search__glyph {
     flex: none;
 }
+/* Reserved on every row, including the ones with no action, so the body's right
+   edge does not move between an actionable row and a resolved one. */
 .mi-search__action {
     flex: none;
+    min-width: 72px;
+    margin-inline-start: 12px;
+    text-align: end;
     font-size: 12px;
     white-space: nowrap;
 }
 /* The retry/check affordances are buttons, not navigation, but they sit in the
    same slot as the edit link and carry the same weight — one next step per row,
    presented one way. */
+/* Matches Craft's own anchor behaviour: no underline at rest, underline on
+   hover. Previously the link and the button were opposites — the link
+   underlined on hover, the button was permanently underlined and had no hover
+   state at all, because --link-color-hover is defined nowhere in Craft. */
 .mi-search__action--button {
     font-family: inherit;
     color: var(--link-color);
     background: none;
     border: none;
     padding: 0;
-    text-decoration: underline;
+    text-decoration: none;
     cursor: pointer;
 }
 .mi-search__action--button:hover {
-    color: var(--link-color-hover, var(--link-color));
+    text-decoration: underline;
 }
 .mi-search__action:focus-visible {
     outline: 2px solid var(--focus-ring-color, var(--link-color));
@@ -213,11 +256,33 @@ button.mi-search__row:disabled {
     flex: none;
 }
 @media (prefers-reduced-motion: reduce) {
-    button.mi-search__row {
+    button.mi-search__row,
+    .mi-search__state--cta {
         transition: none;
     }
     .mi-search__state .spinner::before {
         animation-duration: 2.4s;
+    }
+}
+/* Below this the reserved column costs more than it buys: two nowrap siblings
+   plus translated labels leave the title nothing to live in. Stack instead. */
+@media (max-width: 600px) {
+    .mi-search__row {
+        flex-wrap: wrap;
+    }
+    .mi-search__body {
+        flex: 1 1 100%;
+        order: 2;
+    }
+    .mi-search__state {
+        min-width: 0;
+        justify-content: flex-start;
+        order: 3;
+    }
+    .mi-search__action {
+        min-width: 0;
+        margin-inline-start: auto;
+        order: 4;
     }
 }
 {% endcss %}
@@ -271,7 +336,9 @@ button.mi-search__row:disabled {
         imported: { modifier: 'mi-search__state--done', icon: ICONS.check, label: 'Imported' },
         failed: { modifier: 'mi-search__state--failed', icon: ICONS.alert, label: 'Import failed' },
         'nothing-imported': { modifier: 'mi-search__state--failed', icon: ICONS.alert, label: 'Nothing imported' },
-        pending: { modifier: '', icon: '', label: 'Still queued' },
+        // Pending is the state that actually requires the user to do something,
+        // so it cannot be the only one rendered as plain caption grey.
+        pending: { modifier: 'mi-search__state--waiting', icon: ICONS.alert, label: 'Still queued' },
     };
 
     // Craft.sendActionRequest rejects with an axios-style error. On an
@@ -335,6 +402,7 @@ button.mi-search__row:disabled {
         pollTimers.clear();
         list.innerHTML = '';
         list.classList.remove('mi-search__results--stale');
+        list.inert = false;
         resultsQuery = null;
     }
 
@@ -351,9 +419,23 @@ button.mi-search__row:disabled {
             return;
         }
 
+        // Disabling the element the keyboard is standing on removes it from the
+        // focus order and drops the user to <body> with no way back. Rescue
+        // first, then freeze.
+        if (list.contains(document.activeElement)) {
+            input.focus();
+        }
+
         list.classList.add('mi-search__results--stale');
+
+        // inert covers every route at once — buttons, the edit links, and the
+        // retry/check actions on resolved rows — where the previous selector
+        // caught only `button.mi-search__row`. That left "Retry import" on a
+        // resolved row focusable and Enter-activatable in a stale list, firing
+        // an import for the query the user had already moved on from.
+        list.inert = true;
         list.querySelectorAll('button.mi-search__row:not(:disabled)').forEach(function (button) {
-            button.disabled = true;
+            button.disabled = true; // also the visual disabled state, not just inertness
         });
     }
 
@@ -407,7 +489,7 @@ button.mi-search__row:disabled {
         if (result.year) {
             const year = document.createElement('span');
             year.className = 'mi-search__year';
-            year.textContent = ' (' + result.year + ')';
+            year.textContent = '\u00a0(' + result.year + ')';
             title.appendChild(year);
         }
         body.appendChild(title);
@@ -442,6 +524,7 @@ button.mi-search__row:disabled {
      * @param options.state        imported | failed | nothing-imported | pending
      * @param options.editUrl      CP edit URL when the entry exists
      * @param options.restoreFocus move focus into the row's new action
+     * @param options.error        failure reason from the queue, when it has one
      * @param options.jobId        'pending' rows only — "Check again" resumes
      *                             polling with it; other states never read it
      * @param options.announce     announce the outcome; false for rows that were
@@ -469,6 +552,21 @@ button.mi-search__row:disabled {
         stateEl.innerHTML = spec.icon;
         stateEl.appendChild(document.createTextNode(t(spec.label)));
         row.appendChild(stateEl);
+
+        // Name the cause. "Import failed" with no reason leaves retrying as the
+        // only move, which is useless against a bad API key or an unmappable
+        // field; "Still queued" after ~40s almost always means no queue runner
+        // ever claimed the job, which the code knew and never said.
+        const detail = state === 'failed'
+            ? (options.error || null)
+            : (state === 'pending' ? t('No queue runner has picked this up yet.') : null);
+
+        if (detail) {
+            const note = document.createElement('span');
+            note.className = 'mi-search__detail';
+            note.textContent = detail;
+            row.querySelector('.mi-search__body').appendChild(note);
+        }
 
         // Every state a user can act on gets exactly one next step. Without this
         // the two non-success outcomes are dead ends: the editor is told the
@@ -614,6 +712,7 @@ button.mi-search__row:disabled {
 
                 resolveRow(li, result, {
                     state: state,
+                    error: response.data.error || null,
                     editUrl: response.data.editUrl || null,
                     restoreFocus: restoreFocus,
                     jobId: jobId,
@@ -655,7 +754,13 @@ button.mi-search__row:disabled {
         button.appendChild(bodyNode(result));
 
         const state = document.createElement('span');
-        state.className = 'mi-search__state';
+        state.className = 'mi-search__state mi-search__state--cta';
+        // Something has to say the row is clickable. Nothing did: no chevron, no
+        // border, and a hover tint ~4% lighter than the pane. Worse, the only
+        // rows carrying visible right-side content were the ones you *cannot*
+        // act on, which inverted the affordance. This label is always rendered
+        // so the column never shifts, and strengthens on hover/focus.
+        state.textContent = t('Import');
         // The button's aria-label overrides its contents for the accessible
         // name, so state is carried there rather than here — one source, no
         // double announcement. Rows that have already resolved aren't buttons
@@ -663,7 +768,27 @@ button.mi-search__row:disabled {
         state.setAttribute('aria-hidden', 'true');
         button.appendChild(state);
 
-        button.setAttribute('aria-label', labelFor(result));
+        // Holds the column a resolved row fills with "Edit entry" / "Retry", so
+        // the two kinds of row line up instead of differing by ~79px.
+        const spacer = document.createElement('span');
+        spacer.className = 'mi-search__action';
+        spacer.setAttribute('aria-hidden', 'true');
+        button.appendChild(spacer);
+
+        // Name the verb. "Blade Runner (1982), button" told a screen-reader user
+        // nothing about what pressing it would do, so the primary action — an
+        // irreversible content write — was discoverable only by performing it.
+        button.setAttribute('aria-label', t('Import {title}', { title: labelFor(result) }));
+
+        // The synopsis stays out of the accessible *name* (arrowing a list
+        // shouldn't read a plot summary before each choice) but is reachable on
+        // demand as a description, so disambiguating two same-titled films
+        // doesn't require sight.
+        if (result.overview) {
+            const overviewId = 'mi-overview-' + result.tmdbId;
+            button.querySelector('.mi-search__overview').id = overviewId;
+            button.setAttribute('aria-describedby', overviewId);
+        }
 
         button.addEventListener('keydown', function (event) {
             if (event.key === 'ArrowDown') {
@@ -686,6 +811,7 @@ button.mi-search__row:disabled {
 
             button.disabled = true;
             button.setAttribute('aria-busy', 'true');
+            state.classList.remove('mi-search__state--cta');
             state.innerHTML = '<span class="spinner small" aria-hidden="true"></span>';
             state.appendChild(document.createTextNode(t('Importing…')));
             button.setAttribute('aria-label', t('{title} — importing', { title: labelFor(result) }));
@@ -701,8 +827,9 @@ button.mi-search__row:disabled {
             }).catch(function (error) {
                 button.disabled = false;
                 button.removeAttribute('aria-busy');
-                state.textContent = '';
-                button.setAttribute('aria-label', labelFor(result));
+                state.className = 'mi-search__state mi-search__state--cta';
+                state.textContent = t('Import');
+                button.setAttribute('aria-label', t('Import {title}', { title: labelFor(result) }));
                 Craft.cp.displayError(errorMessage(error));
             });
         });
@@ -797,13 +924,34 @@ button.mi-search__row:disabled {
                 first.focus();
             }
         } else if (event.key === 'Enter') {
-            // The keyboard model already walks the list; this is the keystroke
-            // it was missing — commit the top result without leaving the input.
-            const first = list.querySelector('button.mi-search__row:not(:disabled)');
-            if (first) {
-                event.preventDefault();
-                first.click();
+            // Commit the row the user is actually looking at — the FIRST one —
+            // not the first one that happens to be actionable. Targeting the
+            // first enabled button silently skipped past already-imported rows
+            // and imported something several rows down that the editor never
+            // chose: a content write for the wrong film, reported as success.
+            const first = list.firstElementChild;
+            if (!first) {
+                return;
             }
+
+            event.preventDefault();
+
+            const actionable = first.querySelector('button.mi-search__row:not(:disabled)');
+            if (actionable) {
+                actionable.click();
+                return;
+            }
+
+            // The top result is already resolved. Move to whatever it offers
+            // rather than reaching past it, and say so — a silent no-op reads
+            // as a broken key.
+            const action = first.querySelector('.mi-search__action');
+            if (action) {
+                action.focus();
+            }
+            Craft.cp.announce(t('{title} is already imported.', {
+                title: first.querySelector('.mi-search__title').textContent.trim(),
+            }));
         } else if (event.key === 'Escape' && input.value !== '') {
             event.preventDefault();
             input.value = '';

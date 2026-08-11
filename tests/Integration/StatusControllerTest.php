@@ -96,6 +96,34 @@ it('reports failed for a job the queue has marked failed', function () {
     expect($response->data['state'])->toBe('failed');
 });
 
+it('returns the failure reason so the row can say more than "Import failed"', function () {
+    // Retrying is the only move a bare failure leaves, and it is useless against
+    // a bad API key. The queue already knows why; surface it.
+    $queue = Craft::$app->getQueue();
+    $jobId = $queue->push(new ImportMovieJob(['tmdbId' => 990109, 'movieTitle' => 'Explained']));
+
+    Craft::$app->getDb()->createCommand()
+        ->update('{{%queue}}', [
+            'fail' => true,
+            'error' => 'TMDB rejected the API key (401).',
+            'dateFailed' => \craft\helpers\Db::prepareDateForDb(new DateTime()),
+        ], ['id' => $jobId])
+        ->execute();
+
+    $response = stc_make(['tmdbId' => '990109', 'jobId' => $jobId])->actionIndex();
+
+    expect($response->data['state'])->toBe('failed');
+    expect($response->data['error'])->toBe('TMDB rejected the API key (401).');
+});
+
+it('omits the error key when the queue has no reason to give', function () {
+    // getJobDetails() throws for an id it no longer holds; a missing reason must
+    // degrade to a bare failure, never to a 500.
+    $response = stc_make(['tmdbId' => '990110', 'jobId' => '99999999'])->actionIndex();
+
+    expect($response->data)->not->toHaveKey('error');
+});
+
 it('prefers a written link over a job id the queue has already forgotten', function () {
     // The success path and the "job is over" path can both be true at once: a
     // finished job deletes its own queue row, so its id reads as DONE. Pin the

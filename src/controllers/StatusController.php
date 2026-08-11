@@ -57,7 +57,15 @@ class StatusController extends BaseController
             }
 
             if ($link === null) {
-                return $this->asJson(['state' => $state]);
+                return $this->asJson(array_filter([
+                    'state' => $state,
+                    // A failure the editor can't diagnose is a failure they can
+                    // only retry blindly. Craft already truncates this for
+                    // display (Queue::_truncateErrorMessage), and the caller has
+                    // saveEntries on the destination section, so it is not a
+                    // disclosure they couldn't get from the Queue Manager.
+                    'error' => $state === ImportState::FAILED ? $this->jobError($jobId) : null,
+                ], static fn($value): bool => $value !== null));
             }
         }
 
@@ -96,6 +104,29 @@ class StatusController extends BaseController
 
             return null;
         }
+    }
+
+    /**
+     * Why the job failed, when the queue still has the row to say so. Best
+     * effort by design: getJobDetails() throws for an id it no longer holds,
+     * and a missing reason must degrade to a bare "Import failed" rather than
+     * turning a diagnosable failure into a 500.
+     */
+    protected function jobError(?string $jobId): ?string
+    {
+        $queue = Craft::$app->getQueue();
+
+        if ($jobId === null || !$queue instanceof Queue) {
+            return null;
+        }
+
+        try {
+            $error = $queue->getJobDetails($jobId)['error'] ?? '';
+        } catch (Throwable) {
+            return null;
+        }
+
+        return is_string($error) && $error !== '' ? $error : null;
     }
 
     /**
