@@ -506,6 +506,18 @@ button.mi-search__row:disabled {
                 // aria-busy stays set for the whole wait, not just the POST —
                 // the row is still resolving, and the spinner still says so.
                 Craft.cp.displayNotice(response.data.message);
+
+                // Queuing a job does not run it. Craft only auto-starts a runner
+                // from non-AJAX *site* requests (craft\queue\Queue::push), and
+                // this is a CP AJAX request — so without this the import waits
+                // for whatever else happens to trigger the queue, which in a
+                // CP-only session may be nothing. Craft's own CP calls this after
+                // every push it cares about; the guard keeps a site running an
+                // external runner (or a stubbed Craft) from throwing.
+                if (Craft.cp && typeof Craft.cp.runQueue === 'function') {
+                    Craft.cp.runQueue();
+                }
+
                 pollStatus(li, result, response.data.jobId || null, 0, hadFocus);
             }).catch(function (error) {
                 button.disabled = false;

@@ -65,3 +65,13 @@ it('registers the behaviour script with the status endpoint and no leftover Twig
     expect($body)->toContain('Type at least two characters to search.');
     expect($body)->not->toContain('{{');
 });
+
+it('kicks off a queue runner after queuing an import', function () {
+    str_render();
+
+    // Craft only auto-starts a runner from non-AJAX site requests
+    // (craft\queue\Queue::push), and importing is a CP AJAX request — so without
+    // this call the job can sit unclaimed indefinitely. Found by a live run, not
+    // by review: the first import happened to get a runner and the second did not.
+    expect(Craft::$app->getView()->getBodyHtml())->toContain('Craft.cp.runQueue()');
+});
