@@ -26,6 +26,12 @@
         class="mi-search__results"
         aria-label="{{ 'Search results'|t('movie-importer') }}"></ul>
 
+    {# A row's outcome is rendered inside the row itself, which is not a live
+       region — without this a screen-reader user who is not focused on that row
+       never learns how their import ended. Kept separate from the status line so
+       announcing an outcome doesn't wipe the visible result count. #}
+    <p id="movie-importer-announce" class="mi-search__sr-only" role="status" aria-live="polite"></p>
+
     <p class="mi-search__help">
         {{ "Imports are queued and land as disabled entries for you to review."|t('movie-importer') }}
         {% if reviewUrl is defined %}<a href="{{ reviewUrl }}">{{ "Open Entries"|t('movie-importer') }}</a>{% endif %}
@@ -44,6 +50,18 @@
     border-top: 1px solid var(--hairline-color, var(--gray-200));
     color: var(--medium-text-color);
     font-size: 12px;
+}
+.mi-search__sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
 }
 .mi-search__status {
     display: flex;
@@ -230,10 +248,10 @@ button.mi-search__row:disabled {
 
 {% js %}
 (function () {
-    const root = document.getElementById('movie-importer-search');
     const input = document.getElementById('movie-importer-query');
     const list = document.getElementById('movie-importer-results');
     const status = document.getElementById('movie-importer-status');
+    const announcer = document.getElementById('movie-importer-announce');
 
     const MIN_CHARS = 2;
     const DEBOUNCE_MS = 350;
@@ -249,6 +267,11 @@ button.mi-search__row:disabled {
     // results of a later query.
     let latestRequest = 0;
     let lastQuery = '';
+    // The query the rendered rows actually answer. Staleness begins the moment
+    // the input diverges from it — not when the next request goes out — because
+    // the debounce leaves a window in which the old rows are still on screen,
+    // still focusable, and still one keystroke from being imported.
+    let resultsQuery = null;
 
     function t(message, params) {
         return Craft.t('movie-importer', message, params || {});
@@ -287,6 +310,19 @@ button.mi-search__row:disabled {
         }
     }
 
+    /**
+     * Speak a row's outcome to assistive tech. Separate from setStatus() so an
+     * announcement never overwrites the visible result count, and so repeating
+     * the same text still re-announces (a live region ignores an identical
+     * value being set again).
+     */
+    function announce(message) {
+        announcer.textContent = '';
+        window.setTimeout(function () {
+            announcer.textContent = message;
+        }, 50);
+    }
+
     function setStatus(message, variant) {
         status.className = 'mi-search__status'
             + (variant === 'error' ? ' mi-search__status--error' : '');
@@ -303,6 +339,13 @@ button.mi-search__row:disabled {
             retry.className = 'mi-search__retry';
             retry.textContent = t('Try again');
             retry.addEventListener('click', function () {
+                // search() calls setStatus(), which rebuilds this element's own
+                // container — destroying the button the keyboard is on. Move
+                // focus somewhere deliberate first rather than letting it fall
+                // to <body>; the input is where a retry naturally continues.
+                if (document.activeElement === retry) {
+                    input.focus();
+                }
                 search(lastQuery);
             });
             status.appendChild(retry);
@@ -312,6 +355,29 @@ button.mi-search__row:disabled {
     function clearResults() {
         list.innerHTML = '';
         list.classList.remove('mi-search__results--stale');
+        resultsQuery = null;
+    }
+
+    /**
+     * Take the on-screen rows out of play. They answer a question the user has
+     * already moved on from, and every route into them has to close at once:
+     * pointer-events stops a real pointer but not element.click(), not Enter on
+     * a focused row, and not the arrow-key ring. Disabling the buttons is what
+     * actually does it — and it makes the existing :not(:disabled) selectors
+     * skip them for free.
+     */
+    function markStale() {
+        if (!list.children.length || list.classList.contains('mi-search__results--stale')) {
+            return;
+        }
+
+        list.classList.add('mi-search__results--stale');
+        Array.prototype.forEach.call(
+            list.querySelectorAll('button.mi-search__row:not(:disabled)'),
+            function (button) {
+                button.disabled = true;
+            },
+        );
     }
 
     // Roving keyboard navigation between the input and the actionable rows.
@@ -391,7 +457,26 @@ button.mi-search__row:disabled {
      * longer a choice, so it stops being a button entirely — which also keeps
      * the edit link out of a button, where it would be invalid and unreachable.
      */
-    function resolveRow(li, result, state, editUrl, restoreFocus, jobId) {
+    /**
+     * Render a row's terminal state.
+     *
+     * Takes an options object rather than a tail of positional flags: three of
+     * these decide whether a keyboard user keeps their place or is dropped to
+     * <body>, and a bare `false` in the fifth argument slot is too easy to get
+     * wrong silently. Named at every call site, it has to be considered.
+     *
+     * @param options.state        imported | failed | nothing-imported | pending
+     * @param options.editUrl      CP edit URL when the entry exists
+     * @param options.restoreFocus move focus into the row's new action
+     * @param options.jobId        needed by "Check again" to resume polling
+     * @param options.announce     announce the outcome; false for rows that were
+     *                             already in this state when the search rendered
+     */
+    function resolveRow(li, result, options) {
+        const state = options.state;
+        const editUrl = options.editUrl;
+        const restoreFocus = options.restoreFocus;
+        const jobId = options.jobId;
         const row = document.createElement('div');
         row.className = 'mi-search__row';
         row.appendChild(posterNode(result));
@@ -444,17 +529,33 @@ button.mi-search__row:disabled {
             row.appendChild(actionButton(
                 t('Check again'),
                 t('Check again for {title}', { title: labelFor(result) }),
-                function () {
+                function (event) {
+                    // Read this before removing the button: it is the element the
+                    // keyboard is standing on, and removing it drops focus to
+                    // <body> with nothing to return to. Same trap as the disabled
+                    // import button, one caller further out.
+                    const hadFocus = document.activeElement === event.currentTarget;
+
                     stateEl.innerHTML = '<span class="mi-search__spinner" aria-hidden="true"></span>';
                     stateEl.appendChild(document.createTextNode(t('Checking…')));
-                    row.querySelector('.mi-search__action').remove();
+                    event.currentTarget.remove();
                     runQueue();
-                    pollStatus(li, result, jobId, 0, false);
+                    pollStatus(li, result, jobId, 0, hadFocus);
                 },
             ));
         }
 
         li.replaceChildren(row);
+
+        // A row's outcome lives in a plain <div> outside any live region, so a
+        // screen-reader user whose focus is not in the row would never hear it —
+        // they'd get "Import queued." and then silence.
+        if (options.announce) {
+            announce(t('{title}: {state}', {
+                title: labelFor(result),
+                state: stateEl.textContent.trim(),
+            }));
+        }
 
         // The keyboard user who started this import has already lost focus:
         // disabling the button dropped it to <body> long before we got here, so
@@ -512,7 +613,13 @@ button.mi-search__row:disabled {
         }
 
         if (delay === undefined) {
-            resolveRow(li, result, 'pending', null, restoreFocus, jobId);
+            resolveRow(li, result, {
+                state: 'pending',
+                editUrl: null,
+                restoreFocus: restoreFocus,
+                jobId: jobId,
+                announce: true,
+            });
             return;
         }
 
@@ -531,7 +638,13 @@ button.mi-search__row:disabled {
                     return;
                 }
 
-                resolveRow(li, result, state, response.data.editUrl || null, restoreFocus, jobId);
+                resolveRow(li, result, {
+                    state: state,
+                    editUrl: response.data.editUrl || null,
+                    restoreFocus: restoreFocus,
+                    jobId: jobId,
+                    announce: true,
+                });
             }).catch(function () {
                 // A failed status check says nothing about the import itself;
                 // keep waiting rather than reporting a failure that may not
@@ -547,7 +660,16 @@ button.mi-search__row:disabled {
 
         // Already imported on a previous visit: a record, not an offer.
         if (result.imported) {
-            resolveRow(li, result, 'imported', result.editUrl || null, false, null);
+            resolveRow(li, result, {
+                state: 'imported',
+                editUrl: result.editUrl || null,
+                restoreFocus: false,
+                jobId: null,
+                // Already imported when the search ran — a standing fact, not
+                // an outcome. Announcing every one of these would read the
+                // whole result set aloud on each keystroke.
+                announce: false,
+            });
             return li;
         }
 
@@ -628,6 +750,8 @@ button.mi-search__row:disabled {
         });
         list.appendChild(fragment);
 
+        resultsQuery = query;
+
         setStatus(t('{count, number} {count, plural, =1{result} other{results}} for “{query}”.', {
             count: results.length,
             query: query,
@@ -646,9 +770,7 @@ button.mi-search__row:disabled {
         const requestId = ++latestRequest;
         lastQuery = query;
         setStatus(t('Searching…'));
-        // The rows on screen answer a question the user has already moved on
-        // from; freeze them until the new ones arrive.
-        list.classList.add('mi-search__results--stale');
+        markStale();
 
         Craft.sendActionRequest('POST', 'movie-importer/search', {
             data: { query: query },
@@ -671,6 +793,15 @@ button.mi-search__row:disabled {
     input.addEventListener('input', function () {
         window.clearTimeout(timer);
         const query = input.value.trim();
+
+        // The moment the box stops matching what is on screen, those rows are
+        // stale — including for the whole debounce, before any request goes out.
+        // Without this, typing "the matr", continuing to "ix", and pressing
+        // Enter inside 350ms imports the top result for "the matr": a real
+        // content write for a film the editor never chose.
+        if (query !== resultsQuery) {
+            markStale();
+        }
 
         if (query.length < MIN_CHARS) {
             reset();
