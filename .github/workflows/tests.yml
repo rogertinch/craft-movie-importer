@@ -21,20 +21,36 @@ env:
 jobs:
   # Fast, Craft-free suite (tests/Unit). No app, no database — see phpunit.xml.
   unit:
-    name: Unit
+    name: Unit (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The floor and the ceiling of the range composer.json advertises
+        # (php ^8.2). 8.2 is the version a Plugin Store buyer may actually be on,
+        # so it is the one that must not silently break; 8.4 is where the
+        # dependency tree lands today. Intermediate versions are not worth the
+        # minutes — a break specific to 8.3 alone would be extraordinary.
+        php: ['8.2', '8.4']
     steps:
       - uses: actions/checkout@v5
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
-          # The plugin declares php ^8.2 (consumers resolve their own deps against
-          # that), but the committed composer.lock's own installable floor is 8.4:
-          # Craft 5.10 pulls maennchen/zipstream-php (php ^8.3) and the dev lock
-          # resolved Symfony 8 (php >=8.4.1). So the plugin's *own* suites install
-          # only on 8.4+ — running the unit job lower would fail at composer install.
-          php-version: '8.4'
+          # composer.lock is gitignored (see .gitignore) and consumers resolve
+          # their own dependencies anyway, so `composer install` here has no lock
+          # to honour and resolves fresh from composer.json every run. Composer
+          # therefore picks versions compatible with whichever PHP is running:
+          # on 8.2 it takes maennchen/zipstream-php 3.1.2 rather than 3.2.2, and
+          # symfony/console resolves to 7.4 on every version in the matrix.
+          #
+          # Verified 2026-08-12 by resolving and running both suites at 8.2, 8.3
+          # and 8.4: all three succeed on the same craftcms/cms 5.10.13.2. An
+          # earlier comment here claimed 8.4 was a hard floor because "the
+          # committed composer.lock" pulled Symfony 8 — wrong twice over: the
+          # lock is not committed, and Symfony 8 never enters a fresh resolve.
+          php-version: ${{ matrix.php }}
           extensions: mbstring, intl, pdo_mysql, gd, bcmath, dom, curl, zip, iconv
           coverage: none
 
@@ -47,8 +63,16 @@ jobs:
   # Craft-bootstrapping suite (tests/Integration). Boots a real Craft app on a
   # MySQL service and covers the Craft-coupled layer — see phpunit.integration.xml.
   integration:
-    name: Integration
+    name: Integration (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Same floor-and-ceiling pair as the unit job, for the same reason. This
+        # job is the expensive one (it provisions a whole Craft install), but the
+        # Craft-coupled layer is exactly where a PHP-version difference would
+        # actually bite, so covering the advertised floor here is the point.
+        php: ['8.2', '8.4']
     services:
       mysql:
         image: mysql:8.0
@@ -88,10 +112,11 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
-          # Pest 3's Symfony 8 deps require PHP >= 8.4 (the plugin itself declares
-          # ^8.2). failOnDeprecation is off in phpunit.integration.xml, so the
-          # host-only vendor deprecations under newer PHP don't fail the run.
-          php-version: '8.4'
+          # No lock file to honour — see the unit job for why, and for the
+          # verification behind this matrix. failOnDeprecation is off in
+          # phpunit.integration.xml, so vendor deprecations (which differ between
+          # 8.2 and 8.4) don't fail the run on either.
+          php-version: ${{ matrix.php }}
           extensions: mbstring, intl, pdo_mysql, gd, bcmath, dom, curl, zip, iconv
           coverage: none
 
