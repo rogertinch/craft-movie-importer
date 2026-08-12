@@ -45,6 +45,44 @@ it('tolerates a response missing every optional key', function () {
     expect($movie->get('tagline'))->toBeNull();
 });
 
+it('maps the extended scalar fields', function () {
+    $movie = MovieDetail::fromArray(detailFixture());
+
+    expect($movie->budget)->toBe(63000000);
+    expect($movie->revenue)->toBe(100853753);
+    expect($movie->voteCount)->toBe(30084);
+    expect($movie->status)->toBe('Released');
+    expect($movie->homepage)->toBe('http://www.foxmovies.com/movies/fight-club');
+    expect($movie->originalLanguage)->toBe('en');
+});
+
+it('treats a zero budget or revenue as absent', function () {
+    // TMDB returns 0, not null, when it holds no figure — which is common.
+    // Resolving to null lets MappingService omit the field, so an import can't
+    // write a literal "0" over a figure an editor entered by hand.
+    $movie = MovieDetail::fromArray([
+        'id' => 1,
+        'title' => 'No figures',
+        'budget' => 0,
+        'revenue' => 0,
+    ]);
+
+    expect($movie->budget)->toBeNull();
+    expect($movie->revenue)->toBeNull();
+    expect($movie->get('budget'))->toBeNull();
+    expect($movie->get('revenue'))->toBeNull();
+});
+
+it('keeps a zero vote_count, which is a truthful value', function () {
+    // Unlike budget/revenue, "0 votes" is a fact rather than a missing figure,
+    // so it is mapped. Same reasoning as the zero vote_average case in
+    // MappingServiceTest.
+    $movie = MovieDetail::fromArray(['id' => 1, 'title' => 'Unvoted', 'vote_count' => 0]);
+
+    expect($movie->voteCount)->toBe(0);
+    expect($movie->get('vote_count'))->toBe(0);
+});
+
 it('resolves every path mappablePaths() advertises, on a fully populated movie', function () {
     // mappablePaths() (the UI's offered list) and get()'s match arms (the
     // resolver) are two independently hardcoded lists. If a path is added to

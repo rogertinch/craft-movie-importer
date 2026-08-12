@@ -20,6 +20,12 @@ final class MovieDetail
         public readonly ?string $imdbId,
         /** @var list<Genre> */
         public readonly array $genres,
+        public readonly ?int $voteCount,
+        public readonly ?int $budget,
+        public readonly ?int $revenue,
+        public readonly ?string $status,
+        public readonly ?string $homepage,
+        public readonly ?string $originalLanguage,
     ) {
     }
 
@@ -41,7 +47,26 @@ final class MovieDetail
                 static fn(array $genre): Genre => Genre::fromArray($genre),
                 $data['genres'] ?? [],
             )),
+            voteCount: isset($data['vote_count']) ? (int)$data['vote_count'] : null,
+            budget: self::nullifyZero($data['budget'] ?? null),
+            revenue: self::nullifyZero($data['revenue'] ?? null),
+            status: self::nullify($data['status'] ?? null),
+            homepage: self::nullify($data['homepage'] ?? null),
+            originalLanguage: self::nullify($data['original_language'] ?? null),
         );
+    }
+
+    /**
+     * TMDB reports an unknown budget or revenue as 0 rather than null, and does
+     * so often. Mapping that literally would write "0" over whatever an editor
+     * entered by hand, so treat it as absent and let MappingService omit it.
+     *
+     * Deliberately not applied to vote_average or vote_count, where zero is a
+     * truthful reading rather than a missing figure.
+     */
+    private static function nullifyZero(mixed $value): ?int
+    {
+        return ($value === null || (int)$value === 0) ? null : (int)$value;
     }
 
     /**
@@ -60,6 +85,12 @@ final class MovieDetail
             'runtime' => $this->runtime,
             'tagline' => $this->tagline,
             'vote_average' => $this->voteAverage,
+            'vote_count' => $this->voteCount,
+            'budget' => $this->budget,
+            'revenue' => $this->revenue,
+            'status' => $this->status,
+            'homepage' => $this->homepage,
+            'original_language' => $this->originalLanguage,
             'imdb_id' => $this->imdbId,
             default => null,
         };
@@ -77,9 +108,15 @@ final class MovieDetail
             'original_title' => 'Original title',
             'tagline' => 'Tagline',
             'overview' => 'Overview',
+            'status' => 'Status',
             'release_date' => 'Release date',
             'runtime' => 'Runtime (minutes)',
+            'original_language' => 'Original language',
+            'budget' => 'Budget',
+            'revenue' => 'Revenue',
+            'homepage' => 'Homepage',
             'vote_average' => 'TMDB rating',
+            'vote_count' => 'TMDB vote count',
             'imdb_id' => 'IMDb ID',
             'id' => 'TMDB ID',
         ];

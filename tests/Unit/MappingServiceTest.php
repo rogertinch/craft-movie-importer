@@ -49,6 +49,20 @@ it('maps one tmdb value to several fields', function () {
     expect($resolved['b'])->toBe('Fight Club');
 });
 
+it('omits a zero budget rather than writing 0 over an editor’s figure', function () {
+    // The counterpart to the zero vote_average case below: 0 is TMDB's "no
+    // figure", not a real budget, so MovieDetail resolves it to null and this
+    // service's existing null check does the omitting.
+    $map = FieldMap::fromArray(['budgetField' => 'budget']);
+    $service = new MappingService();
+
+    $known = MovieDetail::fromArray(['id' => 1, 'title' => 'Has figures', 'budget' => 63000000]);
+    expect($service->resolveScalars($known, $map)['budgetField'])->toBe(63000000);
+
+    $unknown = MovieDetail::fromArray(['id' => 2, 'title' => 'No figures', 'budget' => 0]);
+    expect($service->resolveScalars($unknown, $map))->not->toHaveKey('budgetField');
+});
+
 it('maps a zero vote_average rather than treating it as empty', function () {
     // vote_average of 0.0 is a real value for an unrated film. resolveScalars()
     // uses a strict `=== null` check specifically so a regression to
