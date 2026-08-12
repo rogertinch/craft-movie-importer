@@ -1,9 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="16 19 66 63" fill="currentColor">
   <!-- Single-color silhouette for the CP nav (Craft applies the color). Kept
        deliberately simple for legibility at ~16px: a clapperboard whose bold
        diagonal stripe gaps are the only cut-outs, so the mark stays unmistakably
        a clapperboard when flattened. (The import arrow lives in the full-color
-       icon.svg, where there's room for it.) -->
+       icon.svg, where there's room for it.)
+
+       The viewBox is the artwork's tight bounding box, NOT 0 0 100 100 — do not
+       "tidy" it back. Craft forces `.sidebar nav li a .icon svg` to 16x16 and the
+       default preserveAspectRatio letterboxes, so padding inside the viewBox
+       shrinks the rendered mark: at 0 0 100 100 this drew at 10.5px against
+       Craft's own 16px-wide icons, which is exactly how it looked undersized.
+       Font Awesome (what Craft ships) draws its glyphs edge-to-edge in the
+       viewBox for the same reason. Coordinates below are unchanged; the top bar's
+       rotate(-8) is why the box starts at x=16.07/y=19.06, rounded outward. -->
   <path d="M23 44 h54 a5 5 0 0 1 5 5 v28 a5 5 0 0 1 -5 5 h-54 a5 5 0 0 1 -5 -5 v-28 a5 5 0 0 1 5 -5 z"/>
   <g transform="rotate(-8 20 41)">
     <path fill-rule="evenodd"
