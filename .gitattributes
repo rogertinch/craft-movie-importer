@@ -1,0 +1,12 @@
+# Keep development-only files out of the distributed package. Composer builds
+# its dist archive with `git archive`, so anything marked export-ignore here is
+# absent from what a site installs into vendor/ — the plugin ships src/, the
+# config example, and the three files the Plugin Store reads.
+/tests                    export-ignore
+/docs                     export-ignore
+/.github                  export-ignore
+/CLAUDE.md                export-ignore
+/phpunit.xml              export-ignore
+/phpunit.integration.xml  export-ignore
+/.gitignore               export-ignore
+/.gitattributes           export-ignore
