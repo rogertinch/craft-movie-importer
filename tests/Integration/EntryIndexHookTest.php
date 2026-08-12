@@ -36,18 +36,24 @@ function eih_context(array $overrides = []): array
     ], $overrides);
 }
 
-it('offers the entry point on the entries index when a destination is configured', function () {
+/** Signs in the seeded admin, asserting one exists, and returns them. */
+function eih_admin(): User
+{
     $admin = User::find()->admin(true)->status(null)->one();
     expect($admin)->not->toBeNull();
     Craft::$app->getUser()->setIdentity($admin);
+
+    return $admin;
+}
+
+it('offers the entry point on the entries index when a destination is configured', function () {
+    eih_admin();
 
     expect($this->hook->destinationFor(eih_context())?->id)->toBe($this->section->id);
 });
 
 it('stays out of every other element type’s index', function () {
-    $admin = User::find()->admin(true)->status(null)->one();
-    expect($admin)->not->toBeNull();
-    Craft::$app->getUser()->setIdentity($admin);
+    eih_admin();
 
     // The hook fires for assets, categories and users too — they share the
     // layout. A film importer belongs on none of them.
@@ -56,9 +62,7 @@ it('stays out of every other element type’s index', function () {
 });
 
 it('refuses a non-index context', function () {
-    $admin = User::find()->admin(true)->status(null)->one();
-    expect($admin)->not->toBeNull();
-    Craft::$app->getUser()->setIdentity($admin);
+    eih_admin();
 
     // This is defence-in-depth, not a proof that modals are excluded by this
     // check: element selector modals never render _layouts/elementindex at
@@ -72,9 +76,7 @@ it('refuses a non-index context', function () {
 });
 
 it('refuses a context with no element type at all', function () {
-    $admin = User::find()->admin(true)->status(null)->one();
-    expect($admin)->not->toBeNull();
-    Craft::$app->getUser()->setIdentity($admin);
+    eih_admin();
 
     // Not a state production traffic can reach: Craft's own handler on this
     // hook reads $context['elementType'] with no null-coalesce (View.php:2653)
@@ -84,18 +86,14 @@ it('refuses a context with no element type at all', function () {
 });
 
 it('offers nothing when the plugin has not been configured', function () {
-    $admin = User::find()->admin(true)->status(null)->one();
-    expect($admin)->not->toBeNull();
-    Craft::$app->getUser()->setIdentity($admin);
+    eih_admin();
     Plugin::$plugin->getSettings()->defaultSectionId = null;
 
     expect($this->hook->destinationFor(eih_context()))->toBeNull();
 });
 
 it('offers nothing when the configured section has since been deleted', function () {
-    $admin = User::find()->admin(true)->status(null)->one();
-    expect($admin)->not->toBeNull();
-    Craft::$app->getUser()->setIdentity($admin);
+    eih_admin();
     Plugin::$plugin->getSettings()->defaultSectionId = 999999;
 
     expect($this->hook->destinationFor(eih_context()))->toBeNull();
