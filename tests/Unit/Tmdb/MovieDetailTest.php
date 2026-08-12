@@ -83,6 +83,22 @@ it('keeps a zero vote_count, which is a truthful value', function () {
     expect($movie->get('vote_count'))->toBe(0);
 });
 
+it('has an English translation entry for every label mappablePaths() advertises', function () {
+    // MovieDetail is deliberately Craft-free, so its labels can't call Craft::t()
+    // themselves — settings.twig translates them at the template boundary. Craft's
+    // |t falls back to the source string, so a missing entry is invisible on an
+    // English site and untranslatable everywhere else. Same failure mode, and same
+    // reasoning, as the SearchAsset::translations() guard.
+    $messages = require __DIR__ . '/../../../src/translations/en/movie-importer.php';
+
+    $missing = array_values(array_filter(
+        MovieDetail::mappablePaths(),
+        static fn(string $label): bool => !array_key_exists($label, $messages),
+    ));
+
+    expect($missing)->toBe([]);
+});
+
 it('resolves every path mappablePaths() advertises, on a fully populated movie', function () {
     // mappablePaths() (the UI's offered list) and get()'s match arms (the
     // resolver) are two independently hardcoded lists. If a path is added to

@@ -90,7 +90,7 @@
 
 {% set pathOptions = [{ label: '—', value: '' }] %}
 {% for path, label in mappablePaths %}
-    {% set pathOptions = pathOptions|merge([{ label: label, value: path }]) %}
+    {% set pathOptions = pathOptions|merge([{ label: label|t('movie-importer'), value: path }]) %}
 {% endfor %}
 
 {# Fields able to accept a plain scalar value. Relational fields (Assets,
