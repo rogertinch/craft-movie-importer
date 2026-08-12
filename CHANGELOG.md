@@ -1,6 +1,6 @@
 # Release Notes for Movie Importer
 
-## 1.0.0 - Unreleased
+## 1.0.0 - 2026-08-12
 
 Initial release.
 
