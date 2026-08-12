@@ -53,7 +53,26 @@
     value: settings.defaultEntryTypeHandle,
 }) }}
 
+{# Everything below the next rule is rendered from the SAVED entry type, so the
+   moment the two selects above change it stops describing what is on screen.
+   Before the section→entry-type cascade existed, nothing at all moved on
+   change, which read unambiguously as "save to continue". The cascade made one
+   control live and left the rest quietly lying, which is worse. Say it rather
+   than leave it to be inferred.
+
+   role="status" is not decoration here. When this appears, three regions below
+   go inert at the same moment — so for a screen-reader or keyboard user most of
+   the form leaves the tab order with no stated reason, which reads as a broken
+   page rather than a consequence. A live region has to be in the DOM at load to
+   be one, hence emitting it empty and writing the text in on transition; that
+   is also announced far more reliably than a region revealed by unhiding.
+   WCAG 2.1 AA 4.1.3. #}
+<blockquote class="note" role="status" data-mi-stale-note hidden
+            data-mi-stale-message="{{ "Save to load this entry type’s fields. The mapping below still describes the saved entry type, so it has been turned off until you save."|t('movie-importer') }}"></blockquote>
+
 <hr>
+
+<div data-mi-entry-type-region>
 
 <h2>{{ "Field mapping"|t('movie-importer') }}</h2>
 
@@ -138,7 +157,11 @@
     {% endif %}
 {% endfor %}
 
+</div>
+
 <hr>
+
+<div data-mi-entry-type-region>
 
 <h2>{{ "Image mapping"|t('movie-importer') }}</h2>
 
@@ -183,6 +206,11 @@
     {% endif %}
 {% endfor %}
 
+</div>
+
+{# Outside the region above on purpose: the sizes come from TMDB's
+   /configuration, not from the entry type, so changing the section or entry
+   type does not make them stale. #}
 {% set posterSizeOptions = [] %}
 {% for s in posterSizes %}{% set posterSizeOptions = posterSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
 {% set backdropSizeOptions = [] %}
@@ -241,7 +269,11 @@
     value: settings.genreEntryTypeHandle,
 }) }}
 
-{# The Entries field on the MOVIE entry type (targetType) holding the relation. #}
+{# The Entries field on the MOVIE entry type (targetType) holding the relation.
+   This one control (and the two notes after it) reads off targetType, unlike
+   the genre section/entry type above it, so only it joins the stale region. #}
+<div data-mi-entry-type-region>
+
 {% set genreFieldOptions = [{ label: '—', value: '' }] %}
 {% set genreFieldRendered = false %}
 {% if targetType %}
@@ -262,6 +294,25 @@
     disabled: not targetType,
 }) }}
 
+{# A disabled <select> does not post (Craft's own _includes/forms/select.twig
+   puts `disabled` straight on the element), and savePluginSettings() rebuilds
+   the settings node from the keys actually present in the form — so without
+   this, any save made while the entry type is unresolved silently wipes a
+   configured genre field. That is precisely the state an admin opens this
+   screen to fix: the movie entry type was renamed or deleted, targetType is
+   null, and saving the correction costs them a second setting they never
+   touched.
+
+   This is the same round-trip movieMap and imageMap already get above, and it
+   follows the same rule deliberately: preserve while targetType is unknown,
+   because nothing here can judge the mapping; drop when targetType IS known and
+   the field simply isn't genre-mappable, because then the select is on screen
+   and the editor can clear it. Craft namespaces the whole settings render, so
+   this posts as settings[genreFieldHandle] exactly like the selects do. #}
+{% if not targetType and settings.genreFieldHandle %}
+    <input type="hidden" name="genreFieldHandle" value="{{ settings.genreFieldHandle }}">
+{% endif %}
+
 {% if targetType and not genreFieldRendered %}
     <p class="light">{{ "This entry type has no Entries fields. Add one to relate genres."|t('movie-importer') }}</p>
 {% endif %}
@@ -276,6 +327,8 @@
         </blockquote>
     {% endif %}
 {% endif %}
+
+</div>
 
 {# Live section → entry-type cascade. The screen is server-rendered, but the full
    set of every section's entry types is tiny, so we emit it once and let a little
@@ -294,14 +347,85 @@
     {% set typesBySection = typesBySection|merge({ ('s' ~ section.id): sectionTypes }) %}
 {% endfor %}
 
+{# Twig's json_encode filter defaults to flags of 0, and this map is emitted raw
+   inside a <script> block — so a section named with a literal "</script>" would
+   close the block and put the rest of the name into the document as markup.
+   Admin-authored input on an admin-only screen, so the reach is small, but the
+   fix costs one argument. TAG is the one that closes the hole; the other three
+   keep it safe if this ever moves into an HTML attribute. #}
+{% set jsonScriptSafe = constant('JSON_HEX_TAG')
+    b-or constant('JSON_HEX_APOS')
+    b-or constant('JSON_HEX_QUOT')
+    b-or constant('JSON_HEX_AMP') %}
+
 {% js %}
 (function () {
-    var typesBySection = {{ typesBySection|json_encode|raw }};
+    var typesBySection = {{ typesBySection|json_encode(jsonScriptSafe)|raw }};
 
     // Plugin settings are namespaced, so the field posts as e.g.
     // "settings[genreSectionId]". Match the base name whether or not it's wrapped.
     function selectByBase(base) {
         return document.querySelector('select[name="' + base + '"], select[name$="[' + base + ']"]');
+    }
+
+    /**
+     * Everything rendered from the SAVED entry type stops describing the form
+     * the moment either of the two selects above it changes. The cascade below
+     * updates the entry-type <select> in place, which makes that staleness less
+     * visible than it was when nothing moved at all — so say it, and take the
+     * stale controls out of play rather than inviting someone to map fields on
+     * an entry type they have already navigated away from.
+     *
+     * Reversible on purpose: changing the section back to what is saved puts
+     * the region back in play, so a mis-click costs nothing. The controls keep
+     * posting either way (inert governs interaction, not submission), which is
+     * what preserves an existing mapping across a section change the editor
+     * then undoes — and a mapping that genuinely no longer applies is skipped
+     * at write time by ImportMappingPolicy rather than being lost here.
+     */
+    function setEntryTypeRegionsStale(stale) {
+        var note = document.querySelector('[data-mi-stale-note]');
+        if (note) {
+            // Unhide BEFORE writing: a live region is not announced while it is
+            // hidden, so setting the text first would spend the announcement on
+            // nothing. Clearing runs the other way round for the same reason.
+            if (stale) {
+                note.hidden = false;
+                note.textContent = note.dataset.miStaleMessage || '';
+            } else {
+                note.textContent = '';
+                note.hidden = true;
+            }
+        }
+
+        document.querySelectorAll('[data-mi-entry-type-region]').forEach(function (region) {
+            region.style.opacity = stale ? '.5' : '';
+            region.inert = stale;
+        });
+    }
+
+    function wireStaleness(bases) {
+        // Each control paired with the value it was rendered with, rather than
+        // two arrays kept in step by index.
+        var watched = bases.map(selectByBase).filter(Boolean).map(function (el) {
+            return { el: el, saved: el.value };
+        });
+
+        if (watched.length !== bases.length) {
+            return;
+        }
+
+        function divergedFromSaved() {
+            return watched.some(function (w) {
+                return w.el.value !== w.saved;
+            });
+        }
+
+        watched.forEach(function (w) {
+            w.el.addEventListener('change', function () {
+                setEntryTypeRegionsStale(divergedFromSaved());
+            });
+        });
     }
 
     function wireCascade(sectionBase, typeBase) {
@@ -310,8 +434,19 @@
         if (!sectionEl || !typeEl) {
             return;
         }
+
+        // What was rendered from project config, captured before anything moves.
+        // Returning to the saved section must restore the saved entry type, not
+        // merely whatever happened to be selected on the way out — otherwise
+        // A → B → A leaves the type blank and the form is still, correctly,
+        // reported as diverged from what is saved. The round trip has to be a
+        // true round trip for the staleness signal to be reversible, which is
+        // what its note promises the user.
+        var savedSection = sectionEl.value;
+        var savedType = typeEl.value;
+
         sectionEl.addEventListener('change', function () {
-            var previous = typeEl.value;
+            var target = sectionEl.value === savedSection ? savedType : typeEl.value;
             var types = typesBySection['s' + sectionEl.value] || [];
             // Keep the select's existing leading blank option; replace the rest.
             while (typeEl.options.length > 1) {
@@ -319,7 +454,7 @@
             }
             types.forEach(function (type) {
                 var option = new Option(type.label, type.value);
-                if (type.value === previous) {
+                if (type.value === target) {
                     option.selected = true;
                 }
                 typeEl.add(option);
@@ -327,7 +462,15 @@
         });
     }
 
+    // Cascade first: it repopulates the entry-type <select> on section change,
+    // and Garnish-free DOM listeners fire in registration order, so staleness
+    // reads the select after the rebuild rather than before it.
     wireCascade('defaultSectionId', 'defaultEntryTypeHandle');
     wireCascade('genreSectionId', 'genreEntryTypeHandle');
+
+    // Only the movie section/entry type, not the genre pair: the genre section
+    // and entry type feed GenreRelationService directly and nothing below is
+    // rendered from them.
+    wireStaleness(['defaultSectionId', 'defaultEntryTypeHandle']);
 })();
 {% endjs %}
