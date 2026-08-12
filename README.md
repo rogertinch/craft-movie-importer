@@ -45,10 +45,22 @@ The destination entry type should have a title field (or a title format) — a m
 title is written to the entry title, and the settings screen warns you if the chosen entry
 type can't store one.
 
-Text (scalar) values map to your text fields. The poster and backdrop images map separately
-to **Assets** fields; each image downloads once into that field’s own upload location and is
-re-fetched automatically if the asset is later deleted. Other relational field types (Entries,
-Categories, Matrix, …) aren’t part of the mapping yet.
+Text (scalar) values map to your text fields. The mappable TMDB values are title, original
+title, tagline, overview, status, release date, runtime, original language, budget, revenue,
+homepage, TMDB rating, TMDB vote count, IMDb ID and TMDB ID.
+
+Two things worth knowing about those values:
+
+- **TMDB rating and vote count are a snapshot**, written at import time and not kept in sync
+  afterwards. They drift as people keep voting. Re-importing a movie refreshes them.
+- **Budget and revenue are skipped when TMDB has no figure.** TMDB reports an unknown budget
+  or revenue as `0`, which would read as “$0” rather than “unknown”, so those are treated as
+  absent — leaving whatever you entered by hand untouched.
+
+The poster and backdrop images map separately to **Assets** fields; each image downloads once
+into that field’s own upload location and is re-fetched automatically if the asset is later
+deleted. Other relational field types (Entries, Categories, Matrix, …) aren’t part of the
+mapping yet.
 
 ## License
 
