@@ -62,6 +62,12 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+    /* The rows size themselves against THIS element, not the viewport — see the
+       @container block at the foot of the file for why that distinction is
+       load-bearing. Named so the query can't accidentally resolve against
+       Craft's own .slideout, which is also an inline-size container. The list's
+       own width comes from the pane, so size containment is safe here. */
+    container: mi-results / inline-size;
 }
 
 .mi-search__results:empty {
@@ -80,6 +86,16 @@
     align-items: center;
     gap: 12px;
     width: 100%;
+    /* Not inherited, and not decorative. A row is a <button> while it is a
+       choice and a <div> once it has resolved (resolveRow), and the BROWSER's
+       UA stylesheet gives a button border-box while leaving a bare div at
+       content-box. Not Craft's doing: cp.css carries 49 box-sizing
+       declarations, none on button, and no universal reset. So `width: 100%`
+       plus 10px of inline padding made every resolved row exactly 20px wider
+       than every actionable one, hanging that much past the pane — the same
+       family as the 138px shift the reserved .mi-search__state column exists to
+       prevent, and visible only once a list holds both kinds of row at once. */
+    box-sizing: border-box;
     min-height: 44px;
     padding: 8px 10px;
     text-align: start;
@@ -182,14 +198,23 @@ button.mi-search__row:disabled {
     white-space: nowrap;
 }
 
+/* Recessive at rest, not illegible. This carried `opacity: .55`, which computed
+   to 2.26:1 against the pane — below the 4.5:1 body-text floor and below even
+   the 3:1 large-text one, at 12px. It is the only thing on an actionable row
+   that names what the row does, so the affordance the label exists to supply
+   was unreadable for exactly the users who most needed it.
+
+   The rest colour is now simply .mi-search__state's own, inherited rather than
+   restated, so recession is carried by hue and weight against the terminal
+   states: regular weight in caption grey (5.46:1) while imported/failed/waiting
+   are 500 in their own colour. A resolved row still reads as the louder one
+   without this one dropping out. */
 .mi-search__state--cta {
-    opacity: .55;
-    transition: opacity .12s ease-out;
+    transition: color .12s ease-out;
 }
 
 button.mi-search__row:hover .mi-search__state--cta,
 button.mi-search__row:focus-visible .mi-search__state--cta {
-    opacity: 1;
     color: var(--link-color);
 }
 
@@ -216,9 +241,25 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
 
 /* Reserved on every row, including the ones with no action, so the body's right
    edge does not move between an actionable row and a resolved one. */
+/* The slot reserves a fixed box on every row, in both axes, whatever the row's
+   state — on an actionable row it is an empty spacer (renderResult), on a
+   resolved one a real link, and the two have to occupy the same space or the
+   list visibly shifts between them.
+
+   Width: min-width alone, no inline padding. The column is already held, and
+   widening the box would move the very edge it exists to pin.
+   Height: 12px text gave a ~20px box, under the 24px minimum target size. The
+   block padding buys the height and the negative block margin gives it back to
+   the layout, so the row keeps its 44px rhythm. min-height covers the empty
+   spacer, which is otherwise zero tall and made the two row types differ by
+   20px once the slot wrapped onto its own line; 1lh tracks the font rather than
+   restating a magic number, and is a no-op on rows that do have text. */
 .mi-search__action {
     flex: none;
     min-width: 72px;
+    min-height: 1lh;
+    padding-block: 6px;
+    margin-block: -6px;
     margin-inline-start: 12px;
     text-align: end;
     font-size: 12px;
@@ -237,7 +278,10 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
     color: var(--link-color);
     background: none;
     border: none;
-    padding: 0;
+    /* Only the inline padding is reset. A bare `padding: 0` here would win on
+       source order and undo the block padding .mi-search__action uses to reach
+       the 24px minimum target size. */
+    padding-inline: 0;
     text-decoration: none;
     cursor: pointer;
 }
@@ -270,25 +314,62 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
 }
 
 /* Below this the reserved column costs more than it buys: two nowrap siblings
-   plus translated labels leave the title nothing to live in. Stack instead. */
-@media (max-width: 600px) {
+   plus translated labels leave the title nothing to live in. Stack instead.
+
+   A CONTAINER query, not a media query, and the distinction is the whole point.
+   This component has two mounts of very different widths on the same page: the
+   nav page, where the pane is roughly the viewport, and the entries-index
+   slideout, which Craft sizes at `width: 55%` of the viewport
+   (`.slideout:not(.so-mobile,.so-lp)`). A `@media (max-width: 600px)` rule —
+   what this was — only ever measured the viewport, so the two agreed below
+   600px (Craft switches the slideout to 100% there via Craft.useMobileStyles())
+   and diverged completely above it. Measured against Craft 5.10 at a 700px
+   viewport, the slideout's row was 271px wide, the flex body was squeezed to
+   0px and every title wrapped to one character per line — a ~712px tall row per
+   result. Degraded but usable at 1024px; only correct at ~1440px and up, which
+   is where it was live-verified.
+
+   Querying the results list means the rows respond to the width they actually
+   have, in either mount, with no viewport arithmetic. 600px is the row width
+   below which the ~284px of fixed furniture (poster, reserved state column,
+   reserved action column, gaps) stops leaving a title enough to live in. */
+@container mi-results (max-width: 600px) {
     .mi-search__row {
         flex-wrap: wrap;
     }
 
+    /* 60%, not 100%. A full-width basis pushed the poster onto a line of its
+       own with the rest of that line empty, costing ~70px of height per result
+       — invisible while this only ran below a 600px viewport, and very visible
+       now that it is the slideout's normal layout on a laptop. 60% keeps the
+       poster and the title on one line while still being wide enough to force
+       state and action onto the next, which is the wrap this block exists to
+       produce. It must stay a percentage: `auto` with min-width 0 lets the body
+       shrink indefinitely instead of wrapping, which is how the nowrap layout
+       failed in the first place. */
     .mi-search__body {
-        flex: 1 1 100%;
+        flex: 1 1 60%;
         order: 2;
     }
 
+    /* The reserved widths SURVIVE the stack — zeroing them here was a real
+       regression, measured. An actionable row's action slot is an empty
+       spacer (renderResult) while a resolved row's holds "Edit entry", so
+       without a shared reserve the two row types reach the wrap threshold at
+       different widths: between roughly 300 and 600px the resolved row wrapped
+       and the actionable one did not, giving them different heights (108px vs
+       76px) and columns up to 89px out of line. That is precisely the
+       right-edge shift the reserve exists to prevent, reintroduced one
+       breakpoint down. Keeping the reserve makes the fixed furniture identical
+       for both, so they wrap together or not at all. They can still wrap
+       amongst themselves onto a third line if a long translation needs it —
+       the row is flex-wrap: wrap. */
     .mi-search__state {
-        min-width: 0;
         justify-content: flex-start;
         order: 3;
     }
 
     .mi-search__action {
-        min-width: 0;
         margin-inline-start: auto;
         order: 4;
     }
