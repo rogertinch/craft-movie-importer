@@ -1,0 +1,202 @@
+/** global: Craft */
+/** global: Garnish */
+/**
+ * Movie Importer — the entries-index entry point.
+ *
+ * Adds a "New entry from TMDB" button beside Craft's own "New entry" whenever
+ * the selected source is the configured destination section, and opens the
+ * shared search UI in a slideout. The search itself is SearchAsset's module,
+ * which this bundle depends on and starts via Craft.MovieImporter.boot(scope).
+ */
+(function () {
+    'use strict';
+
+    function t(message, params) {
+        return Craft.t('movie-importer', message, params || {});
+    }
+
+    /**
+     * The mount EntryIndexHook rendered into this page, or null if it decided
+     * this index should not have the entry point. Its presence *is* the server's
+     * decision — the gate (right element type, configured destination, and
+     * saveEntries permission on it) has already run.
+     */
+    function findTemplate() {
+        return document.querySelector('template[data-movie-importer-slideout]');
+    }
+
+    /**
+     * Whether the index is currently looking at the section imports land in.
+     *
+     * Imports always go to the one configured destination, so offering this
+     * anywhere else would import into a section the editor isn't looking at,
+     * and the updateElements() refresh would refresh a source the new entry
+     * isn't in. Showing it only where the import lands is what makes the
+     * arrival visible.
+     */
+    function isDestinationSource(index, sectionHandle) {
+        return !!index.$source && index.$source.data('handle') === sectionHandle;
+    }
+
+    // One slideout per page, built on first use. Not rebuilt per open, and never
+    // destroyed: Slideout.close() only adds a `hidden` class rather than
+    // detaching, so a row's li.isConnected stays true and an import started
+    // before the editor closed the panel still resolves — and still refreshes
+    // the index behind it. Destroying would abandon that poll silently.
+    let slideout = null;
+
+    function openSlideout(index, template, triggerElement) {
+        if (slideout) {
+            slideout.settings.triggerElement = triggerElement;
+            slideout.open();
+            return;
+        }
+
+        const content = document.createElement('div');
+        content.className = 'mi-slideout';
+
+        const heading = document.createElement('h1');
+        heading.className = 'mi-slideout__heading';
+        heading.textContent = template.dataset.miHeading;
+        // Named for the dialog to point at. Suffixed rather than fixed because
+        // ids resolve document-wide, following the same rule the search markup
+        // follows for its own ARIA wiring.
+        heading.id = 'mi-slideout-heading-' + Math.random().toString(36).slice(2, 8);
+        content.appendChild(heading);
+
+        // Clone, don't adopt: moving the content would empty the <template>, and
+        // this only reads as "built once" because the clone is kept.
+        content.appendChild(template.content.cloneNode(true));
+
+        // An import landing is the one thing the index behind this panel needs to
+        // know about. Listening on the container rather than the search root is
+        // why the event bubbles.
+        //
+        // `fresh` is not optional rigour: search.js re-renders already-imported
+        // rows through the same resolve path on every debounced keystroke, so
+        // without it a search whose results contain one imported film would
+        // refresh the whole index on every keypress.
+        content.addEventListener('movie-importer:resolved', function (event) {
+            // In-flight polls deliberately outlive the slideout closing (see the
+            // comment on `slideout` below), so this can fire after the editor has
+            // switched the index to a different section: import a film, close the
+            // panel, switch sources, and ~10s later the poll resolves here. The new
+            // entry is not in whatever source is now showing, so refreshing it would
+            // reset that source to page 1 and drop its selection for no reason. Only
+            // refresh while the index is still looking at the section the import
+            // actually landed in.
+            // Read straight off `template` (already in scope here) rather than
+            // threading `attach()`'s own `sectionHandle` local through — same
+            // source of truth, no extra parameter to plumb.
+            if (event.detail.state === 'imported' && event.detail.fresh
+                && isDestinationSource(index, template.dataset.miSectionHandle)) {
+                // Fire-and-forget, but not *unhandled*. updateElements() returns
+                // a promise that rejects on request failure and on cancellation
+                // — and it cancels any in-flight call on entry
+                // (BaseElementIndex::_cancelRequests). Two imports resolving
+                // within a second of each other therefore reject the first
+                // call, and with no catch that surfaces in the editor's console
+                // as an uncaught error for something that worked. Craft already
+                // reports a genuine failure itself, from inside updateElements()
+                // (Craft.cp.displayError), so there is nothing left to do here.
+                index.updateElements().catch(function () {});
+            }
+        });
+
+        slideout = new Craft.Slideout(content, {
+            // Base Slideout, not the CP screen variant: that one wraps its
+            // contents in a <form>, and Enter-to-submit would fight the
+            // search's own Enter-to-import handler. This also restores focus
+            // to the trigger on close for free.
+            containerElement: 'div',
+            triggerElement: triggerElement,
+        });
+
+        // Name the dialog. Garnish.addModalAttributes() sets role="dialog"
+        // aria-modal="true" on $outerContainer and nothing else, so the panel
+        // otherwise announces as an unnamed dialog. The `containerAttributes`
+        // setting is not the fix — it applies to $container, one level inside
+        // the element that actually carries the role.
+        slideout.$outerContainer.attr('aria-labelledby', heading.id);
+
+        // The markup arrived after page load, which is exactly what boot(scope)
+        // exists for — the nav page and this share one module rather than two
+        // forked copies. Booting also focuses the input, which is right for a
+        // panel that just opened to be typed into.
+        Craft.MovieImporter.boot(content);
+    }
+
+    function attach(index) {
+        const template = findTemplate();
+
+        if (!template) {
+            return;
+        }
+
+        const sectionHandle = template.dataset.miSectionHandle;
+        let $button = null;
+
+        function updateButton() {
+            // Craft.EntryIndex.updateButton() calls .remove() on its own button
+            // group and re-adds it on every one of these events, so ours has to
+            // be re-appended too or it ends up in front of "New entry". Craft's
+            // handler was bound in its init(), before this one, and Garnish
+            // dispatches instance handlers in registration order — so by the
+            // time we run, "New entry" is already back in place and appending
+            // puts us after it.
+            if ($button) {
+                $button.remove();
+                $button = null;
+            }
+
+            if (!isDestinationSource(index, sectionHandle)) {
+                return;
+            }
+
+            // createButton already applies `btn`. Nothing more is added on
+            // purpose: `submit` is what makes a button primary, and this
+            // toolbar's one primary action is Craft's "New entry", not ours.
+            $button = Craft.ui.createButton({
+                label: t('New entry from TMDB'),
+            });
+
+            $button.on('click', function () {
+                openSlideout(index, template, $button[0]);
+            });
+
+            // Craft's own layout writes <div id="action-buttons" class="flex">
+            // (_layouts/cp.twig:231), but only when the page has server-rendered
+            // action buttons — the entries index has none, so the container is
+            // instead created bare by BaseElementIndex::getButtonContainer(),
+            // with no class and therefore display:block. One child (Craft's own
+            // button group) looks right either way; a second one stacks under it
+            // rather than sitting beside it. Adding the class Craft's own markup
+            // uses is what puts this button after "New entry" visually and not
+            // just in the DOM. Idempotent, and a no-op on a page whose container
+            // did come from the template.
+            index.getButtonContainer().addClass('flex');
+
+            index.addButton($button);
+        }
+
+        index.on('selectSource selectSite', updateButton);
+        updateButton();
+    }
+
+    // Craft.elementIndex is assigned inside a POS_READY block that runs after
+    // this file, so reading the global at load would be a race. Garnish's
+    // class-level registration is not: Base.trigger() dispatches to handlers
+    // whose registered target the instance is an instanceof, and this is
+    // registered before any index is constructed.
+    Garnish.on(Craft.BaseElementIndex, 'afterInit', function (ev) {
+        const index = ev.target;
+
+        // afterInit fires for element selector modals too, which are picking an
+        // existing entry rather than making one.
+        if (index.settings.context !== 'index') {
+            return;
+        }
+
+        attach(index);
+    });
+})();

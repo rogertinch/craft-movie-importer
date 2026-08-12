@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'New entry from TMDB' => 'New entry from TMDB',
     'TMDB API key' => 'TMDB API key',
     'Destination section' => 'Destination section',
     'Entry type' => 'Entry type',

@@ -223,3 +223,42 @@ it('registers no string the script has stopped using', function () {
         expect($js)->toContain(addcslashes($string, "'\\"));
     }
 });
+
+it('announces a resolved import so a host surface can react to it', function () {
+    $js = str_asset('search.js');
+
+    // The entries-index slideout turns this into Craft.elementIndex.updateElements(),
+    // which is the entire argument for a slideout over navigating away: the new
+    // disabled entry appears in the index behind the open panel.
+    expect($js)->toContain("'movie-importer:resolved'");
+    // It must bubble: the listener is on the slideout container, not the root.
+    expect($js)->toContain('bubbles: true');
+});
+
+it('carries enough in the resolve event for a host to act without re-querying', function () {
+    $js = str_asset('search.js');
+
+    expect($js)->toContain('tmdbId:');
+    expect($js)->toContain('state: state');
+});
+
+it('signals whether a resolved row just transitioned or was already in that state', function () {
+    $js = str_asset('search.js');
+
+    // The `fresh` flag gates expensive host operations like index refresh: `true`
+    // means the row just imported (or reached pending), while `false` means it
+    // was already imported when the search rendered. Without this distinction,
+    // every keystroke that returns already-imported results would trigger
+    // refresh cycles on the host side.
+    expect($js)->toContain('fresh: fresh');
+
+    // `fresh` and `announce` are different concepts that only happen to agree at
+    // every call site today: `announce` is "read this outcome to a screen reader",
+    // `fresh` is "this row just transitioned". They must not be re-coupled — if a
+    // later change sets `announce: false` on a genuinely fresh resolve to mute a
+    // duplicate screen-reader announcement, the entries index must keep refreshing.
+    // Match the actual announceResolved() call, not merely the docblock mentioning
+    // `options.fresh` as a name, so a regression to `..., options.announce)` here
+    // is what turns this assertion red.
+    expect($js)->toContain('editUrl, options.fresh)');
+});

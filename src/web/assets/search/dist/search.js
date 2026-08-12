@@ -70,6 +70,34 @@
         }
     }
 
+    /**
+     * Tell whatever is hosting this mount that a row reached a terminal state.
+     *
+     * The nav page has no listener and is unaffected. The entries-index slideout
+     * uses it to refresh the index behind itself, so the new disabled entry
+     * appears without the editor navigating anywhere. Bubbling, because the
+     * listener sits on the slideout container rather than on the search root.
+     *
+     * The `fresh` flag is essential for expensive host operations: `true` means
+     * the row just transitioned to this state (a direct import outcome or a poll
+     * reaching 'pending'), while `false` means the row was already in this state
+     * when the search rendered (re-rendering an already-imported row on every
+     * keystroke). A host that refreshes an expensive resource must gate on `fresh`,
+     * otherwise every search keystroke that includes already-imported results
+     * triggers unnecessary refresh cycles.
+     */
+    function announceResolved(root, result, state, editUrl, fresh) {
+        root.dispatchEvent(new CustomEvent('movie-importer:resolved', {
+            bubbles: true,
+            detail: {
+                tmdbId: result.tmdbId,
+                state: state,
+                editUrl: editUrl || null,
+                fresh: fresh,
+            },
+        }));
+    }
+
     function labelFor(result) {
         return (result.title || t('Untitled')) + (result.year ? ' (' + result.year + ')' : '');
     }
@@ -274,8 +302,19 @@
          * @param options.error        failure reason from the queue, when it has one
          * @param options.jobId        'pending' rows only — "Check again" resumes
          *                             polling with it; other states never read it
-         * @param options.announce     announce the outcome; false for rows that were
-         *                             already in this state when the search rendered
+         * @param options.announce     announce the outcome to assistive tech; false
+         *                             for rows that were already in this state when
+         *                             the search rendered
+         * @param options.fresh        whether this row just transitioned to `state`,
+         *                             as opposed to being re-rendered in a state it
+         *                             was already in. This is a *different* concept
+         *                             from `announce` even though the two agree at
+         *                             every call site today: `announce` is about
+         *                             screen readers, `fresh` is what a host
+         *                             (the entries-index slideout) gates an
+         *                             expensive refresh on. Do not collapse them —
+         *                             muting the announcement for a genuinely fresh
+         *                             resolve must not also silence the host refresh.
          */
         function resolveRow(li, result, options) {
             const state = options.state;
@@ -360,6 +399,8 @@
 
             li.replaceChildren(row);
 
+            announceResolved(root, result, state, editUrl, options.fresh);
+
             // A row's outcome lives in a plain <div> outside any live region, so a
             // screen-reader user whose focus is not in the row would never hear it —
             // they'd get "Import queued." and then silence.
@@ -426,6 +467,7 @@
                     restoreFocus: restoreFocus,
                     jobId: jobId,
                     announce: true,
+                    fresh: true,
                 });
                 return;
             }
@@ -454,6 +496,7 @@
                         restoreFocus: restoreFocus,
                         jobId: jobId,
                         announce: true,
+                        fresh: true,
                     });
                 }).catch(function () {
                     // A failed status check says nothing about the import itself;
@@ -480,6 +523,9 @@
                     // an outcome. Announcing every one of these would read the
                     // whole result set aloud on each keystroke.
                     announce: false,
+                    // Not a transition either, for the same reason: the row
+                    // arrived in this state, it did not just reach it.
+                    fresh: false,
                 });
                 return li;
             }
