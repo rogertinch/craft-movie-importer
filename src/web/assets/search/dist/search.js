@@ -20,8 +20,47 @@
     // after which the row says so honestly instead of claiming a result.
     const POLL_STEPS_MS = [1200, 1800, 2600, 3600, 5000, 6500, 8000, 10000];
 
+    // U+2068 FIRST STRONG ISOLATE / U+2069 POP DIRECTIONAL ISOLATE.
+    const FSI = String.fromCharCode(0x2068);
+    const PDI = String.fromCharCode(0x2069);
+
+    let warnedAboutTranslation = false;
+
     function t(message, params) {
-        return Craft.t('movie-importer', message, params || {});
+        try {
+            return Craft.t('movie-importer', message, params || {});
+        } catch (e) {
+            // Craft.formatMessage() throws 'Message pattern is invalid.' on a
+            // malformed ICU pattern (Craft.js: _tokenizePattern/_parseToken).
+            // That is a translator's typo in a shipped .php translation file —
+            // not something the editor did, or can fix, or should be punished
+            // for. This runs inside render(), so letting it propagate lands in
+            // search()'s catch: the results are discarded and the editor is
+            // told the search failed, for a string that has nothing to do with
+            // the search. This plugin goes to the Plugin Store, where third
+            // parties will write those files, and an unbalanced brace in one
+            // plural form should not take the whole surface down.
+            //
+            // Warn once. Degrading silently would hide the very thing that
+            // needs fixing, and this catch is broad enough to also swallow a
+            // missing Craft global — an asset-ordering bug that must not look
+            // like a working page. Once per session, not per row: a search
+            // renders ten of these.
+            if (!warnedAboutTranslation) {
+                warnedAboutTranslation = true;
+                window.console && console.warn(
+                    '[movie-importer] Falling back to untranslated strings: ' + e,
+                );
+            }
+
+            // Fall back to plain named substitution on the source string.
+            // Degraded and in English — an ICU form the fallback can't render
+            // stays visible as its pattern — but legible and still usable,
+            // which is the entire difference that matters here.
+            return String(message).replace(/\{(\w+)\}/g, function (match, key) {
+                return params && key in params ? params[key] : match;
+            });
+        }
     }
 
     const ICONS = {
@@ -102,6 +141,31 @@
         return (result.title || t('Untitled')) + (result.year ? ' (' + result.year + ')' : '');
     }
 
+    /**
+     * Wrap a value in U+2068 FIRST STRONG ISOLATE … U+2069 POP DIRECTIONAL
+     * ISOLATE.
+     *
+     * The same job <bdi> does for a rendered node, for a value being
+     * interpolated into a translated sentence where no element can wrap it.
+     * TMDB is a global catalogue: a search for an Arabic or Hebrew title puts
+     * an RTL run inside an otherwise-LTR sentence, and the bidi algorithm then
+     * drags the neutral characters around it — the quotation marks and the
+     * full stop — to the wrong end of the line. Isolating the substitution
+     * pins them. Invisible; safe in textContent.
+     *
+     * Applied to the two status lines and deliberately NOT to labelFor() where
+     * it feeds aria-label and Craft.cp.announce: those are never rendered as
+     * glyphs, so there is no visual order to protect, and salting an accessible
+     * name with invisible control characters is a cost with no matching
+     * benefit. The asymmetry is a decision, not an oversight.
+     */
+    function isolate(text) {
+        // Built from code points rather than written literally: these
+        // characters are invisible, and a literal pair in the source is
+        // indistinguishable from a typo or from an accidental paste.
+        return FSI + text + PDI;
+    }
+
     function posterNode(result) {
         if (result.poster) {
             const img = document.createElement('img');
@@ -128,7 +192,22 @@
 
         const title = document.createElement('span');
         title.className = 'mi-search__title';
-        title.textContent = result.title || t('Untitled');
+
+        // <bdi>, not a bare text node, and this is load-bearing rather than
+        // pedantic. TMDB is a global catalogue that returns each film's title
+        // in its own language, so an Arabic or Hebrew title routinely lands
+        // inside a control panel running the other way. Measured in Chrome
+        // before this: "الرسالة" with the year appended rendered as
+        // "(1976) الرسالة" — the year BEFORE the title — because the bidi
+        // algorithm reordered the whole line around the strong RTL run.
+        // <bdi> isolates the title so it reads correctly and the parenthetical
+        // stays where it was written. Symmetric, and that is the point: on an
+        // Arabic or Hebrew control panel it is the Latin titles that break
+        // without this, which is the half a left-to-right developer never sees.
+        const name = document.createElement('bdi');
+        name.textContent = result.title || t('Untitled');
+        title.appendChild(name);
+
         if (result.year) {
             const year = document.createElement('span');
             year.className = 'mi-search__year';
@@ -143,6 +222,13 @@
             // Hidden from assistive tech: arrowing through results shouldn't
             // read a full synopsis before each choice; the label is the identity.
             overview.setAttribute('aria-hidden', 'true');
+            // A whole sentence in the film's own language, so it needs its own
+            // direction rather than the interface's: dir="auto" resolves from
+            // the first strong character, and the HTML UA stylesheet gives
+            // [dir=auto] unicode-bidi: isolate for free. Without it an Arabic
+            // synopsis rendered its closing full stop at the LEFT end of the
+            // line, which reads as a typesetting fault rather than a language.
+            overview.dir = 'auto';
             overview.textContent = result.overview;
             body.appendChild(overview);
         }
@@ -350,6 +436,9 @@
             if (detail) {
                 const note = document.createElement('span');
                 note.className = 'mi-search__detail';
+                // Same reasoning as the synopsis: a queue failure reason can
+                // carry a message from TMDB in any language.
+                note.dir = 'auto';
                 note.textContent = detail;
                 row.querySelector('.mi-search__body').appendChild(note);
             }
@@ -641,7 +730,7 @@
             clearResults();
 
             if (!results.length) {
-                setStatus(t('No matches for “{query}”.', { query: query }));
+                setStatus(t('No matches for “{query}”.', { query: isolate(query) }));
                 return;
             }
 
@@ -655,7 +744,7 @@
 
             setStatus(t('{count, number} {count, plural, =1{result} other{results}} for “{query}”.', {
                 count: results.length,
-                query: query,
+                query: isolate(query),
             }));
         }
 
