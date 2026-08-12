@@ -1,9 +1,36 @@
 /* The slideout's own chrome. Everything inside it is styled by search.css,
-   which the bundle depends on. Craft's .slideout has no padding of its own. */
+   which the bundle depends on.
+
+   No padding here on purpose. This used to set `padding: 24px`, justified by a
+   comment claiming Craft's .slideout has none of its own — which is false in
+   Craft 5: `.slideout` ships `padding-block: 24px; padding-inline: var(--padding)`,
+   and --padding resolves to 24px at this level. Measured, that produced 48px of
+   padding per side, 96px of a 563px panel at a 1024px viewport, spent twice —
+   and the panel is the narrower of this component's two mounts to begin with. */
+
+/* Craft's .slideout is display:flex/column with overflow:hidden, and expects a
+   scrolling child to own the overflow — its own CP screens use .so-body for
+   this. This mount is a plain div, so without these two declarations a full
+   page of results simply falls off the bottom: TmdbClient::search() slices to
+   10, and measured on an 800px-tall window the last two rows and the footer sat
+   159-208px below the panel edge with no scrollbar and no way to reach them.
+   min-height: 0 is the load-bearing half — a flex item will not shrink below
+   its content without it, so overflow-y alone would do nothing. */
 .mi-slideout {
-    padding: 24px;
+    min-height: 0;
+    overflow-y: auto;
 }
 
 .mi-slideout__heading {
-    margin-block-end: 16px;
+    /* The dialog's accessible name (aria-labelledby points here), so it is a
+       real heading rather than styled text. It is an <h2>: the entries index
+       behind this panel already owns the page's <h1>, and the dialog role plus
+       the label reference carry the "this is a new context" signal that a
+       second <h1> would otherwise be doing. Craft styles a CP h2 at 16px and an
+       h1 at 18px/700 (cp.css), so the panel title is restated at h1's size here
+       rather than shrinking because its level changed. */
+    margin-block: 0 16px;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.2;
 }
