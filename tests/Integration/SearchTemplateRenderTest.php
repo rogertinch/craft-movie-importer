@@ -251,4 +251,14 @@ it('signals whether a resolved row just transitioned or was already in that stat
     // every keystroke that returns already-imported results would trigger
     // refresh cycles on the host side.
     expect($js)->toContain('fresh: fresh');
+
+    // `fresh` and `announce` are different concepts that only happen to agree at
+    // every call site today: `announce` is "read this outcome to a screen reader",
+    // `fresh` is "this row just transitioned". They must not be re-coupled — if a
+    // later change sets `announce: false` on a genuinely fresh resolve to mute a
+    // duplicate screen-reader announcement, the entries index must keep refreshing.
+    // Match the actual announceResolved() call, not merely the docblock mentioning
+    // `options.fresh` as a name, so a regression to `..., options.announce)` here
+    // is what turns this assertion red.
+    expect($js)->toContain('editUrl, options.fresh)');
 });

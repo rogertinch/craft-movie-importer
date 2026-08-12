@@ -302,8 +302,19 @@
          * @param options.error        failure reason from the queue, when it has one
          * @param options.jobId        'pending' rows only — "Check again" resumes
          *                             polling with it; other states never read it
-         * @param options.announce     announce the outcome; false for rows that were
-         *                             already in this state when the search rendered
+         * @param options.announce     announce the outcome to assistive tech; false
+         *                             for rows that were already in this state when
+         *                             the search rendered
+         * @param options.fresh        whether this row just transitioned to `state`,
+         *                             as opposed to being re-rendered in a state it
+         *                             was already in. This is a *different* concept
+         *                             from `announce` even though the two agree at
+         *                             every call site today: `announce` is about
+         *                             screen readers, `fresh` is what a host
+         *                             (the entries-index slideout) gates an
+         *                             expensive refresh on. Do not collapse them —
+         *                             muting the announcement for a genuinely fresh
+         *                             resolve must not also silence the host refresh.
          */
         function resolveRow(li, result, options) {
             const state = options.state;
@@ -388,7 +399,7 @@
 
             li.replaceChildren(row);
 
-            announceResolved(root, result, state, editUrl, options.announce);
+            announceResolved(root, result, state, editUrl, options.fresh);
 
             // A row's outcome lives in a plain <div> outside any live region, so a
             // screen-reader user whose focus is not in the row would never hear it —
@@ -456,6 +467,7 @@
                     restoreFocus: restoreFocus,
                     jobId: jobId,
                     announce: true,
+                    fresh: true,
                 });
                 return;
             }
@@ -484,6 +496,7 @@
                         restoreFocus: restoreFocus,
                         jobId: jobId,
                         announce: true,
+                        fresh: true,
                     });
                 }).catch(function () {
                     // A failed status check says nothing about the import itself;
@@ -510,6 +523,9 @@
                     // an outcome. Announcing every one of these would read the
                     // whole result set aloud on each keystroke.
                     announce: false,
+                    // Not a transition either, for the same reason: the row
+                    // arrived in this state, it did not just reach it.
+                    fresh: false,
                 });
                 return li;
             }
