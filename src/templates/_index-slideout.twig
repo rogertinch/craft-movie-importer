@@ -13,5 +13,11 @@
 <template data-movie-importer-slideout
           data-mi-section-handle="{{ sectionHandle }}"
           data-mi-heading="{{ 'New entry from TMDB'|t('movie-importer') }}">
-    {% include "movie-importer/_search-modal" %}
+    {# reviewUrl is null here deliberately, not merely unset: this mount opens
+       on top of the entries index, so "Open Entries" would point at the page
+       the editor is already looking at. Stated rather than left to the fact
+       that EntryIndexHook happens not to pass the variable — that would make a
+       real decision look like an oversight, and would silently reverse if a
+       future caller passed a fuller context. #}
+    {% include "movie-importer/_search-modal" with { reviewUrl: null } %}
 </template>

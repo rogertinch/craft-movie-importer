@@ -53,8 +53,12 @@
         aria-label="{{ 'Search results'|t('movie-importer') }}"
         data-mi-results></ul>
 
+    {# `is defined and` rather than `is defined` alone: the entries-index mount
+       passes reviewUrl explicitly as null (it is already on the entries index —
+       see _index-slideout.twig), and a null would otherwise render a live link
+       to nowhere. #}
     <p class="mi-search__help">
         {{ "Imports are queued and land as disabled entries for you to review."|t('movie-importer') }}
-        {% if reviewUrl is defined %}<a href="{{ reviewUrl }}">{{ "Open Entries"|t('movie-importer') }}</a>{% endif %}
+        {% if reviewUrl is defined and reviewUrl %}<a href="{{ reviewUrl }}">{{ "Open Entries"|t('movie-importer') }}</a>{% endif %}
     </p>
 </div>
