@@ -189,6 +189,18 @@ it('refreshes only for a row that just resolved, not every re-render', function 
     expect($js)->toContain('fresh');
 });
 
+it('does not refresh a source the newly imported entry is not in', function () {
+    // In-flight polls deliberately outlive the slideout closing, so a resolve can
+    // fire after the editor has closed the panel and switched the index to a
+    // different section — import a film, close the panel, switch sources, and
+    // ~10s later the poll resolves against a source the entry was never imported
+    // into. Refreshing it anyway would reset that source to page 1 and drop its
+    // selection for an entry it doesn't contain. Gate on isDestinationSource().
+    $js = eia_asset('entry-index.js');
+
+    expect($js)->toContain('isDestinationSource(index, template.dataset.miSectionHandle)');
+});
+
 it('builds the slideout once and reuses it', function () {
     $js = eia_asset('entry-index.js');
 

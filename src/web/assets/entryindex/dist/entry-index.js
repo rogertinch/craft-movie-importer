@@ -77,7 +77,19 @@
         // without it a search whose results contain one imported film would
         // refresh the whole index on every keypress.
         content.addEventListener('movie-importer:resolved', function (event) {
-            if (event.detail.state === 'imported' && event.detail.fresh) {
+            // In-flight polls deliberately outlive the slideout closing (see the
+            // comment on `slideout` below), so this can fire after the editor has
+            // switched the index to a different section: import a film, close the
+            // panel, switch sources, and ~10s later the poll resolves here. The new
+            // entry is not in whatever source is now showing, so refreshing it would
+            // reset that source to page 1 and drop its selection for no reason. Only
+            // refresh while the index is still looking at the section the import
+            // actually landed in.
+            // Read straight off `template` (already in scope here) rather than
+            // threading `attach()`'s own `sectionHandle` local through — same
+            // source of truth, no extra parameter to plumb.
+            if (event.detail.state === 'imported' && event.detail.fresh
+                && isDestinationSource(index, template.dataset.miSectionHandle)) {
                 // Fire-and-forget, but not *unhandled*. updateElements() returns
                 // a promise that rejects on request failure and on cancellation
                 // — and it cancels any in-flight call on entry
