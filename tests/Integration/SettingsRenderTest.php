@@ -2,6 +2,7 @@
 
 use Craft;
 use tinch\movieimporter\Plugin;
+use tinch\movieimporter\tests\Integration\Support\Seeder;
 
 function sr_renderSettings(): string
 {
@@ -58,4 +59,53 @@ it('registers a typesBySection map keyed by real section ids, not array_merge-re
     // Control: the seeded movies section id appears as a key.
     $moviesId = Craft::$app->getEntries()->getSectionByHandle('mitest_movies')->id;
     expect($map)->toHaveKey('s' . $moviesId);
+});
+
+// ---------------------------------------------------------------------------
+// genreFieldHandle round-trip
+// ---------------------------------------------------------------------------
+//
+// The Genre field <select> renders `disabled` whenever no entry type resolves,
+// and a disabled control does not post (Craft's _includes/forms/select.twig
+// puts the attribute straight on the element). savePluginSettings() rebuilds
+// the settings node from the keys present in the form, so without a hidden
+// input the saved handle is silently dropped by any save made in that state —
+// which is exactly the state an admin is in when they open this screen to fix a
+// renamed or deleted entry type. movieMap and imageMap already round-trip; this
+// pins the same guarantee for the one scalar that needed it.
+
+it('round-trips a saved genreFieldHandle while no entry type resolves', function () {
+    $settings = Plugin::$plugin->getSettings();
+    $settings->defaultSectionId = Seeder::moviesSectionId();
+    $settings->defaultEntryTypeHandle = null;       // → targetType is null
+    $settings->genreFieldHandle = Seeder::GENRES_FIELD;
+
+    $html = sr_renderSettings();
+
+    expect($html)->toContain('name="genreFieldHandle"');
+    expect($html)->toMatch(
+        '/<input\s+type="hidden"\s+name="genreFieldHandle"\s+value="' . preg_quote(Seeder::GENRES_FIELD, '/') . '"/',
+    );
+});
+
+it('does not round-trip genreFieldHandle once the entry type resolves', function () {
+    $settings = Plugin::$plugin->getSettings();
+    $settings->defaultSectionId = Seeder::moviesSectionId();
+    $settings->defaultEntryTypeHandle = Seeder::MOVIES_TYPE;   // → targetType resolves
+    $settings->genreFieldHandle = Seeder::GENRES_FIELD;
+
+    $html = sr_renderSettings();
+
+    // The select is live and posts for itself; a hidden input alongside it would
+    // post the handle twice.
+    expect($html)->not->toContain('<input type="hidden" name="genreFieldHandle"');
+});
+
+it('emits no genreFieldHandle round-trip when nothing is saved to preserve', function () {
+    $settings = Plugin::$plugin->getSettings();
+    $settings->defaultSectionId = Seeder::moviesSectionId();
+    $settings->defaultEntryTypeHandle = null;
+    $settings->genreFieldHandle = null;
+
+    expect(sr_renderSettings())->not->toContain('<input type="hidden" name="genreFieldHandle"');
 });

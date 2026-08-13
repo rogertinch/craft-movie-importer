@@ -55,7 +55,11 @@
         const content = document.createElement('div');
         content.className = 'mi-slideout';
 
-        const heading = document.createElement('h1');
+        // h2, not h1: the entries index behind this panel already owns the
+        // page's h1, and role="dialog" + aria-labelledby is what marks this as
+        // a separate context — a second h1 would be doing that job twice. Its
+        // h1-sized appearance is restored in entry-index.css.
+        const heading = document.createElement('h2');
         heading.className = 'mi-slideout__heading';
         heading.textContent = template.dataset.miHeading;
         // Named for the dialog to point at. Suffixed rather than fixed because
