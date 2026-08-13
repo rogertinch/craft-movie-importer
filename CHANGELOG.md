@@ -11,6 +11,8 @@ Initial release.
 - Poster and backdrop images download into Craft Assets and relate to the entry, each mapped to its own Assets field, with configurable sizes sourced from TMDB’s configuration.
 - Import a movie’s genres as related entries: found-or-created in a configurable section and related through an Entries field, deduped by TMDB genre ID via the links table. Chosen over categories/tags, which Craft 6 removes.
 - Import identity is tracked in a plugin-owned links table, so re-imports dedupe and deleted entries/assets re-import cleanly.
+- Re-import an already-imported film straight from the search results, so a film whose details changed on TMDB can be refreshed without leaving the panel. Mapped fields are updated from TMDB; fields you have not mapped are left alone.
+- A Close button on the “New entry from TMDB” panel.
 
 ### Fixed
 - The “New entry from TMDB” panel on the entries index now lays out correctly at every window width. It previously collapsed below roughly 1400px, wrapping film titles one character per line.
@@ -24,6 +26,9 @@ Initial release.
 - The “Import” label on a result row now meets WCAG AA contrast (previously 2.26:1), and row actions meet the 24px minimum target size.
 - The panel announces state changes to screen readers when parts of the settings form are turned off.
 - A malformed translation string no longer breaks the search screen; it falls back to the untranslated text.
+- The “Import” action on a search result now reads as an action rather than as caption text.
+- Settings: the warnings about a missing title field and an unrelatable genre field now render as warnings instead of plain paragraphs, and the field- and image-mapping sections explain what mapping does.
+- Search results are labelled “Top 10 matches” rather than “10 results”, which is what the search actually returns.
 
 ### Security
 - The TMDB API key is stored as an environment variable reference (`$TMDB_API_KEY`), never the literal value, and is redacted from error messages.
