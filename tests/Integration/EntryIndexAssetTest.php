@@ -144,7 +144,14 @@ it('uses the base Slideout, not the CP screen one', function () {
     // CpScreenSlideout defaults to containerElement: 'form', and a form wrapper
     // makes Enter submit — which fights the search's own Enter-to-import handler.
     expect($js)->toContain('new Craft.Slideout(');
-    expect($js)->not->toContain('CpScreenSlideout');
+
+    // Asserted on CONSTRUCTION, not on the bare name. This was
+    // `not->toContain('CpScreenSlideout')`, which also forbade *citing* the
+    // class in a comment — and this file's whole convention is explaining which
+    // alternative was rejected and why, with a vendor file:line to check it
+    // against. A guard that makes the rationale unwritable is guarding the
+    // wrong thing; what matters is that we never instantiate it.
+    expect($js)->not->toContain('new Craft.CpScreenSlideout');
 });
 
 it('boots the shared search module rather than reimplementing it', function () {

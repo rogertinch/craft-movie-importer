@@ -219,9 +219,19 @@
         if (result.overview) {
             const overview = document.createElement('span');
             overview.className = 'mi-search__overview';
-            // Hidden from assistive tech: arrowing through results shouldn't
-            // read a full synopsis before each choice; the label is the identity.
-            overview.setAttribute('aria-hidden', 'true');
+            // NOT aria-hidden, though it was. The intent was sound — arrowing a
+            // list should not read a plot summary before each choice — but the
+            // mechanism was wrong twice over. On an actionable row the button's
+            // aria-label already overrides its contents for the accessible name,
+            // so the synopsis was never in the name to begin with — the attribute
+            // was solving a problem that did not exist. It also fought the
+            // aria-describedby pointed at this same element. ACCName does exempt
+            // a node directly referenced by describedby from the hidden rule, so
+            // "the description resolved to nothing" would overstate it; but
+            // relying on that exemption to hold across engines, to expose text
+            // explicitly marked hidden, is a bet with nothing to win. On a
+            // resolved row, where there is no aria-label, the synopsis is simply
+            // part of the row's text and belongs there.
             // A whole sentence in the film's own language, so it needs its own
             // direction rather than the interface's: dir="auto" resolves from
             // the first strong character, and the HTML UA stylesheet gives
@@ -443,20 +453,57 @@
                 row.querySelector('.mi-search__body').appendChild(note);
             }
 
-            // Every state a user can act on gets exactly one next step. Without this
-            // the two non-success outcomes are dead ends: the editor is told the
-            // import failed, or that it never ran, and given nothing to do about it.
+            // Every state a user can act on gets a next step. Without this the two
+            // non-success outcomes are dead ends: the editor is told the import
+            // failed, or that it never ran, and given nothing to do about it.
+            //
+            // The actions live in a group rather than directly on the row so the
+            // reserved column can hold more than one of them without the two row
+            // types drifting apart — the group is what carries the reserved width,
+            // and the spacer on an actionable row is the same element.
+            const actions = document.createElement('span');
+            actions.className = 'mi-search__actions';
+            row.appendChild(actions);
+
             if (editUrl) {
                 const link = document.createElement('a');
                 link.className = 'mi-search__action';
                 link.href = editUrl;
                 link.textContent = t('Edit entry');
                 link.setAttribute('aria-label', t('Edit entry for {title}', { title: labelFor(result) }));
-                row.appendChild(link);
+                actions.appendChild(link);
+
+                // A second step, and one the product's own principles ask for:
+                // PRODUCT.md wants a re-import to be reachable rather than
+                // avoided. Until now the interface made it impossible — an editor
+                // whose film changed on TMDB had no path at all.
+                //
+                // The accessible name says what the import ACTUALLY does, which
+                // is not the reassurance it is tempting to write. A first draft
+                // promised "fields you have edited are not cleared"; that is
+                // false. ImportService is explicit — "a non-null TMDB value
+                // overwrites local edits" (ImportService.php) — and
+                // MappingService::resolveScalars() skips only NULL values, so
+                // every mapped field with a value, and the title unconditionally,
+                // is rewritten from TMDB. What genuinely survives is everything
+                // OUTSIDE the mapping. "Say what actually happened" is a stated
+                // principle here; a comforting label on a destructive-ish action
+                // is the exact failure it exists to prevent.
+                if (state === 'imported') {
+                    actions.appendChild(actionButton(
+                        t('Re-import'),
+                        t('Re-import {title}: mapped fields are overwritten with the latest TMDB values. Fields you have not mapped are left alone.', {
+                            title: labelFor(result),
+                        }),
+                        function () {
+                            restartImport(li, result);
+                        },
+                    ));
+                }
             } else if (state === 'failed') {
                 // A failed import is usually transient — a TMDB hiccup or a rate
                 // limit — so the useful action is to queue it again, not to explain.
-                row.appendChild(actionButton(
+                actions.appendChild(actionButton(
                     t('Retry import'),
                     t('Retry importing {title}', { title: labelFor(result) }),
                     function () {
@@ -467,7 +514,7 @@
                 // The job outlived the poll schedule. Checking again is only useful
                 // if something also runs it — the usual cause is that no runner ever
                 // picked it up — so this nudges the queue before it resumes waiting.
-                row.appendChild(actionButton(
+                actions.appendChild(actionButton(
                     t('Check again'),
                     t('Check again for {title}', { title: labelFor(result) }),
                     function (event) {
@@ -518,6 +565,16 @@
          * retry is the same code path as the original click rather than a parallel
          * one that can drift from it.
          */
+        //
+        // One accepted rough edge: if the POST itself fails, the click handler's
+        // catch restores the row to its actionable "Import" presentation — which
+        // for a row that arrived here from `imported` briefly loses the
+        // "Imported" record and its edit link. Left alone deliberately. The
+        // editor gets an explicit error alongside it, the entry is untouched,
+        // clicking Import again is the same safe update path, and the next
+        // search restores the truth from the server. Threading the prior state
+        // through renderResult() to repaint it would add a hidden field to the
+        // result object for a transient, self-correcting display.
         function restartImport(li, result) {
             // Swap the whole <li>, not just its contents: renderResult() builds its
             // own element and everything it wires up — the click handler, the poll,
@@ -643,7 +700,7 @@
             // Holds the column a resolved row fills with "Edit entry" / "Retry", so
             // the two kinds of row line up instead of differing by ~79px.
             const spacer = document.createElement('span');
-            spacer.className = 'mi-search__action';
+            spacer.className = 'mi-search__actions';
             spacer.setAttribute('aria-hidden', 'true');
             button.appendChild(spacer);
 
@@ -742,7 +799,10 @@
 
             resultsQuery = query;
 
-            setStatus(t('{count, number} {count, plural, =1{result} other{results}} for “{query}”.', {
+            // "Top N", not "N results": TmdbClient::search() slices to 10, so on a
+            // broad query the old wording claimed an exhaustive count it had not
+            // been given. True whether TMDB returned fewer than 10 or was sliced.
+            setStatus(t('Top {count, number} {count, plural, =1{match} other{matches}} for “{query}”.', {
                 count: results.length,
                 query: isolate(query),
             }));

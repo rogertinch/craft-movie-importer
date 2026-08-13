@@ -21,6 +21,32 @@
     overflow-y: auto;
 }
 
+/* Orders this button after Craft's "New entry" group by layout rather than by
+   insertion order — see entry-index.js for why the visual side flips below
+   973px and why that is correct. Craft's group carries no `order`, so it sits
+   at the default 0 and this always follows it in flex order, whatever sequence
+   the two re-appends happen to run in. Only meaningful because updateButton()
+   also ensures the container carries Craft's own `.flex`. */
+.mi-index-button {
+    order: 1;
+}
+
+/* Heading and close control share a line, the close pushed to the far end.
+   baseline rather than start: at `start` the 18px heading's cap sat ~4px above
+   the button's label and the two read as unrelated. A wrapped heading is not a
+   real risk at a 55%-viewport panel. */
+.mi-slideout__header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    margin-block-end: 16px;
+}
+
+.mi-slideout__header .btn {
+    flex: none;
+}
+
 .mi-slideout__heading {
     /* The dialog's accessible name (aria-labelledby points here), so it is a
        real heading rather than styled text. It is an <h2>: the entries index
@@ -29,7 +55,8 @@
        second <h1> would otherwise be doing. Craft styles a CP h2 at 16px and an
        h1 at 18px/700 (cp.css), so the panel title is restated at h1's size here
        rather than shrinking because its level changed. */
-    margin-block: 0 16px;
+    /* The header row owns the space below now. */
+    margin-block: 0;
     font-size: 18px;
     font-weight: 700;
     line-height: 1.2;

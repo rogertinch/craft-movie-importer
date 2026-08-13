@@ -11,8 +11,6 @@ return [
     'The saved entry type no longer exists in this section. Choose an entry type above to configure field mapping.'
         => 'The saved entry type no longer exists in this section. Choose an entry type above to configure field mapping.',
     'Use an environment variable reference such as {example}.' => 'Use an environment variable reference such as {example}.',
-    'This product uses the TMDB API but is not endorsed or certified by TMDB.'
-        => 'This product uses the TMDB API but is not endorsed or certified by TMDB.',
 
     // Labels for MovieDetail::mappablePaths(), translated in settings.twig because
     // MovieDetail is Craft-free and can't call Craft::t() itself. MovieDetailTest

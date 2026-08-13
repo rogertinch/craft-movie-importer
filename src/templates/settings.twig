@@ -1,7 +1,12 @@
 {% import "_includes/forms" as forms %}
 
-<p class="light">
-    {{ "This product uses the TMDB API but is not endorsed or certified by TMDB."|t('movie-importer') }}
+{# TMDB's attribution requirement, and the name links out as their branding
+   guidelines expect. max-width because settings prose is otherwise uncapped and
+   Craft's own field instructions sit at a comfortable measure. #}
+<p class="light mi-measure">
+    {{ "This product uses the {tmdb} API but is not endorsed or certified by {tmdb}."|t('movie-importer', {
+        tmdb: '<a href="https://www.themoviedb.org" rel="noopener" target="_blank">TMDB</a>',
+    })|raw }}
 </p>
 
 {{ forms.autosuggestField({
@@ -67,14 +72,29 @@
    be one, hence emitting it empty and writing the text in on transition; that
    is also announced far more reliably than a region revealed by unhiding.
    WCAG 2.1 AA 4.1.3. #}
-<blockquote class="note" role="status" data-mi-stale-note hidden
-            data-mi-stale-message="{{ "Save to load this entry type’s fields. The mapping below still describes the saved entry type, so it has been turned off until you save."|t('movie-importer') }}"></blockquote>
+{# The .readable wrapper is not cosmetic. Craft scopes its note styling to
+   `.readable blockquote.note` (cp.css; the only unscoped variants are
+   `.meta > .flex-fields`), and a plugin settings render is inside neither — so
+   without it these compute to border:0, padding:0, ::before:none and render as
+   ordinary body copy. `.note.tip` rather than a bare `.note`, because Craft
+   styles `.note:not(.tip):not(.warning)` as its RED ERROR variant, which is
+   the wrong voice entirely for "save to continue". #}
+<div class="readable">
+    <blockquote class="note tip" role="status" data-mi-stale-note hidden
+                data-mi-stale-message="{{ "Save to load this entry type’s fields. The mapping below still describes the saved entry type, so it has been turned off until you save."|t('movie-importer') }}"></blockquote>
+</div>
 
 <hr>
 
 <div data-mi-entry-type-region>
 
 <h2>{{ "Field mapping"|t('movie-importer') }}</h2>
+
+{# The positioning claim, stated on the screen that exists to express it — and
+   the never-destroy guarantee in the same breath, because "leave it blank" is
+   the question this screen actually raises. Genre mapping had a paragraph and
+   the two core sections had nothing. #}
+<p class="light mi-measure">{{ "Choose which TMDB value fills each of your fields. A mapped field is refreshed from TMDB on every import, overwriting what is there; a field left on “—” is never touched."|t('movie-importer') }}</p>
 
 {# Resolve the saved entry type (if any) up front so the same variable drives
    both the explanatory copy below and the mapping loop — the two used to be
@@ -102,9 +122,12 @@
    yields silently untitled entries. Warn here — where the entry type is
    chosen — rather than only in the queue log after the fact. #}
 {% if targetType and not policy.storesTitle(targetType) %}
-    <blockquote class="note warning">
-        {{ "The “{name}” entry type has no title field or title format, so imported movies will have no title. Add a Title field to this entry type (or set a title format) so the movie title can be saved."|t('movie-importer', { name: targetType.name }) }}
-    </blockquote>
+    {# .readable, or Craft's note styling never lands — see the stale note above. #}
+    <div class="readable">
+        <blockquote class="note warning">
+            {{ "The “{name}” entry type has no title field or title format, so imported movies will have no title. Add a Title field to this entry type (or set a title format) so the movie title can be saved."|t('movie-importer', { name: targetType.name }) }}
+        </blockquote>
+    </div>
 {% endif %}
 
 {% set pathOptions = [{ label: '—', value: '' }] %}
@@ -164,6 +187,8 @@
 <div data-mi-entry-type-region>
 
 <h2>{{ "Image mapping"|t('movie-importer') }}</h2>
+
+<p class="light mi-measure">{{ "Choose which Assets field receives the poster and which receives the backdrop. Each image downloads once into that field’s own upload location and is reused on re-import."|t('movie-importer') }}</p>
 
 {# imageTypeOptions is passed in from Plugin::settingsHtml(); its values come
    from ImageMap, the single source of truth for the poster/backdrop strings. #}
@@ -234,7 +259,7 @@
 
 <h2>{{ "Genre mapping"|t('movie-importer') }}</h2>
 
-<p class="light">{{ "Import a movie’s genres as related entries. Genres are found-or-created in the section below and related to the movie through an Entries field on its entry type. Genres you don’t configure are simply skipped."|t('movie-importer') }}</p>
+<p class="light mi-measure">{{ "Import a movie’s genres as related entries. Genres are found-or-created in the section below and related to the movie through an Entries field on its entry type. Genres you don’t configure are simply skipped."|t('movie-importer') }}</p>
 
 {# Where genre entries are created. #}
 {% set genreSectionOptions = [{ label: '—', value: '' }] %}
@@ -322,9 +347,12 @@
 {% if targetType and genreSection and settings.genreFieldHandle %}
     {% set genreField = targetType.getFieldLayout().getFieldByHandle(settings.genreFieldHandle) %}
     {% if genreField and policy.isGenreMappable(genreField) and not policy.canRelateToSection(genreField, genreSection) %}
-        <blockquote class="note warning">
-            {{ "The “{field}” field can’t relate entries from the “{section}” section, so imported genres won’t be saved. Add that section to the field’s sources, or choose a different field or section."|t('movie-importer', { field: genreField.name, section: genreSection.name }) }}
-        </blockquote>
+        {# .readable, or Craft's note styling never lands — see the stale note above. #}
+        <div class="readable">
+            <blockquote class="note warning">
+                {{ "The “{field}” field can’t relate entries from the “{section}” section, so imported genres won’t be saved. Add that section to the field’s sources, or choose a different field or section."|t('movie-importer', { field: genreField.name, section: genreSection.name }) }}
+            </blockquote>
+        </div>
     {% endif %}
 {% endif %}
 
@@ -357,6 +385,15 @@
     b-or constant('JSON_HEX_APOS')
     b-or constant('JSON_HEX_QUOT')
     b-or constant('JSON_HEX_AMP') %}
+
+{# One class rather than four inline styles: an inline style is the one thing a
+   site cannot override or theme, and Craft's own field instructions already sit
+   at a comfortable measure. 68ch matches the cap the search results use. #}
+{% css %}
+.mi-measure {
+    max-width: 68ch;
+}
+{% endcss %}
 
 {% js %}
 (function () {
