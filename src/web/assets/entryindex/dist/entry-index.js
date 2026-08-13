@@ -198,7 +198,8 @@
             // depend on.
             //
             // Worth recording because it reads like a bug and is not: below
-            // ~1024px Craft sets the button container to `flex-direction:
+            // 973px (Craft's `@media (max-width: 60.8125rem)`) it sets the
+            // button container to `flex-direction:
             // row-reverse`, so this button renders to the LEFT of "New entry"
             // there. That is correct. In row-reverse the LOWEST order sits
             // rightmost, which is how Craft keeps its own primary action against

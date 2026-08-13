@@ -223,11 +223,13 @@
             // list should not read a plot summary before each choice — but the
             // mechanism was wrong twice over. On an actionable row the button's
             // aria-label already overrides its contents for the accessible name,
-            // so the synopsis was never in the name to begin with; and the row
-            // then points aria-describedby AT this element, so hiding it from the
-            // accessibility tree meant the description resolved to nothing. The
-            // one affordance that let a screen-reader user tell two same-titled
-            // films apart was disabled by the attribute meant to tidy it up. On a
+            // so the synopsis was never in the name to begin with — the attribute
+            // was solving a problem that did not exist. It also fought the
+            // aria-describedby pointed at this same element. ACCName does exempt
+            // a node directly referenced by describedby from the hidden rule, so
+            // "the description resolved to nothing" would overstate it; but
+            // relying on that exemption to hold across engines, to expose text
+            // explicitly marked hidden, is a bet with nothing to win. On a
             // resolved row, where there is no aria-label, the synopsis is simply
             // part of the row's text and belongs there.
             // A whole sentence in the film's own language, so it needs its own
@@ -471,20 +473,26 @@
                 link.setAttribute('aria-label', t('Edit entry for {title}', { title: labelFor(result) }));
                 actions.appendChild(link);
 
-                // A second step, and the only one the product's own principles
-                // actually demand. ImportService resolves create-vs-update through
-                // the links table, MappingService omits nulls rather than writing
-                // them, and genres union rather than replace — the update path is
-                // built to be safe, and PRODUCT.md says the interface "should make
-                // this safety visible, so an editor trusts a re-import instead of
-                // avoiding it". Until now the interface made it impossible: an
-                // editor whose film changed on TMDB had no path at all. The
-                // guarantee is stated in the accessible name rather than left for
-                // the editor to infer from the word "re-import".
+                // A second step, and one the product's own principles ask for:
+                // PRODUCT.md wants a re-import to be reachable rather than
+                // avoided. Until now the interface made it impossible — an editor
+                // whose film changed on TMDB had no path at all.
+                //
+                // The accessible name says what the import ACTUALLY does, which
+                // is not the reassurance it is tempting to write. A first draft
+                // promised "fields you have edited are not cleared"; that is
+                // false. ImportService is explicit — "a non-null TMDB value
+                // overwrites local edits" (ImportService.php) — and
+                // MappingService::resolveScalars() skips only NULL values, so
+                // every mapped field with a value, and the title unconditionally,
+                // is rewritten from TMDB. What genuinely survives is everything
+                // OUTSIDE the mapping. "Say what actually happened" is a stated
+                // principle here; a comforting label on a destructive-ish action
+                // is the exact failure it exists to prevent.
                 if (state === 'imported') {
                     actions.appendChild(actionButton(
                         t('Re-import'),
-                        t('Re-import {title} from TMDB. Fields you have edited are not cleared.', {
+                        t('Re-import {title}: mapped fields are overwritten with the latest TMDB values. Fields you have not mapped are left alone.', {
                             title: labelFor(result),
                         }),
                         function () {
@@ -557,6 +565,16 @@
          * retry is the same code path as the original click rather than a parallel
          * one that can drift from it.
          */
+        //
+        // One accepted rough edge: if the POST itself fails, the click handler's
+        // catch restores the row to its actionable "Import" presentation — which
+        // for a row that arrived here from `imported` briefly loses the
+        // "Imported" record and its edit link. Left alone deliberately. The
+        // editor gets an explicit error alongside it, the entry is untouched,
+        // clicking Import again is the same safe update path, and the next
+        // search restores the truth from the server. Threading the prior state
+        // through renderResult() to repaint it would add a hidden field to the
+        // result object for a transient, self-correcting display.
         function restartImport(li, result) {
             // Swap the whole <li>, not just its contents: renderResult() builds its
             // own element and everything it wires up — the click handler, the poll,

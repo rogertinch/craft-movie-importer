@@ -23,7 +23,7 @@
 
 /* Orders this button after Craft's "New entry" group by layout rather than by
    insertion order — see entry-index.js for why the visual side flips below
-   ~1024px and why that is correct. Craft's group carries no `order`, so it sits
+   973px and why that is correct. Craft's group carries no `order`, so it sits
    at the default 0 and this always follows it in flex order, whatever sequence
    the two re-appends happen to run in. Only meaningful because updateButton()
    also ensures the container carries Craft's own `.flex`. */
@@ -32,10 +32,12 @@
 }
 
 /* Heading and close control share a line, the close pushed to the far end.
-   align-items: start so a wrapped heading doesn't drag the button down with it. */
+   baseline rather than start: at `start` the 18px heading's cap sat ~4px above
+   the button's label and the two read as unrelated. A wrapped heading is not a
+   real risk at a 55%-viewport panel. */
 .mi-slideout__header {
     display: flex;
-    align-items: start;
+    align-items: baseline;
     justify-content: space-between;
     gap: 16px;
     margin-block-end: 16px;

@@ -3,7 +3,7 @@
 {# TMDB's attribution requirement, and the name links out as their branding
    guidelines expect. max-width because settings prose is otherwise uncapped and
    Craft's own field instructions sit at a comfortable measure. #}
-<p class="light" style="max-width: 68ch;">
+<p class="light mi-measure">
     {{ "This product uses the {tmdb} API but is not endorsed or certified by {tmdb}."|t('movie-importer', {
         tmdb: '<a href="https://www.themoviedb.org" rel="noopener" target="_blank">TMDB</a>',
     })|raw }}
@@ -94,7 +94,7 @@
    the never-destroy guarantee in the same breath, because "leave it blank" is
    the question this screen actually raises. Genre mapping had a paragraph and
    the two core sections had nothing. #}
-<p class="light" style="max-width: 68ch;">{{ "Choose which TMDB value fills each of your fields. Leave a field on “—” to leave it alone: an import only fills the fields you map, and never clears one an editor has filled in by hand."|t('movie-importer') }}</p>
+<p class="light mi-measure">{{ "Choose which TMDB value fills each of your fields. A mapped field is refreshed from TMDB on every import, overwriting what is there; a field left on “—” is never touched."|t('movie-importer') }}</p>
 
 {# Resolve the saved entry type (if any) up front so the same variable drives
    both the explanatory copy below and the mapping loop — the two used to be
@@ -188,7 +188,7 @@
 
 <h2>{{ "Image mapping"|t('movie-importer') }}</h2>
 
-<p class="light" style="max-width: 68ch;">{{ "Choose which Assets field receives the poster and which receives the backdrop. Each image downloads once into that field’s own upload location and is reused on re-import."|t('movie-importer') }}</p>
+<p class="light mi-measure">{{ "Choose which Assets field receives the poster and which receives the backdrop. Each image downloads once into that field’s own upload location and is reused on re-import."|t('movie-importer') }}</p>
 
 {# imageTypeOptions is passed in from Plugin::settingsHtml(); its values come
    from ImageMap, the single source of truth for the poster/backdrop strings. #}
@@ -259,7 +259,7 @@
 
 <h2>{{ "Genre mapping"|t('movie-importer') }}</h2>
 
-<p class="light" style="max-width: 68ch;">{{ "Import a movie’s genres as related entries. Genres are found-or-created in the section below and related to the movie through an Entries field on its entry type. Genres you don’t configure are simply skipped."|t('movie-importer') }}</p>
+<p class="light mi-measure">{{ "Import a movie’s genres as related entries. Genres are found-or-created in the section below and related to the movie through an Entries field on its entry type. Genres you don’t configure are simply skipped."|t('movie-importer') }}</p>
 
 {# Where genre entries are created. #}
 {% set genreSectionOptions = [{ label: '—', value: '' }] %}
@@ -385,6 +385,15 @@
     b-or constant('JSON_HEX_APOS')
     b-or constant('JSON_HEX_QUOT')
     b-or constant('JSON_HEX_AMP') %}
+
+{# One class rather than four inline styles: an inline style is the one thing a
+   site cannot override or theme, and Craft's own field instructions already sit
+   at a comfortable measure. 68ch matches the cap the search results use. #}
+{% css %}
+.mi-measure {
+    max-width: 68ch;
+}
+{% endcss %}
 
 {% js %}
 (function () {

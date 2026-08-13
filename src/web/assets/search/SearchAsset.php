@@ -77,7 +77,7 @@ class SearchAsset extends AssetBundle
             'No queue runner has picked this up yet.',
             'Nothing imported',
             'Re-import',
-            'Re-import {title} from TMDB. Fields you have edited are not cleared.',
+            'Re-import {title}: mapped fields are overwritten with the latest TMDB values. Fields you have not mapped are left alone.',
             'Retry import',
             'Retry importing {title}',
             'Searching…',

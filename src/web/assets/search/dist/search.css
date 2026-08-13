@@ -218,7 +218,10 @@ button.mi-search__row:disabled {
    supplies the underline instead. */
 .mi-search__state--cta {
     color: var(--link-color);
-    transition: color .12s ease-out;
+    /* text-decoration-color, not color: the hover state changes the underline
+       now, not the hue, so animating `color` was animating something that no
+       longer moves. */
+    transition: text-decoration-color .12s ease-out;
 }
 
 button.mi-search__row:hover .mi-search__state--cta,
@@ -249,24 +252,22 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
 
 /* Reserved on every row, including the ones with no action, so the body's right
    edge does not move between an actionable row and a resolved one. */
-/* The slot reserves a fixed box on every row, in both axes, whatever the row's
-   state — on an actionable row it is an empty spacer (renderResult), on a
-   resolved one a real link, and the two have to occupy the same space or the
-   list visibly shifts between them.
+/* The slot reserves the same box on every row, in both axes, whatever the row's
+   state — an empty spacer on an actionable row, one or two real actions on a
+   resolved one — because the list visibly shifts between them otherwise.
 
-   Width: min-width alone, no inline padding. The column is already held, and
-   widening the box would move the very edge it exists to pin.
-   Height: 12px text gave a ~20px box, under the 24px minimum target size. The
-   block padding buys the height and the negative block margin gives it back to
-   the layout, so the row keeps its 44px rhythm.
+   The height equality is the fiddly half and has now been got wrong twice, so:
+   a populated group's children carry `padding-block: 6px` for the 24px minimum
+   target size and `margin-block: -6px` to hand that space straight back, so the
+   group measures exactly 1lh. The empty spacer therefore has to measure 1lh
+   too — which means its pseudo carries `height` and NOTHING else. Adding the
+   same 6px padding there without the compensating negative margin made the
+   spacer 1lh + 12px, and since there is no universal box-sizing reset in
+   cp.css that 12px was real: measured, actionable rows came out 120px against
+   a resolved row's 108px in the stacked layout, invisible above 600px only
+   because the 60px poster sets the height there.
 
-   The empty spacer needs its line back, and `min-height` is the wrong tool for
-   it — measured in the real CP, where Craft resolves these to
-   `box-sizing: border-box`, a min-height floors the whole box, so the spacer
-   settled at one line total while a real action was one line PLUS its 12px of
-   padding. They can never meet that way. Giving the empty variant a line box of
-   its own equalises them whatever the box model, and needs no arithmetic
-   against the padding. `:empty` cannot match an action that has text. */
+   `:empty` cannot match an action that has text, which is what makes this safe. */
 /* The GROUP carries the reserve, not the individual action, because a resolved
    row can now hold two next steps ("Edit entry" + "Re-import") while an
    actionable row holds none. The spacer on an actionable row is this same
@@ -290,7 +291,6 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
     content: "";
     display: block;
     height: 1lh;
-    padding-block: 6px;
 }
 
 .mi-search__action {
@@ -370,10 +370,19 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
    is where it was live-verified.
 
    Querying the results list means the rows respond to the width they actually
-   have, in either mount, with no viewport arithmetic. 600px is the row width
-   below which the ~284px of fixed furniture (poster, reserved state column,
-   reserved action column, gaps) stops leaving a title enough to live in. */
-@container mi-results (max-width: 600px) {
+   have, in either mount, with no viewport arithmetic.
+
+   680px, re-derived after the action slot grew from one reserved column to a
+   group of two (72px to 152px). The fixed furniture is now roughly 376px —
+   20 row padding + 40 poster + 116 state + 152 actions + 48 of gaps and margin
+   — not the ~284px this comment used to claim. Measured at that width: an
+   unstacked row leaves the body 306px at a 682px container and the title fits
+   on one line, but only 266px at 642px, where it wraps to two. The stacked
+   layout at 562px gives the body 490px and one line. So below ~680 the stack is
+   not a fallback, it is the better layout, and the old 600 left an 80px band
+   where neither worked well. Re-measure this number if either reserve changes
+   again; it is derived, not chosen. */
+@container mi-results (max-width: 680px) {
     .mi-search__row {
         flex-wrap: wrap;
     }
