@@ -443,20 +443,51 @@
                 row.querySelector('.mi-search__body').appendChild(note);
             }
 
-            // Every state a user can act on gets exactly one next step. Without this
-            // the two non-success outcomes are dead ends: the editor is told the
-            // import failed, or that it never ran, and given nothing to do about it.
+            // Every state a user can act on gets a next step. Without this the two
+            // non-success outcomes are dead ends: the editor is told the import
+            // failed, or that it never ran, and given nothing to do about it.
+            //
+            // The actions live in a group rather than directly on the row so the
+            // reserved column can hold more than one of them without the two row
+            // types drifting apart — the group is what carries the reserved width,
+            // and the spacer on an actionable row is the same element.
+            const actions = document.createElement('span');
+            actions.className = 'mi-search__actions';
+            row.appendChild(actions);
+
             if (editUrl) {
                 const link = document.createElement('a');
                 link.className = 'mi-search__action';
                 link.href = editUrl;
                 link.textContent = t('Edit entry');
                 link.setAttribute('aria-label', t('Edit entry for {title}', { title: labelFor(result) }));
-                row.appendChild(link);
+                actions.appendChild(link);
+
+                // A second step, and the only one the product's own principles
+                // actually demand. ImportService resolves create-vs-update through
+                // the links table, MappingService omits nulls rather than writing
+                // them, and genres union rather than replace — the update path is
+                // built to be safe, and PRODUCT.md says the interface "should make
+                // this safety visible, so an editor trusts a re-import instead of
+                // avoiding it". Until now the interface made it impossible: an
+                // editor whose film changed on TMDB had no path at all. The
+                // guarantee is stated in the accessible name rather than left for
+                // the editor to infer from the word "re-import".
+                if (state === 'imported') {
+                    actions.appendChild(actionButton(
+                        t('Re-import'),
+                        t('Re-import {title} from TMDB. Fields you have edited are not cleared.', {
+                            title: labelFor(result),
+                        }),
+                        function () {
+                            restartImport(li, result);
+                        },
+                    ));
+                }
             } else if (state === 'failed') {
                 // A failed import is usually transient — a TMDB hiccup or a rate
                 // limit — so the useful action is to queue it again, not to explain.
-                row.appendChild(actionButton(
+                actions.appendChild(actionButton(
                     t('Retry import'),
                     t('Retry importing {title}', { title: labelFor(result) }),
                     function () {
@@ -467,7 +498,7 @@
                 // The job outlived the poll schedule. Checking again is only useful
                 // if something also runs it — the usual cause is that no runner ever
                 // picked it up — so this nudges the queue before it resumes waiting.
-                row.appendChild(actionButton(
+                actions.appendChild(actionButton(
                     t('Check again'),
                     t('Check again for {title}', { title: labelFor(result) }),
                     function (event) {
@@ -643,7 +674,7 @@
             // Holds the column a resolved row fills with "Edit entry" / "Retry", so
             // the two kinds of row line up instead of differing by ~79px.
             const spacer = document.createElement('span');
-            spacer.className = 'mi-search__action';
+            spacer.className = 'mi-search__actions';
             spacer.setAttribute('aria-hidden', 'true');
             button.appendChild(spacer);
 
@@ -742,7 +773,10 @@
 
             resultsQuery = query;
 
-            setStatus(t('{count, number} {count, plural, =1{result} other{results}} for “{query}”.', {
+            // "Top N", not "N results": TmdbClient::search() slices to 10, so on a
+            // broad query the old wording claimed an exhaustive count it had not
+            // been given. True whether TMDB returned fewer than 10 or was sliced.
+            setStatus(t('Top {count, number} {count, plural, =1{match} other{matches}} for “{query}”.', {
                 count: results.length,
                 query: isolate(query),
             }));
