@@ -62,10 +62,10 @@ export default [
             // Beyond recommended: rules both bundles already pass, so they cost
             // nothing today and each one catches a way this layer could really
             // break. Verified clean before being added, not adopted on taste.
-            // 'always', not 'smart' — 'smart' would wave through `x == null`,
-            // and the probe confirmed both bundles already pass the strict form,
-            // so the looser option buys nothing today and only widens what slips
-            // through later.
+            //
+            // eqeqeq defaults to 'always' here rather than 'smart', which would
+            // wave through `x == null`. Both bundles pass the strict form, so
+            // the looser option buys nothing and only widens what slips through.
             eqeqeq: 'error',
             curly: 'error',
             'no-var': 'error',
