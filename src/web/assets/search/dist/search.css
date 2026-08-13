@@ -250,20 +250,34 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
    widening the box would move the very edge it exists to pin.
    Height: 12px text gave a ~20px box, under the 24px minimum target size. The
    block padding buys the height and the negative block margin gives it back to
-   the layout, so the row keeps its 44px rhythm. min-height covers the empty
-   spacer, which is otherwise zero tall and made the two row types differ by
-   20px once the slot wrapped onto its own line; 1lh tracks the font rather than
-   restating a magic number, and is a no-op on rows that do have text. */
+   the layout, so the row keeps its 44px rhythm.
+
+   The empty spacer needs its line back, and `min-height` is the wrong tool for
+   it — measured in the real CP, where Craft resolves these to
+   `box-sizing: border-box`, a min-height floors the whole box, so the spacer
+   settled at one line total while a real action was one line PLUS its 12px of
+   padding. They can never meet that way. Giving the empty variant a line box of
+   its own equalises them whatever the box model, and needs no arithmetic
+   against the padding. `:empty` cannot match an action that has text. */
 .mi-search__action {
     flex: none;
     min-width: 72px;
-    min-height: 1lh;
     padding-block: 6px;
     margin-block: -6px;
     margin-inline-start: 12px;
     text-align: end;
     font-size: 12px;
     white-space: nowrap;
+}
+
+/* display: block, not inline-block. An inline-block pseudo sits on a baseline,
+   so its line box carries descender space on top of the height asked for —
+   measured in the CP that overshot the real action by ~6px, trading a short
+   spacer for a tall one. A block-level pseudo contributes exactly its height. */
+.mi-search__action:empty::before {
+    content: "";
+    display: block;
+    height: 1lh;
 }
 
 /* The retry/check affordances are buttons, not navigation, but they sit in the
@@ -338,17 +352,18 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
         flex-wrap: wrap;
     }
 
-    /* 60%, not 100%. A full-width basis pushed the poster onto a line of its
-       own with the rest of that line empty, costing ~70px of height per result
-       — invisible while this only ran below a 600px viewport, and very visible
-       now that it is the slideout's normal layout on a laptop. 60% keeps the
-       poster and the title on one line while still being wide enough to force
-       state and action onto the next, which is the wrap this block exists to
-       produce. It must stay a percentage: `auto` with min-width 0 lets the body
-       shrink indefinitely instead of wrapping, which is how the nowrap layout
-       failed in the first place. */
+    /* A percentage basis, and the exact number matters in both directions.
+       100% pushed the poster onto a line of its own with the rest of that line
+       empty, costing ~70px per result. 60% fixed that but left the state on
+       line 1 and wrapped the action down alone — measured in the CP, that put
+       "Edit entry" 26px from its own row's content and 4px from the next row,
+       so proximity said it belonged to the film below it. 70% carries state and
+       action down together, making line 2 a single status-and-action unit that
+       reads as part of the film above. It must stay a percentage: `auto` with
+       min-width 0 lets the body shrink indefinitely instead of wrapping, which
+       is how the nowrap layout failed in the first place. */
     .mi-search__body {
-        flex: 1 1 60%;
+        flex: 1 1 70%;
         order: 2;
     }
 
@@ -367,6 +382,18 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
     .mi-search__state {
         justify-content: flex-start;
         order: 3;
+    }
+
+    /* Separate the rows by more than the wrap separates the lines inside one.
+       The list's own 2px gap is right for single-line rows and wrong the moment
+       a row becomes two lines: measured in the CP, the action sat 16px from its
+       own row's content and 4px from the next row, so proximity assigned it to
+       the wrong film — on a control that writes content for a named film. This
+       cannot be fixed by restyling .mi-search__results itself: a container
+       query cannot style its own query container, so it goes on the items.
+       Set on the following sibling so the list keeps no leading margin. */
+    .mi-search__results > li + li {
+        margin-block-start: 16px;
     }
 
     .mi-search__action {
