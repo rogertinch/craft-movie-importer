@@ -153,6 +153,54 @@
         // the element that actually carries the role.
         slideout.$outerContainer.attr('aria-labelledby', heading.id);
 
+        // Put the keyboard in the search box on every REOPEN.
+        //
+        // The panel is built once and only hidden on close, so boot() below —
+        // which focuses the input — runs for the first open alone. Every reopen
+        // was left to Garnish's own handling, which lands on the first focusable
+        // element in the layer: the Close button. A title typed straight after
+        // reopening went nowhere.
+        //
+        // Why this is retried rather than called once. Slideout.open() reveals
+        // the panel with jQuery's animated show() and triggers 'open' straight
+        // away, so at handler time the input can still be unrendered — and
+        // focus() on an unrendered element is silently dropped. Measured: a
+        // single synchronous call left focus on <body>. Retrying across the next
+        // few frames costs nothing and does not depend on Craft's animation
+        // duration, which is not ours to pin.
+        //
+        // The activeElement guard is what makes retrying safe: the moment focus
+        // is anywhere inside the panel — because a frame succeeded, or because
+        // the editor clicked or tabbed somewhere themselves — this stops. It can
+        // never yank focus back out from under someone mid-interaction.
+        //
+        // This does not fight boot() on the first open: Craft.Slideout opens
+        // during construction, before this handler is registered, so the first
+        // open is still boot()'s to focus.
+        slideout.on('open', function () {
+            let attempts = 10;
+
+            const claimFocus = function () {
+                if (content.contains(document.activeElement)) {
+                    return;
+                }
+
+                const query = content.querySelector('[data-mi-query]');
+
+                if (query) {
+                    query.focus();
+                }
+
+                attempts--;
+
+                if (attempts > 0 && !content.contains(document.activeElement)) {
+                    requestAnimationFrame(claimFocus);
+                }
+            };
+
+            claimFocus();
+        });
+
         // The markup arrived after page load, which is exactly what boot(scope)
         // exists for — the nav page and this share one module rather than two
         // forked copies. Booting also focuses the input, which is right for a
