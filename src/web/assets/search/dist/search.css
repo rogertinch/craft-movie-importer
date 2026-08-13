@@ -216,12 +216,12 @@ button.mi-search__row:disabled {
    exactly as .mi-search__action--button does. No plugin colour is introduced
    and no state is added: the hover rule that used to supply the colour now
    supplies the underline instead. */
+/* No transition. Hover toggles text-decoration-LINE, which is binary — there is
+   nothing to interpolate, and both `color` and `text-decoration-color` were
+   animating a value that no longer changes. Craft's own links underline
+   instantly too, which is the behaviour this is matching. */
 .mi-search__state--cta {
     color: var(--link-color);
-    /* text-decoration-color, not color: the hover state changes the underline
-       now, not the hue, so animating `color` was animating something that no
-       longer moves. */
-    transition: text-decoration-color .12s ease-out;
 }
 
 button.mi-search__row:hover .mi-search__state--cta,
@@ -262,9 +262,10 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
    group measures exactly 1lh. The empty spacer therefore has to measure 1lh
    too — which means its pseudo carries `height` and NOTHING else. Adding the
    same 6px padding there without the compensating negative margin made the
-   spacer 1lh + 12px, and since there is no universal box-sizing reset in
-   cp.css that 12px was real: measured, actionable rows came out 120px against
-   a resolved row's 108px in the stacked layout, invisible above 600px only
+   spacer 1lh + 12px, and since Craft ships no universal box-sizing reset (the
+   evidence is on .mi-search__row above) that 12px was real: measured,
+   actionable rows came out 120px against
+   a resolved row's 108px in the stacked layout, invisible above the threshold only
    because the 60px poster sets the height there.
 
    `:empty` cannot match an action that has text, which is what makes this safe. */
@@ -343,8 +344,7 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    button.mi-search__row,
-    .mi-search__state--cta {
+    button.mi-search__row {
         transition: none;
     }
 
@@ -406,7 +406,7 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
        regression, measured. An actionable row's action slot is an empty
        spacer (renderResult) while a resolved row's holds "Edit entry", so
        without a shared reserve the two row types reach the wrap threshold at
-       different widths: between roughly 300 and 600px the resolved row wrapped
+       different widths: between roughly 300px and the threshold the resolved row wrapped
        and the actionable one did not, giving them different heights (108px vs
        76px) and columns up to 89px out of line. That is precisely the
        right-edge shift the reserve exists to prevent, reintroduced one
