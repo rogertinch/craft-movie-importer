@@ -219,9 +219,17 @@
         if (result.overview) {
             const overview = document.createElement('span');
             overview.className = 'mi-search__overview';
-            // Hidden from assistive tech: arrowing through results shouldn't
-            // read a full synopsis before each choice; the label is the identity.
-            overview.setAttribute('aria-hidden', 'true');
+            // NOT aria-hidden, though it was. The intent was sound — arrowing a
+            // list should not read a plot summary before each choice — but the
+            // mechanism was wrong twice over. On an actionable row the button's
+            // aria-label already overrides its contents for the accessible name,
+            // so the synopsis was never in the name to begin with; and the row
+            // then points aria-describedby AT this element, so hiding it from the
+            // accessibility tree meant the description resolved to nothing. The
+            // one affordance that let a screen-reader user tell two same-titled
+            // films apart was disabled by the attribute meant to tidy it up. On a
+            // resolved row, where there is no aria-label, the synopsis is simply
+            // part of the row's text and belongs there.
             // A whole sentence in the film's own language, so it needs its own
             // direction rather than the interface's: dir="auto" resolves from
             // the first strong character, and the HTML UA stylesheet gives

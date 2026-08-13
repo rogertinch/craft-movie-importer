@@ -294,6 +294,11 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
 }
 
 .mi-search__action {
+    /* Never shrink. Inside the group these are flex items, so the default
+       `flex: 0 1 auto` lets them compress below their own text — and with
+       white-space: nowrap that overflows rather than wraps. The group grows
+       instead, which is what min-width being a floor rather than a cap is for. */
+    flex: none;
     padding-block: 6px;
     margin-block: -6px;
     text-align: end;
