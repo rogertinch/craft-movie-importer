@@ -19,6 +19,39 @@ env:
   COMPOSER_PROCESS_TIMEOUT: '0'
 
 jobs:
+  # The JavaScript the plugin delivers to a browser (src/web/assets) — the only
+  # layer with no PHP suite behind it. Scope lives in eslint.config.mjs, not in
+  # the npm script's argument, so a .js file added elsewhere is still linted.
+  js:
+    name: Lint JS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          # No matrix, unlike the PHP jobs. There is no advertised floor to
+          # defend here: this toolchain has exactly one consumer, which is this
+          # job. package-lock.json is committed (unlike composer.lock, which is
+          # gitignored so *consumers* resolve the plugin's runtime deps fresh)
+          # precisely so an ESLint release cannot turn a green branch red with
+          # no code change.
+          #
+          # v6, not the current v7: v7.0.0 is the action's ESM rewrite — a
+          # breaking major, not a patch — and this job's whole purpose is
+          # stability. (An earlier commit message justified this as "a days-old
+          # release"; that was wrong, v7.0.0 shipped 2026-07-14. The pin is
+          # still right, for the reason given here.)
+          node-version: 'lts/*'
+          cache: npm
+
+      - name: Install lint tooling
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
   # Fast, Craft-free suite (tests/Unit). No app, no database — see phpunit.xml.
   unit:
     name: Unit (PHP ${{ matrix.php }})

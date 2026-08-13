@@ -10,3 +10,6 @@
 /phpunit.integration.xml  export-ignore
 /.gitignore               export-ignore
 /.gitattributes           export-ignore
+/package.json             export-ignore
+/package-lock.json        export-ignore
+/eslint.config.mjs        export-ignore
