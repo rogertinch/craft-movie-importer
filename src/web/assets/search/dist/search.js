@@ -289,6 +289,36 @@
         // the ids lets clearResults() drop both the retention and the wasted wakeup.
         const pollTimers = new Set();
 
+        // Rung 1 of the Escape ladder, for RESOLVED rows.
+        //
+        // The per-row handler in renderResult() is bound to the actionable
+        // <button>, but resolveRow() REPLACES that button with a <div> — so once
+        // a row resolved, its "Edit entry" / "Re-import" / "Retry import"
+        // controls carried no Escape handler at all and the keypress travelled
+        // on to an enclosing slideout's closeOnEsc, closing the whole panel.
+        //
+        // That is the one place this module puts focus by itself
+        // (resolveRow()'s restoreFocus lands on the first action), so it was the
+        // likeliest spot for an editor to press Escape: import a film, then back
+        // out to type the next title.
+        //
+        // Delegated to the list because the element focus sits on is replaced
+        // rather than mutated. It cannot double-fire with the per-row handler:
+        // that one calls stopPropagation(), so an actionable row's Escape never
+        // reaches this listener. Rungs 2 and 3 live on the input, which is
+        // outside this subtree and so is untouched by this.
+        list.addEventListener('keydown', function (event) {
+            if (event.key !== 'Escape') {
+                return;
+            }
+
+            event.preventDefault();
+            // Same reasoning as the per-row handler: backing out to the input
+            // must not also close the panel that contains it.
+            event.stopPropagation();
+            input.focus();
+        });
+
         // Three classes of message share one slot, so the slot has to distinguish
         // them: an error is not a quieter version of a hint.
         function setStatus(message, variant) {
