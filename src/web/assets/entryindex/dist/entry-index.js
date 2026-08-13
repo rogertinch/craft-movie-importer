@@ -66,7 +66,37 @@
         // ids resolve document-wide, following the same rule the search markup
         // follows for its own ARIA wiring.
         heading.id = 'mi-slideout-heading-' + Math.random().toString(36).slice(2, 8);
-        content.appendChild(heading);
+
+        // A header row, so the heading and the close control share a line.
+        const header = document.createElement('div');
+        header.className = 'mi-slideout__header';
+        header.appendChild(heading);
+
+        // Craft's own CP-screen slideouts ship a close button; the base
+        // Craft.Slideout used here does not, and that gap shipped silently.
+        // Measured before this: the panel contained zero focusable buttons or
+        // links, so Tab cycled the one search input and the only exits were
+        // Escape from an already-empty box, or a shade click. For a keyboard or
+        // screen-reader user that is a dialog with no visible way out — and it
+        // is the one place this plugin visibly fails "disappear into Craft",
+        // because a fluent user goes looking for the control Craft trained them
+        // to expect.
+        //
+        // A plain .btn with visible text, which is exactly what Craft builds
+        // (CpScreenSlideout.js:137-141) — not an icon-only affordance, and not
+        // a class Craft doesn't ship. The label comes from Craft's own `app`
+        // category rather than this plugin's, so it is already translated
+        // everywhere Craft is and needs no entry in EntryIndexAsset.
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'btn';
+        close.textContent = Craft.t('app', 'Close');
+        close.addEventListener('click', function () {
+            slideout.close();
+        });
+        header.appendChild(close);
+
+        content.appendChild(header);
 
         // Clone, don't adopt: moving the content would empty the <template>, and
         // this only reads as "built once" because the clone is kept.
@@ -157,12 +187,30 @@
                 return;
             }
 
-            // createButton already applies `btn`. Nothing more is added on
-            // purpose: `submit` is what makes a button primary, and this
-            // toolbar's one primary action is Craft's "New entry", not ours.
+            // createButton already applies `btn`. `submit` is deliberately NOT
+            // added: that is what makes a button primary, and this toolbar's one
+            // primary action is Craft's "New entry", not ours.
+            //
+            // The extra class carries `order: 1`, so position comes from layout
+            // rather than from whoever re-appends last. Re-appending on
+            // selectSource/selectSite is necessary but not sufficient on its own,
+            // and a race decided by event registration order is a poor thing to
+            // depend on.
+            //
+            // Worth recording because it reads like a bug and is not: below
+            // ~1024px Craft sets the button container to `flex-direction:
+            // row-reverse`, so this button renders to the LEFT of "New entry"
+            // there. That is correct. In row-reverse the LOWEST order sits
+            // rightmost, which is how Craft keeps its own primary action against
+            // the right edge on narrow screens; order 1 therefore means "after
+            // Craft's group" in both directions, and the visual side simply
+            // follows the host's convention. Do not "fix" this by flipping the
+            // order — that would put a plugin's secondary action in the host's
+            // primary position at exactly the widths where it matters most.
             $button = Craft.ui.createButton({
                 label: t('New entry from TMDB'),
             });
+            $button.addClass('mi-index-button');
 
             $button.on('click', function () {
                 openSlideout(index, template, $button[0]);
