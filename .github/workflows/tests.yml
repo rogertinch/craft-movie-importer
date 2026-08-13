@@ -19,8 +19,9 @@ env:
   COMPOSER_PROCESS_TIMEOUT: '0'
 
 jobs:
-  # The control-panel bundles under src/web/assets — the only JavaScript in the
-  # repo, and the only layer with no PHP suite behind it. See eslint.config.mjs.
+  # The JavaScript the plugin delivers to a browser (src/web/assets) — the only
+  # layer with no PHP suite behind it. Scope lives in eslint.config.mjs, not in
+  # the npm script's argument, so a .js file added elsewhere is still linted.
   js:
     name: Lint JS
     runs-on: ubuntu-latest
@@ -36,6 +37,12 @@ jobs:
           # gitignored so *consumers* resolve the plugin's runtime deps fresh)
           # precisely so an ESLint release cannot turn a green branch red with
           # no code change.
+          #
+          # v6, not the current v7: v7.0.0 is the action's ESM rewrite — a
+          # breaking major, not a patch — and this job's whole purpose is
+          # stability. (An earlier commit message justified this as "a days-old
+          # release"; that was wrong, v7.0.0 shipped 2026-07-14. The pin is
+          # still right, for the reason given here.)
           node-version: 'lts/*'
           cache: npm
 

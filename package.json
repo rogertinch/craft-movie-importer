@@ -4,7 +4,10 @@
   "description": "Dev tooling for the plugin's control-panel JavaScript. Not published, and not a dependency of the plugin — the shipped bundles are plain scripts with no build step.",
   "license": "proprietary",
   "scripts": {
-    "lint": "eslint src/web/assets --max-warnings=0"
+    "lint": "eslint . --max-warnings=0"
+  },
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
