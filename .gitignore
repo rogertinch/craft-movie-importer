@@ -7,5 +7,11 @@
 composer.lock
 .DS_Store
 
+# Working notes, kept local. The repo is public for the Plugin Store, and these
+# are internal context (agent instructions, product framing, plans and specs)
+# rather than anything a buyer or contributor needs.
+/CLAUDE.md
+/docs
+
 # Local /impeccable critique archive (not part of the plugin)
 .impeccable/
