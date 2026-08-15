@@ -297,6 +297,72 @@ it('re-reads links once for the whole batch when a verdict says nothing was impo
     expect($controller->linkedEntriesCalls)->toBe(2);
 });
 
+/**
+ * A StatusController whose linkedEntries() always throws, to prove
+ * safeLinkedEntries() degrades a transient failure (a DB hiccup) to "no link
+ * found" rather than 500ing the whole batch. Mirrors stc_counting()'s shape:
+ * an anonymous subclass overriding the one protected seam, so behaviour
+ * elsewhere is unchanged.
+ */
+function stc_throwing(array $body): StatusController
+{
+    $controller = new class ('status', Plugin::$plugin) extends StatusController {
+        protected function linkedEntries(array $tmdbIds): array
+        {
+            throw new RuntimeException('simulated DB hiccup');
+        }
+    };
+    $controller->request = new FakeRequest(bodyParams: $body);
+    $controller->response = new \craft\web\Response();
+
+    return $controller;
+}
+
+it('falls through to the queue instead of failing the request when the main link lookup throws', function () {
+    // A real link exists for this id, so if the throw were left unwrapped, the
+    // request would abort before ever reaching the queue path below — and if
+    // it were swallowed without degrading, there would be no other way for
+    // this id to resolve to anything at all. The only way this can land on
+    // 'pending' is via jobState(), which proves the queue path answered where
+    // the (broken) link lookup could not.
+    $entry = Seeder::movieEntry('Throwing Lookup Fixture A');
+    Seeder::movieLink(990140, (int)$entry->id);
+
+    $queue = Craft::$app->getQueue();
+    $jobId = $queue->push(new ImportMovieJob(['tmdbId' => 990140, 'movieTitle' => 'Throwing Lookup Fixture A']));
+
+    $response = stc_throwing(['items' => [
+        ['tmdbId' => '990140', 'jobId' => $jobId],
+    ]])->actionIndex();
+
+    expect($response->statusCode)->toBe(200);
+    expect($response->data['statuses'][990140]['state'])->toBe('pending');
+});
+
+it('falls through to the queue instead of failing the request when the recheck link lookup throws', function () {
+    // No link, and the queue reports the job failed — FAILED is one of the two
+    // verdicts that makes $recheck non-empty, so this row drives
+    // safeLinkedEntries() at its SECOND call site too. That call throws the
+    // same way; the row must still resolve (as 'failed', the verdict computed
+    // before the recheck ran) instead of the request failing outright.
+    $queue = Craft::$app->getQueue();
+    $jobId = $queue->push(new ImportMovieJob(['tmdbId' => 990141, 'movieTitle' => 'Throwing Lookup Fixture B']));
+
+    Craft::$app->getDb()->createCommand()
+        ->update('{{%queue}}', [
+            'fail' => true,
+            'dateFailed' => \craft\helpers\Db::prepareDateForDb(new DateTime()),
+        ], ['id' => $jobId])
+        ->execute();
+
+    $response = stc_throwing(['items' => [
+        ['tmdbId' => '990141', 'jobId' => $jobId],
+    ]])->actionIndex();
+
+    expect($response->statusCode)->toBe(200);
+    expect($response->data['statuses'][990141]['state'])->toBe('failed');
+});
+
 beforeEach(function () {
     $this->origQueue = Craft::$app->getQueue();
 });

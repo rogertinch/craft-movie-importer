@@ -60,7 +60,7 @@ class StatusController extends BaseController
         }
 
         // One indexed link query plus one entry query, whatever the batch size.
-        $linked = $this->linkedEntries(array_keys($requests));
+        $linked = $this->safeLinkedEntries(array_keys($requests));
 
         // Only ids with no link need the queue, and only those can be stale.
         $pending = [];
@@ -85,7 +85,7 @@ class StatusController extends BaseController
         ));
 
         if ($recheck !== []) {
-            foreach ($this->linkedEntries($recheck) as $tmdbId => $entry) {
+            foreach ($this->safeLinkedEntries($recheck) as $tmdbId => $entry) {
                 $linked[$tmdbId] = $entry;
                 unset($pending[$tmdbId]);
             }
@@ -114,6 +114,32 @@ class StatusController extends BaseController
         }
 
         return $this->asJson(['statuses' => $statuses]);
+    }
+
+    /**
+     * linkedEntries(), degraded: a transient failure (a DB hiccup) must not
+     * 500 the whole batch when the queue path can still answer for every row
+     * in it. Mirrors the findLink() this endpoint replaced, which caught
+     * Throwable, logged via Craft::error(), and fell through to the queue the
+     * same way, and matches SearchController::actionIndex()'s try/catch
+     * around the same lookup.
+     *
+     * Called from both linkedEntries() sites in actionIndex() — the main
+     * lookup and the batched recheck — so a failure in either degrades that
+     * call's ids to "no link found" rather than aborting the request.
+     *
+     * @param list<int> $tmdbIds
+     * @return array<int, \craft\elements\Entry|null>
+     */
+    protected function safeLinkedEntries(array $tmdbIds): array
+    {
+        try {
+            return $this->linkedEntries($tmdbIds);
+        } catch (Throwable $e) {
+            Craft::error("Movie Importer link lookup failed: {$e->getMessage()}", __METHOD__);
+
+            return [];
+        }
     }
 
     /**
