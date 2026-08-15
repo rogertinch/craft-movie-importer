@@ -182,9 +182,9 @@ it('reports nothing-imported when the job finished but wrote no link', function 
     expect($status['state'])->toBe('nothing-imported');
 });
 
-// A query-count test ("does not scale its queries with the size of the
-// batch") was attempted here per the task brief and deliberately dropped —
-// see task-3-report.md for the full trail. Summary: the brief's
+// A raw-SQL-statement-count test ("does not scale its queries with the size
+// of the batch") was attempted here per the task brief and deliberately
+// dropped — see task-3-report.md for the full trail. Summary: the brief's
 // EVENT_AFTER_EXECUTE/'afterQuery' approach is not a version difference to
 // work around, it is a fatal error. yii\db\Command in this install
 // (vendor/yiisoft/yii2/db/Command.php) defines no EVENT_* constant and calls
@@ -202,11 +202,61 @@ it('reports nothing-imported when the job finished but wrote no link', function 
 // define() evaluated once at process bootstrap, not a runtime-checkable
 // setting, and this suite does not run with CRAFT_DEV_MODE set. There is no
 // query log, event, or counter this suite can read without changing how the
-// whole integration process boots for every test, not just this one. The
-// batched query shape (StatusController::actionIndex()) is therefore
-// confirmed by reading the code, not by an automated count: one
-// linkedEntries() call for the request set, plus at most one more for the
-// subset whose verdict was NOTHING_IMPORTED/FAILED with no link.
+// whole integration process boots for every test, not just this one.
+//
+// The test below asserts the same property a different, reachable way: it
+// counts calls to BaseController::linkedEntries() itself, which is the one
+// call actionIndex() makes per lookup regardless of how the entry query it
+// issues is shaped underneath. An anonymous StatusController subclass
+// overrides the protected method to increment a public counter and delegate
+// to the parent, so behaviour is unchanged and only the call count is
+// observed. Every id used is pre-linked (Seeder::movieLink), so $pending is
+// empty and the stale-read recheck's second linkedEntries() call never
+// fires — the expected count is exactly 1, not "1 or 2".
+function stc_counting(array $body): StatusController
+{
+    $controller = new class ('status', Plugin::$plugin) extends StatusController {
+        public int $linkedEntriesCalls = 0;
+
+        protected function linkedEntries(array $tmdbIds): array
+        {
+            $this->linkedEntriesCalls++;
+
+            return parent::linkedEntries($tmdbIds);
+        }
+    };
+    $controller->request = new FakeRequest(bodyParams: $body);
+    $controller->response = new \craft\web\Response();
+
+    return $controller;
+}
+
+it('takes exactly one linkedEntries() call whether the batch has one linked id or five', function () {
+    $one = Seeder::movieEntry('Batch Count Single');
+    Seeder::movieLink(990130, (int)$one->id);
+
+    $singleController = stc_counting(['items' => [
+        ['tmdbId' => '990130', 'jobId' => null],
+    ]]);
+    $singleController->actionIndex();
+
+    $fiveIds = [990131, 990132, 990133, 990134, 990135];
+    $items = [];
+    foreach ($fiveIds as $tmdbId) {
+        $entry = Seeder::movieEntry('Batch Count ' . $tmdbId);
+        Seeder::movieLink($tmdbId, (int)$entry->id);
+        $items[] = ['tmdbId' => (string)$tmdbId, 'jobId' => null];
+    }
+
+    $fiveController = stc_counting(['items' => $items]);
+    $fiveController->actionIndex();
+
+    // Same call count either way — the property this whole task exists to
+    // guarantee. Asserting equality alone (1 vs 1) would also pass if both
+    // sides were secretly 5; pin the absolute value on both.
+    expect($singleController->linkedEntriesCalls)->toBe(1);
+    expect($fiveController->linkedEntriesCalls)->toBe(1);
+});
 
 it('re-reads links once for the whole batch when a verdict says nothing was imported', function () {
     $entry = Seeder::movieEntry('Status Late Link');
