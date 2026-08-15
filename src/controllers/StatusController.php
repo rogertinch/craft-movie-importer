@@ -3,11 +3,9 @@
 namespace tinch\movieimporter\controllers;
 
 use Craft;
-use craft\elements\Entry;
 use craft\queue\Queue;
 use Throwable;
 use tinch\movieimporter\models\ImportState;
-use tinch\movieimporter\records\LinkRecord;
 use yii\web\Response;
 
 /**
@@ -38,6 +36,7 @@ class StatusController extends BaseController
             return $this->asFailure('A non-empty list of items is required.');
         }
 
+        $requests = [];
         $statuses = [];
 
         foreach ($items as $item) {
@@ -51,88 +50,70 @@ class StatusController extends BaseController
             $jobId = is_scalar($jobId) && (string)$jobId !== '' ? (string)$jobId : null;
 
             // One unusable entry must not blank out its siblings, so it resolves
-            // to the state the client already treats as "keep waiting" rather
-            // than failing the request.
-            $statuses[$tmdbId] = $tmdbId > 0
-                ? $this->resolveOne($tmdbId, $jobId)
-                : ['state' => ImportState::UNKNOWN];
+            // to the state the client already treats as "keep waiting".
+            if ($tmdbId <= 0) {
+                $statuses[$tmdbId] = ['state' => ImportState::UNKNOWN];
+                continue;
+            }
+
+            $requests[$tmdbId] = $jobId;
+        }
+
+        // One indexed link query plus one entry query, whatever the batch size.
+        $linked = $this->linkedEntries(array_keys($requests));
+
+        // Only ids with no link need the queue, and only those can be stale.
+        $pending = [];
+        foreach ($requests as $tmdbId => $jobId) {
+            if (!array_key_exists($tmdbId, $linked)) {
+                $pending[$tmdbId] = $this->jobState($jobId);
+            }
+        }
+
+        // Same stale-read guard as before, batched: the link and queue reads are
+        // separate queries in no transaction, so a job that committed between
+        // them would be reported as nothing-imported — the one terminal state
+        // offering no way back — for a movie that imported fine. One extra query
+        // for the whole batch rather than one per row.
+        $recheck = array_keys(array_filter(
+            $pending,
+            static fn(string $state): bool => in_array(
+                $state,
+                [ImportState::NOTHING_IMPORTED, ImportState::FAILED],
+                true,
+            ),
+        ));
+
+        if ($recheck !== []) {
+            foreach ($this->linkedEntries($recheck) as $tmdbId => $entry) {
+                $linked[$tmdbId] = $entry;
+                unset($pending[$tmdbId]);
+            }
+        }
+
+        foreach ($linked as $tmdbId => $entry) {
+            $statuses[$tmdbId] = [
+                'state' => ImportState::IMPORTED,
+                // A link whose element is gone (hard-deleted rather than
+                // cascaded) still proves the import ran; only the destination
+                // is lost.
+                'editUrl' => $entry?->getCpEditUrl(),
+            ];
+        }
+
+        foreach ($pending as $tmdbId => $state) {
+            $statuses[$tmdbId] = array_filter([
+                'state' => $state,
+                // A failure the editor can't diagnose is a failure they can
+                // only retry blindly. Craft already truncates this for
+                // display (Queue::_truncateErrorMessage), and the caller has
+                // saveEntries on the destination section, so it is not a
+                // disclosure they couldn't get from the Queue Manager.
+                'error' => $state === ImportState::FAILED ? $this->jobError($requests[$tmdbId]) : null,
+            ], static fn($value): bool => $value !== null);
         }
 
         return $this->asJson(['statuses' => $statuses]);
-    }
-
-    /**
-     * One row's verdict, using the same two sources and the same order as before:
-     * the links table first, the queue only when there is no link.
-     *
-     * @return array{state: string, error?: string, editUrl?: string|null}
-     */
-    protected function resolveOne(int $tmdbId, ?string $jobId): array
-    {
-        $link = $this->findLink($tmdbId);
-
-        if ($link === null) {
-            $state = $this->jobState($jobId);
-
-            // The two lookups are separate queries and are not in one
-            // transaction, so a job that committed its link between them would
-            // be reported from a stale read — as nothing-imported, the one
-            // terminal state offering no way back, for a movie that imported
-            // fine. Re-read once for any verdict that says the job is over and
-            // left no link, rather than scoping this to a single state and
-            // leaning on ImportService's internal write ordering to stay true.
-            if (in_array($state, [ImportState::NOTHING_IMPORTED, ImportState::FAILED], true)) {
-                $link = $this->findLink($tmdbId);
-            }
-
-            if ($link === null) {
-                return array_filter([
-                    'state' => $state,
-                    // A failure the editor can't diagnose is a failure they can
-                    // only retry blindly. Craft already truncates this for
-                    // display (Queue::_truncateErrorMessage), and the caller has
-                    // saveEntries on the destination section, so it is not a
-                    // disclosure they couldn't get from the Queue Manager.
-                    'error' => $state === ImportState::FAILED ? $this->jobError($jobId) : null,
-                ], static fn($value): bool => $value !== null);
-            }
-        }
-
-        // Nothing in the response needs custom fields — getCpEditUrl() reads
-        // sectionId/canonicalId/slug — so skip the field-layout and
-        // custom-field-param work a fully populated element would pay for.
-        $entry = Craft::$app->getElements()->getElementById(
-            $link->elementId,
-            Entry::class,
-            $link->siteId,
-            ['withCustomFields' => false],
-        );
-
-        return [
-            'state' => ImportState::IMPORTED,
-            // A link whose element is gone (hard-deleted rather than cascaded)
-            // still proves the import ran; only the destination is lost.
-            'editUrl' => $entry?->getCpEditUrl(),
-        ];
-    }
-
-    /**
-     * The import's own identity, read back: same type and site ImportService
-     * writes, so "did it land?" is answered by the row the import creates.
-     */
-    protected function findLink(int $tmdbId): ?LinkRecord
-    {
-        try {
-            return LinkRecord::forTmdbId(
-                $tmdbId,
-                LinkRecord::TYPE_MOVIE,
-                Craft::$app->getSites()->getPrimarySite()->id,
-            );
-        } catch (Throwable $e) {
-            Craft::error("Movie Importer status lookup failed: {$e->getMessage()}", __METHOD__);
-
-            return null;
-        }
     }
 
     /**

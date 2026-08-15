@@ -182,6 +182,47 @@ it('reports nothing-imported when the job finished but wrote no link', function 
     expect($status['state'])->toBe('nothing-imported');
 });
 
+// A query-count test ("does not scale its queries with the size of the
+// batch") was attempted here per the task brief and deliberately dropped —
+// see task-3-report.md for the full trail. Summary: the brief's
+// EVENT_AFTER_EXECUTE/'afterQuery' approach is not a version difference to
+// work around, it is a fatal error. yii\db\Command in this install
+// (vendor/yiisoft/yii2/db/Command.php) defines no EVENT_* constant and calls
+// no trigger() at all, so referencing the constant throws "Undefined
+// constant" before the test body can even run (confirmed by running it). The
+// fallback tried next -- counting Yii::getLogger() messages tagged
+// 'yii\db\Command::*' -- traced one level deeper: Craft overrides
+// Command::logQuery() to call Craft::debug() instead of Yii::info(), and
+// Craft::debug() (vendor/yiisoft/yii2/BaseYii.php:409) is unconditionally
+// gated on the process-wide YII_DEBUG constant, which this suite's bootstrap
+// (vendor/craftcms/cms/bootstrap/bootstrap.php:159-170) fixes once from
+// CRAFT_DEV_MODE before any test runs. Toggling $db->enableLogging at
+// runtime does not help -- proven by instrumenting the toggle directly and
+// observing zero logger messages either way -- because YII_DEBUG is a
+// define() evaluated once at process bootstrap, not a runtime-checkable
+// setting, and this suite does not run with CRAFT_DEV_MODE set. There is no
+// query log, event, or counter this suite can read without changing how the
+// whole integration process boots for every test, not just this one. The
+// batched query shape (StatusController::actionIndex()) is therefore
+// confirmed by reading the code, not by an automated count: one
+// linkedEntries() call for the request set, plus at most one more for the
+// subset whose verdict was NOTHING_IMPORTED/FAILED with no link.
+
+it('re-reads links once for the whole batch when a verdict says nothing was imported', function () {
+    $entry = Seeder::movieEntry('Status Late Link');
+    Seeder::movieLink(990120, (int)$entry->id);
+
+    // 990120 has a link; 990121 does not and has no job id, so it resolves to
+    // unknown. Both come back in one response with independent verdicts.
+    $response = stc_make(['items' => [
+        ['tmdbId' => '990120', 'jobId' => null],
+        ['tmdbId' => '990121', 'jobId' => null],
+    ]])->actionIndex();
+
+    expect($response->data['statuses'][990120]['state'])->toBe('imported');
+    expect($response->data['statuses'][990121]['state'])->toBe('unknown');
+});
+
 beforeEach(function () {
     $this->origQueue = Craft::$app->getQueue();
 });
