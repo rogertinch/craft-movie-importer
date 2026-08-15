@@ -337,6 +337,63 @@ it('re-reads links once for the whole batch when a verdict says nothing was impo
 });
 
 /**
+ * A StatusController whose linkedEntries() returns [] on its FIRST call —
+ * as if that read ran before any link existed — and defers to the real
+ * lookup (parent::linkedEntries(), a genuine query) on every call after.
+ * Used to simulate a link landing in the window BETWEEN the main lookup and
+ * the recheck: the link is written to the database up front and stays there
+ * throughout, but only the second call is allowed to actually see it.
+ */
+function stc_racing(array $body): StatusController
+{
+    $controller = new class ('status', Plugin::$plugin) extends StatusController {
+        private int $calls = 0;
+
+        protected function linkedEntries(array $tmdbIds): array
+        {
+            $this->calls++;
+
+            if ($this->calls === 1) {
+                return [];
+            }
+
+            return parent::linkedEntries($tmdbIds);
+        }
+    };
+    $controller->request = new FakeRequest(bodyParams: $body);
+    $controller->response = new \craft\web\Response();
+
+    return $controller;
+}
+
+it('flips a row to imported when a link lands between the main lookup and the recheck', function () {
+    // The recheck exists for exactly one behaviour: a link that lands between
+    // the main lookup and the recheck must flip a row from a terminal
+    // failure/nothing-imported verdict to 'imported', not leave it stuck.
+    // The other recheck tests above only prove the branch RUNS and costs one
+    // extra call — both of their rows stay 'failed' throughout, so deleting
+    // the loop that merges $rechecked into $linked/$pending would still pass
+    // them. This test would not: stc_racing() forces the main lookup (call 1)
+    // to miss a link that genuinely exists, so only the recheck (call 2, a
+    // real query) can find it — the row can only resolve 'imported' if that
+    // merge actually runs.
+    $entry = Seeder::movieEntry('Race Window Fixture');
+    Seeder::movieLink(990142, (int)$entry->id);
+
+    // '99999999' is a job id the queue does not hold, so jobState() reads it
+    // as STATUS_DONE -> NOTHING_IMPORTED — one of the two verdicts that makes
+    // $recheck non-empty, which is what puts this row in front of the second
+    // safeLinkedEntries() call at all.
+    $response = stc_racing(['items' => [
+        ['tmdbId' => '990142', 'jobId' => '99999999'],
+    ]])->actionIndex();
+
+    expect($response->statusCode)->toBe(200);
+    expect($response->data['statuses'][990142]['state'])->toBe('imported');
+    expect($response->data['statuses'][990142]['editUrl'])->toBeString()->toContain((string)$entry->id);
+});
+
+/**
  * A StatusController whose linkedEntries() throws starting from its
  * $failFromCall'th invocation (1-indexed; the default, 1, throws on every
  * call, including the first). Proves safeLinkedEntries() degrades a
