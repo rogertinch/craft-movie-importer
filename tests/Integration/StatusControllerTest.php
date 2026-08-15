@@ -153,9 +153,13 @@ it('returns the failure reason so the row can say more than "Import failed"', fu
 
 it('omits the error key when the queue has no reason to give', function () {
     // getJobDetails() throws for an id it no longer holds; a missing reason must
-    // degrade to a bare failure, never to a 500.
+    // degrade to a bare failure, never to a 500. Assert `state` alongside —
+    // stc_one() returns [] when the tmdbId key is absent from the response, so
+    // `not->toHaveKey('error')` alone would pass vacuously if the whole entry
+    // vanished instead of merely lacking a reason.
     $status = stc_one(990110, '99999999');
 
+    expect($status['state'])->toBe('nothing-imported');
     expect($status)->not->toHaveKey('error');
 });
 
@@ -259,18 +263,38 @@ it('takes exactly one linkedEntries() call whether the batch has one linked id o
 });
 
 it('re-reads links once for the whole batch when a verdict says nothing was imported', function () {
-    $entry = Seeder::movieEntry('Status Late Link');
-    Seeder::movieLink(990120, (int)$entry->id);
+    // Neither id has a link yet, and both jobs are marked failed in the queue —
+    // FAILED is one of the two verdicts ([NOTHING_IMPORTED, FAILED]) that makes
+    // $recheck non-empty, so this is what actually exercises the recheck branch
+    // (the test this replaces sent one id with jobId => null, which resolves to
+    // UNKNOWN — not in that filter — so $recheck stayed [] and the branch never
+    // ran). With two qualifying rows, the recheck must still cost exactly one
+    // additional linkedEntries() call for the whole batch, not one per row.
+    $queue = Craft::$app->getQueue();
+    $jobIdA = $queue->push(new ImportMovieJob(['tmdbId' => 990120, 'movieTitle' => 'Recheck A']));
+    $jobIdB = $queue->push(new ImportMovieJob(['tmdbId' => 990121, 'movieTitle' => 'Recheck B']));
 
-    // 990120 has a link; 990121 does not and has no job id, so it resolves to
-    // unknown. Both come back in one response with independent verdicts.
-    $response = stc_make(['items' => [
-        ['tmdbId' => '990120', 'jobId' => null],
-        ['tmdbId' => '990121', 'jobId' => null],
-    ]])->actionIndex();
+    foreach ([$jobIdA, $jobIdB] as $jobId) {
+        Craft::$app->getDb()->createCommand()
+            ->update('{{%queue}}', [
+                'fail' => true,
+                'dateFailed' => \craft\helpers\Db::prepareDateForDb(new DateTime()),
+            ], ['id' => $jobId])
+            ->execute();
+    }
 
-    expect($response->data['statuses'][990120]['state'])->toBe('imported');
-    expect($response->data['statuses'][990121]['state'])->toBe('unknown');
+    $controller = stc_counting(['items' => [
+        ['tmdbId' => '990120', 'jobId' => $jobIdA],
+        ['tmdbId' => '990121', 'jobId' => $jobIdB],
+    ]]);
+    $response = $controller->actionIndex();
+
+    expect($response->data['statuses'][990120]['state'])->toBe('failed');
+    expect($response->data['statuses'][990121]['state'])->toBe('failed');
+    // The main lookup plus one batched re-read, regardless of how many rows
+    // produced a recheck-eligible verdict — never one re-read per row, which is
+    // the whole point of batching the recheck in the first place.
+    expect($controller->linkedEntriesCalls)->toBe(2);
 });
 
 beforeEach(function () {
