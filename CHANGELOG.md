@@ -1,5 +1,12 @@
 # Release Notes for Movie Importer
 
+## 1.0.1 - 2026-08-15
+
+### Changed
+- The Guzzle requirement is now `^7.2.0`, matching the version Craft itself requires. The
+  previous `^7.0` allowed versions Craft would never install, so this only makes the declared
+  requirement honest — no behaviour changes, and nothing to do when updating.
+
 ## 1.0.0 - 2026-08-12
 
 Initial release.
