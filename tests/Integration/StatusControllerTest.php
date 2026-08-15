@@ -36,6 +36,26 @@ it('rejects an items value that is not a non-empty list', function () {
     expect($response->data['message'])->toBe('A non-empty list of items is required.');
 });
 
+it('caps the batch at 50 items and ignores the rest rather than failing the request', function () {
+    // The legitimate client never sends more than TmdbClient::search()'s
+    // slice of 10; 50 is generous headroom. Excess items are dropped, not
+    // rejected — a cap that failed the whole request would take the
+    // legitimate rows down with the excess ones.
+    $items = [];
+    for ($i = 0; $i < 60; $i++) {
+        $items[] = ['tmdbId' => (string)(990200 + $i), 'jobId' => null];
+    }
+
+    $response = stc_make(['items' => $items])->actionIndex();
+
+    expect($response->statusCode)->toBe(200);
+    expect($response->data['statuses'])->toHaveCount(50);
+    expect($response->data['statuses'])->toHaveKey(990200);
+    expect($response->data['statuses'])->toHaveKey(990249);
+    expect($response->data['statuses'])->not->toHaveKey(990250);
+    expect($response->data['statuses'])->not->toHaveKey(990259);
+});
+
 it('reports unknown for an unusable tmdbId without failing its siblings', function () {
     $entry = Seeder::movieEntry('Status Fixture');
     Seeder::movieLink(990102, (int)$entry->id);

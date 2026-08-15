@@ -25,6 +25,17 @@ use yii\web\Response;
  */
 class StatusController extends BaseController
 {
+    /**
+     * The legitimate client never sends more than TmdbClient::search()'s
+     * slice of 10 in-flight rows at once — this is generous headroom, not
+     * the expected size. Each id with no link costs one Queue::status()
+     * call, so an unbounded list is an unbounded read per request. Excess
+     * items are ignored, not rejected: a cap that fails the request would be
+     * worse for the client than the unbounded read it replaces, since the
+     * legitimate rows it was riding along with would fail too.
+     */
+    private const MAX_BATCH_SIZE = 50;
+
     public function actionIndex(): Response
     {
         $this->requirePostRequest();
@@ -34,6 +45,10 @@ class StatusController extends BaseController
 
         if (!is_array($items) || $items === []) {
             return $this->asFailure('A non-empty list of items is required.');
+        }
+
+        if (count($items) > self::MAX_BATCH_SIZE) {
+            $items = array_slice($items, 0, self::MAX_BATCH_SIZE);
         }
 
         $requests = [];
