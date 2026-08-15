@@ -20,6 +20,147 @@
     // after which the row says so honestly instead of claiming a result.
     const POLL_STEPS_MS = [1200, 1800, 2600, 3600, 5000, 6500, 8000, 10000];
 
+    // The give-up budget is wall-clock, not a step count. A row can be answered
+    // early on another row's tick (see tick()), and if those free answers spent
+    // its steps its window would shrink from ~39s to a few seconds.
+    const POLL_TOTAL_MS = POLL_STEPS_MS.reduce(function (total, ms) {
+        return total + ms;
+    }, 0);
+
+    // One loop for every in-flight import, across every mount. Rows are keyed by
+    // TMDB id and each carries its own mount's resolve callback, so the loop is
+    // global while resolution stays local to the mount that started the import.
+    // Module scope is also what lets a poll outlive the slideout that started it,
+    // which is deliberate: the import still resolves and still refreshes the
+    // index behind the closed panel.
+    const inFlight = new Map();
+    let pollTimer = null;
+
+    function reschedule() {
+        if (pollTimer !== null) {
+            window.clearTimeout(pollTimer);
+            pollTimer = null;
+        }
+
+        if (inFlight.size === 0) {
+            return;
+        }
+
+        let soonest = Infinity;
+        inFlight.forEach(function (entry) {
+            if (entry.dueAt < soonest) {
+                soonest = entry.dueAt;
+            }
+        });
+
+        pollTimer = window.setTimeout(tick, Math.max(0, soonest - Date.now()));
+    }
+
+    // Step drives the backoff only. A row included in a request advances even if
+    // it was not strictly due, which is what makes staggered rows converge onto
+    // one shared ramp instead of each keeping its own — the whole reason the
+    // request count collapses.
+    function advance(entry, now) {
+        if (now - entry.startedAt >= POLL_TOTAL_MS) {
+            inFlight.delete(entry.tmdbId);
+            entry.onResolve({
+                state: 'pending',
+                error: null,
+                editUrl: null,
+                jobId: entry.jobId,
+            });
+            return;
+        }
+
+        entry.step = Math.min(entry.step + 1, POLL_STEPS_MS.length - 1);
+        entry.dueAt = now + POLL_STEPS_MS[entry.step];
+    }
+
+    function tick() {
+        pollTimer = null;
+
+        // The user has searched again and these rows are gone. Drop them: the
+        // request would be wasted, and resolving a detached row could pull focus
+        // out of whatever they are doing now.
+        inFlight.forEach(function (entry, tmdbId) {
+            if (!entry.li.isConnected) {
+                inFlight.delete(tmdbId);
+            }
+        });
+
+        if (inFlight.size === 0) {
+            return;
+        }
+
+        const items = [];
+        inFlight.forEach(function (entry) {
+            items.push({ tmdbId: entry.tmdbId, jobId: entry.jobId });
+        });
+
+        const onResponse = function (response) {
+            const statuses = (response && response.data && response.data.statuses) || {};
+            const now = Date.now();
+
+            items.forEach(function (item) {
+                const entry = inFlight.get(item.tmdbId);
+
+                if (!entry) {
+                    return;
+                }
+
+                const status = statuses[String(item.tmdbId)];
+                const state = status && status.state;
+
+                if (!state || state === 'pending' || state === 'unknown') {
+                    advance(entry, now);
+                    return;
+                }
+
+                inFlight.delete(entry.tmdbId);
+                entry.onResolve({
+                    state: state,
+                    error: status.error || null,
+                    editUrl: status.editUrl || null,
+                    jobId: entry.jobId,
+                });
+            });
+        };
+
+        // A failed status check says nothing about the imports themselves; keep
+        // waiting rather than reporting failures that may not have happened.
+        const onFailure = function () {
+            const now = Date.now();
+
+            items.forEach(function (item) {
+                const entry = inFlight.get(item.tmdbId);
+
+                if (entry) {
+                    advance(entry, now);
+                }
+            });
+        };
+
+        // Two-argument then, so a throw inside onResponse cannot also run
+        // onFailure and advance the same rows twice. The trailing pair keeps the
+        // loop alive whichever way the request went.
+        Craft.sendActionRequest('POST', 'movie-importer/status', { data: { items: items } })
+            .then(onResponse, onFailure)
+            .then(reschedule, reschedule);
+    }
+
+    function trackImport(entry) {
+        const now = Date.now();
+
+        entry.step = 0;
+        entry.startedAt = now;
+        entry.dueAt = now + POLL_STEPS_MS[0];
+        inFlight.set(entry.tmdbId, entry);
+
+        // A newcomer at step 0 pulls the next tick forward, so it gets its fast
+        // first check regardless of where the loop had got to.
+        reschedule();
+    }
+
     // U+2068 FIRST STRONG ISOLATE / U+2069 POP DIRECTIONAL ISOLATE.
     const FSI = String.fromCharCode(0x2068);
     const PDI = String.fromCharCode(0x2069);
@@ -283,11 +424,6 @@
         // the debounce leaves a window in which the old rows are still on screen,
         // still focusable, and still one keystroke from being imported.
         let resultsQuery = null;
-        // Pending poll wake-ups. The isConnected guards stop an abandoned chain, but
-        // only once its timer fires — until then the closure retains the detached
-        // row and everything hanging off it, for up to the 10s tail step. Tracking
-        // the ids lets clearResults() drop both the retention and the wasted wakeup.
-        const pollTimers = new Set();
 
         // Rung 1 of the Escape ladder, for RESOLVED rows.
         //
@@ -351,8 +487,6 @@
         }
 
         function clearResults() {
-            pollTimers.forEach(window.clearTimeout);
-            pollTimers.clear();
             list.innerHTML = '';
             list.classList.remove('mi-search__results--stale');
             list.inert = false;
@@ -558,7 +692,7 @@
                         stateEl.appendChild(document.createTextNode(t('Checking…')));
                         event.currentTarget.remove();
                         runQueue();
-                        pollStatus(li, result, jobId, 0, hadFocus);
+                        beginPoll(li, result, jobId, hadFocus);
                     },
                 ));
             }
@@ -622,67 +756,29 @@
         }
 
         /**
-         * Ask the server what became of a queued import until it reaches a terminal
-         * state or the schedule runs out. State lives in the links table, so this
-         * is answered correctly even for a job that finished before the first poll.
+         * Hand this row to the shared poll loop. The loop is module-level, but
+         * resolveRow closes over this mount, so the entry carries this mount's
+         * own resolve callback. Same argument order as the pollStatus this
+         * replaces, minus the step index the loop now owns.
          */
-        function pollStatus(li, result, jobId, step, restoreFocus) {
-            const delay = POLL_STEPS_MS[step];
-
-            // The user has searched again and this row is gone. Stop: the request
-            // would be wasted, and resolving a detached row could pull focus out of
-            // whatever they are doing now.
-            if (!li.isConnected) {
-                return;
-            }
-
-            if (delay === undefined) {
-                resolveRow(li, result, {
-                    state: 'pending',
-                    editUrl: null,
-                    restoreFocus: restoreFocus,
-                    jobId: jobId,
-                    announce: true,
-                    fresh: true,
-                });
-                return;
-            }
-
-            const handle = window.setTimeout(function () {
-                pollTimers.delete(handle);
-
-                if (!li.isConnected) {
-                    return;
-                }
-
-                Craft.sendActionRequest('POST', 'movie-importer/status', {
-                    data: { tmdbId: result.tmdbId, jobId: jobId },
-                }).then(function (response) {
-                    const state = response.data.state;
-
-                    if (state === 'pending' || state === 'unknown') {
-                        pollStatus(li, result, jobId, step + 1, restoreFocus);
-                        return;
-                    }
-
+        function beginPoll(li, result, jobId, hadFocus) {
+            trackImport({
+                tmdbId: result.tmdbId,
+                jobId: jobId,
+                li: li,
+                result: result,
+                onResolve: function (outcome) {
                     resolveRow(li, result, {
-                        state: state,
-                        error: response.data.error || null,
-                        editUrl: response.data.editUrl || null,
-                        restoreFocus: restoreFocus,
-                        jobId: jobId,
+                        state: outcome.state,
+                        error: outcome.error,
+                        editUrl: outcome.editUrl,
+                        restoreFocus: hadFocus,
+                        jobId: outcome.jobId,
                         announce: true,
                         fresh: true,
                     });
-                }).catch(function () {
-                    // A failed status check says nothing about the import itself;
-                    // keep waiting rather than reporting a failure that may not
-                    // have happened.
-                    pollStatus(li, result, jobId, step + 1, restoreFocus);
-                });
-            }, delay);
-
-            pollTimers.add(handle);
+                },
+            });
         }
 
         function renderResult(result) {
@@ -798,7 +894,7 @@
                     // resolve replaces it.
                     Craft.cp.announce(t('Importing {title}…', { title: labelFor(result) }));
                     runQueue();
-                    pollStatus(li, result, response.data.jobId || null, 0, hadFocus);
+                    beginPoll(li, result, response.data.jobId || null, hadFocus);
                 }).catch(function (error) {
                     button.disabled = false;
                     button.removeAttribute('aria-busy');
