@@ -27,6 +27,15 @@
         return total + ms;
     }, 0);
 
+    // Craft.cp.announce() REPLACES the CP's one live region rather than queuing
+    // (CP.js: $activeLiveRegion.empty().text(t)). When one tick resolves several
+    // rows inside the same synchronous forEach, every announcement but the last
+    // is overwritten before a screen reader can read it. Staggering the announce
+    // call alone — never the row's visual update — keeps each one on screen long
+    // enough to be heard. 800ms comfortably exceeds typical screen-reader speech
+    // rate for a short sentence.
+    const ANNOUNCE_STAGGER_MS = 800;
+
     // One loop for every in-flight import, across every mount. Rows are keyed by
     // TMDB id and each carries its own mount's resolve callback, so the loop is
     // global while resolution stays local to the mount that started the import.
@@ -60,10 +69,14 @@
     // it was not strictly due, which is what makes staggered rows converge onto
     // one shared ramp instead of each keeping its own — the whole reason the
     // request count collapses.
-    function advance(entry, now) {
+    //
+    // resolveEntry is threaded through rather than called directly so a give-up
+    // here shares the same per-tick announcement stagger as a real terminal
+    // state (see tick()) — a wall-clock timeout resolving several rows at once
+    // is exactly the case ANNOUNCE_STAGGER_MS exists for.
+    function advance(entry, now, resolveEntry) {
         if (now - entry.startedAt >= POLL_TOTAL_MS) {
-            inFlight.delete(entry.tmdbId);
-            entry.onResolve({
+            resolveEntry(entry, {
                 state: 'pending',
                 error: null,
                 editUrl: null,
@@ -97,6 +110,17 @@
             items.push({ tmdbId: entry.tmdbId, jobId: entry.jobId });
         });
 
+        // Counts resolves within THIS tick only — a fresh count every tick, not
+        // a running total — so the Nth row to resolve in this batch announces
+        // N * ANNOUNCE_STAGGER_MS later. A tick that resolves one row still
+        // resolves it at index 0, i.e. no delay at all.
+        let resolveCount = 0;
+
+        function resolveEntry(entry, outcome) {
+            inFlight.delete(entry.tmdbId);
+            entry.onResolve(outcome, resolveCount++);
+        }
+
         const onResponse = function (response) {
             const statuses = (response && response.data && response.data.statuses) || {};
             const now = Date.now();
@@ -112,12 +136,11 @@
                 const state = status && status.state;
 
                 if (!state || state === 'pending' || state === 'unknown') {
-                    advance(entry, now);
+                    advance(entry, now, resolveEntry);
                     return;
                 }
 
-                inFlight.delete(entry.tmdbId);
-                entry.onResolve({
+                resolveEntry(entry, {
                     state: state,
                     error: status.error || null,
                     editUrl: status.editUrl || null,
@@ -135,7 +158,7 @@
                 const entry = inFlight.get(item.tmdbId);
 
                 if (entry) {
-                    advance(entry, now);
+                    advance(entry, now, resolveEntry);
                 }
             });
         };
@@ -565,6 +588,15 @@
          * @param options.announce     announce the outcome to assistive tech; false
          *                             for rows that were already in this state when
          *                             the search rendered
+         * @param options.announceDelay milliseconds to defer the Craft.cp.announce()
+         *                             call by (default 0). The row's own DOM update
+         *                             above is never delayed — only the announcement.
+         *                             Set by the poll loop when a single tick resolves
+         *                             several rows at once: Craft.cp.announce()
+         *                             replaces the CP's one live region rather than
+         *                             queuing, so without staggering, every
+         *                             announcement but the last is overwritten before
+         *                             a screen reader can read it.
          * @param options.fresh        whether this row just transitioned to `state`,
          *                             as opposed to being re-rendered in a state it
          *                             was already in. This is a *different* concept
@@ -709,10 +741,22 @@
                 // topmost modal/slideout layer and self-clears, which a local region
                 // would not. It empties before setting, so an identical message still
                 // re-announces. (CP.js announce())
-                Craft.cp.announce(t('{title}: {state}', {
+                //
+                // The message itself is read now, synchronously, so a delayed call
+                // still announces what this row said at resolve time rather than
+                // whatever it says by the time the timer fires.
+                const message = t('{title}: {state}', {
                     title: labelFor(result),
                     state: stateEl.textContent.trim(),
-                }));
+                });
+
+                if (options.announceDelay) {
+                    window.setTimeout(function () {
+                        Craft.cp.announce(message);
+                    }, options.announceDelay);
+                } else {
+                    Craft.cp.announce(message);
+                }
             }
 
             // The keyboard user who started this import has already lost focus:
@@ -767,7 +811,10 @@
                 jobId: jobId,
                 li: li,
                 result: result,
-                onResolve: function (outcome) {
+                // resolveIndex is this row's position among however many resolved
+                // in the same poll tick (0 when it resolved alone) — see
+                // resolveEntry() in tick(). It only ever delays the announcement.
+                onResolve: function (outcome, resolveIndex) {
                     resolveRow(li, result, {
                         state: outcome.state,
                         error: outcome.error,
@@ -775,6 +822,7 @@
                         restoreFocus: hadFocus,
                         jobId: outcome.jobId,
                         announce: true,
+                        announceDelay: (resolveIndex || 0) * ANNOUNCE_STAGGER_MS,
                         fresh: true,
                     });
                 },
