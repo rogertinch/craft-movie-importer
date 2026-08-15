@@ -3,10 +3,8 @@
 namespace tinch\movieimporter\controllers;
 
 use Craft;
-use craft\elements\Entry;
 use Throwable;
 use tinch\movieimporter\Plugin;
-use tinch\movieimporter\records\LinkRecord;
 use yii\web\Response;
 
 class SearchController extends BaseController
@@ -90,28 +88,13 @@ class SearchController extends BaseController
      */
     protected function editUrls(array $tmdbIds): array
     {
-        $siteId = Craft::$app->getSites()->getPrimarySite()->id;
-
-        $elementIds = LinkRecord::importedElementIds($tmdbIds, LinkRecord::TYPE_MOVIE, $siteId);
-
-        if ($elementIds === []) {
-            return [];
-        }
-
-        // Only getCpEditUrl() is read off these, which needs sectionId/slug and
-        // no custom fields — skip the field-layout work a populated element pays.
-        $entries = Entry::find()
-            ->id(array_values($elementIds))
-            ->siteId($siteId)
-            ->status(null)
-            ->withCustomFields(false)
-            ->indexBy('id')
-            ->all();
-
         $urls = [];
-        foreach ($elementIds as $tmdbId => $elementId) {
-            if (isset($entries[$elementId])) {
-                $urls[$tmdbId] = $entries[$elementId]->getCpEditUrl();
+
+        foreach ($this->linkedEntries($tmdbIds) as $tmdbId => $entry) {
+            // A link whose element is gone is dropped rather than reported with a
+            // null URL, which correctly re-offers the title for import.
+            if ($entry !== null) {
+                $urls[$tmdbId] = $entry->getCpEditUrl();
             }
         }
 
