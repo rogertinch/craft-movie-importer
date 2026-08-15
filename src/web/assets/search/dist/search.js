@@ -28,12 +28,17 @@
     }, 0);
 
     // Craft.cp.announce() REPLACES the CP's one live region rather than queuing
-    // (CP.js: $activeLiveRegion.empty().text(t)). When one tick resolves several
-    // rows inside the same synchronous forEach, every announcement but the last
-    // is overwritten before a screen reader can read it. Staggering the announce
-    // call alone — never the row's visual update — keeps each one on screen long
-    // enough to be heard. 800ms comfortably exceeds typical screen-reader speech
-    // rate for a short sentence.
+    // (CP.js: $activeLiveRegion.empty().text(t)). Two announcements less than
+    // this far apart mean the first is never heard — and that is not only a
+    // single tick resolving several rows in one synchronous forEach. The queue
+    // runner typically resolves a few rows per tick, so survivors from tick N
+    // carry forward into tick N+1, and a per-tick-only stagger would let tick
+    // N+1's first announcement land right on top of tick N's last one. The
+    // stagger cursor is therefore module-level (see nextAnnounceSlot below),
+    // not reset per tick. Staggering the announce call alone — never the row's
+    // visual update — keeps each one on screen long enough to be heard. 800ms
+    // comfortably exceeds typical screen-reader speech rate for a short
+    // sentence.
     const ANNOUNCE_STAGGER_MS = 800;
 
     // One loop for every in-flight import, across every mount. Rows are keyed by
@@ -44,6 +49,99 @@
     // index behind the closed panel.
     const inFlight = new Map();
     let pollTimer = null;
+
+    // The next free announce slot, in nowMs() units. Module-level — not local
+    // to tick() — so the ANNOUNCE_STAGGER_MS spacing holds ACROSS ticks. A
+    // per-tick counter only staggers resolves within one synchronous forEach;
+    // survivors that carry into the next tick would then announce with no
+    // gap from the previous tick's last one, cutting it off mid-read.
+    let nextAnnounceSlot = 0;
+
+    // Every Craft.cp.announce() call currently deferred by scheduleAnnounce(),
+    // so a row that leaves the document before its slot arrives — a
+    // re-search, Escape, or restartImport's li.replaceWith() — does not later
+    // announce a message describing a row that no longer reads that way, or
+    // that is not even on screen any more. Each entry is {li, timerId}.
+    const pendingAnnouncements = new Set();
+
+    /**
+     * Reserve the next announce slot at least ANNOUNCE_STAGGER_MS after the
+     * previously reserved one, but never earlier than now. Returns the delay
+     * in ms to wait before that slot arrives.
+     *
+     * The cursor never rewinds to `now` — it only advances — which is what
+     * makes the spacing hold across tick boundaries: a slot reserved by tick
+     * N is still respected when tick N+1 reserves the next one, even though
+     * tick N+1 runs on its own fresh call stack.
+     *
+     * When nothing has been announced in a while, `now` overtakes
+     * nextAnnounceSlot and Math.max picks `now`, so a single resolve with an
+     * otherwise-quiet queue gets a delay of exactly 0 — synchronous, not a
+     * deferred 0ms timer — rather than inheriting a stale reservation from
+     * long ago.
+     */
+    function reserveAnnounceSlot() {
+        const now = nowMs();
+        const slot = Math.max(now, nextAnnounceSlot);
+        nextAnnounceSlot = slot + ANNOUNCE_STAGGER_MS;
+        return Math.max(0, slot - now);
+    }
+
+    /**
+     * Announce `message` for row `li`, honouring the module-level stagger
+     * cursor. A delay of 0 announces synchronously, in the same tick as the
+     * row's own visual update — only a genuine pile-up of resolves defers at
+     * all.
+     *
+     * A deferred announcement re-checks li.isConnected at fire time before
+     * calling Craft.cp.announce(). That check is the backstop for
+     * restartImport(), which replaces a resolved row's <li> outright without
+     * going through pruneDetached()/pruneAnnouncements() at all — so a timer
+     * scheduled for the old <li> must refuse to fire once it is no longer the
+     * row on screen, rather than announcing over whatever replaced it.
+     */
+    function scheduleAnnounce(li, message) {
+        const delay = reserveAnnounceSlot();
+
+        if (delay === 0) {
+            Craft.cp.announce(message);
+            return;
+        }
+
+        const entry = { li: li, timerId: null };
+        entry.timerId = window.setTimeout(function () {
+            pendingAnnouncements.delete(entry);
+            if (li.isConnected) {
+                Craft.cp.announce(message);
+            }
+        }, delay);
+        pendingAnnouncements.add(entry);
+    }
+
+    /**
+     * Cancel and drop every pending announcement whose <li> has already left
+     * the document — cheap hygiene so a cleared results list does not carry
+     * dead timers around until they fire and no-op. This is a proactive
+     * counterpart to scheduleAnnounce()'s fire-time check, not a replacement
+     * for it: it only catches detachment that happens through the two places
+     * that call it (see below), not restartImport()'s li.replaceWith(), which
+     * the fire-time check exists to cover.
+     *
+     * Deliberately per-entry (checking each li.isConnected) rather than
+     * clearing pendingAnnouncements wholesale, even though this module is
+     * shared across mounts: a blanket clear on one mount's clearResults()
+     * would also cancel a still-valid, still-on-screen announcement
+     * in-flight on a different mount. Checking connectivity costs nothing
+     * extra and stays correct in that case.
+     */
+    function pruneAnnouncements() {
+        pendingAnnouncements.forEach(function (entry) {
+            if (!entry.li.isConnected) {
+                window.clearTimeout(entry.timerId);
+                pendingAnnouncements.delete(entry);
+            }
+        });
+    }
 
     // Date.now() is wall-clock time and can jump backward (an NTP correction,
     // the system clock being adjusted). advance() gates giving up on
@@ -87,9 +185,10 @@
     // request count collapses.
     //
     // resolveEntry is threaded through rather than called directly so a give-up
-    // here shares the same per-tick announcement stagger as a real terminal
-    // state (see tick()) — a wall-clock timeout resolving several rows at once
-    // is exactly the case ANNOUNCE_STAGGER_MS exists for.
+    // here shares the same announcement stagger cursor as a real terminal
+    // state (see resolveRow()'s call to scheduleAnnounce()) — a wall-clock
+    // timeout resolving several rows at once is exactly the case
+    // ANNOUNCE_STAGGER_MS exists for.
     function advance(entry, now, resolveEntry) {
         if (now - entry.startedAt >= POLL_TOTAL_MS) {
             resolveEntry(entry, {
@@ -113,6 +212,11 @@
      * entry — and via entry.li the whole row subtree and its closures — sits
      * retained in the module-level inFlight map for nothing.
      *
+     * Also runs pruneAnnouncements(), for the same reason and at the same two
+     * moments: a row can leave the document after it has already resolved
+     * (and left inFlight) but before its deferred Craft.cp.announce() call
+     * has fired, and that pending timer is otherwise invisible here.
+     *
      * Called from two places: tick() (the backstop — it runs regardless of
      * how a row was detached) and clearResults() (the common case, so a
      * cleared list does not wait up to 10s for the next tick to notice).
@@ -125,6 +229,7 @@
                 inFlight.delete(tmdbId);
             }
         });
+        pruneAnnouncements();
     }
 
     function tick() {
@@ -144,15 +249,9 @@
             items.push({ tmdbId: entry.tmdbId, jobId: entry.jobId });
         });
 
-        // Counts resolves within THIS tick only — a fresh count every tick, not
-        // a running total — so the Nth row to resolve in this batch announces
-        // N * ANNOUNCE_STAGGER_MS later. A tick that resolves one row still
-        // resolves it at index 0, i.e. no delay at all.
-        let resolveCount = 0;
-
         function resolveEntry(entry, outcome) {
             inFlight.delete(entry.tmdbId);
-            entry.onResolve(outcome, resolveCount++);
+            entry.onResolve(outcome);
         }
 
         const onResponse = function (response) {
@@ -629,16 +728,14 @@
          *                             polling with it; other states never read it
          * @param options.announce     announce the outcome to assistive tech; false
          *                             for rows that were already in this state when
-         *                             the search rendered
-         * @param options.announceDelay milliseconds to defer the Craft.cp.announce()
-         *                             call by (default 0). The row's own DOM update
-         *                             above is never delayed — only the announcement.
-         *                             Set by the poll loop when a single tick resolves
-         *                             several rows at once: Craft.cp.announce()
-         *                             replaces the CP's one live region rather than
-         *                             queuing, so without staggering, every
-         *                             announcement but the last is overwritten before
-         *                             a screen reader can read it.
+         *                             the search rendered. When true, the actual
+         *                             Craft.cp.announce() call goes through
+         *                             scheduleAnnounce(), which may defer it (never
+         *                             the DOM update above, only the announcement)
+         *                             to honour the module-level stagger cursor —
+         *                             Craft.cp.announce() replaces the CP's one live
+         *                             region rather than queuing, so two calls too
+         *                             close together lose the first.
          * @param options.fresh        whether this row just transitioned to `state`,
          *                             as opposed to being re-rendered in a state it
          *                             was already in. This is a *different* concept
@@ -792,13 +889,7 @@
                     state: stateEl.textContent.trim(),
                 });
 
-                if (options.announceDelay) {
-                    window.setTimeout(function () {
-                        Craft.cp.announce(message);
-                    }, options.announceDelay);
-                } else {
-                    Craft.cp.announce(message);
-                }
+                scheduleAnnounce(li, message);
             }
 
             // The keyboard user who started this import has already lost focus:
@@ -852,10 +943,7 @@
                 tmdbId: result.tmdbId,
                 jobId: jobId,
                 li: li,
-                // resolveIndex is this row's position among however many resolved
-                // in the same poll tick (0 when it resolved alone) — see
-                // resolveEntry() in tick(). It only ever delays the announcement.
-                onResolve: function (outcome, resolveIndex) {
+                onResolve: function (outcome) {
                     resolveRow(li, result, {
                         state: outcome.state,
                         error: outcome.error,
@@ -863,7 +951,6 @@
                         restoreFocus: hadFocus,
                         jobId: outcome.jobId,
                         announce: true,
-                        announceDelay: (resolveIndex || 0) * ANNOUNCE_STAGGER_MS,
                         fresh: true,
                     });
                 },
