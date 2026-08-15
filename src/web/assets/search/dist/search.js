@@ -45,6 +45,22 @@
     const inFlight = new Map();
     let pollTimer = null;
 
+    // Date.now() is wall-clock time and can jump backward (an NTP correction,
+    // the system clock being adjusted). advance() gates giving up on
+    // `now - entry.startedAt >= POLL_TOTAL_MS`; a backward jump while a row is
+    // mid-poll can make that difference negative indefinitely, capping `step`
+    // at its last value and polling every 10s forever — an unbounded request
+    // loop until the tab closes. performance.now() is monotonic (relative to
+    // page load, never wall-clock, never runs backward), so every reading this
+    // loop takes — dueAt, startedAt, and the `now` passed to advance() — comes
+    // from this instead. Named nowMs() rather than now() so it does not shadow
+    // the local `const now` readings taken from it throughout this file.
+    function nowMs() {
+        return window.performance && typeof window.performance.now === 'function'
+            ? window.performance.now()
+            : Date.now();
+    }
+
     function reschedule() {
         if (pollTimer !== null) {
             window.clearTimeout(pollTimer);
@@ -62,7 +78,7 @@
             }
         });
 
-        pollTimer = window.setTimeout(tick, Math.max(0, soonest - Date.now()));
+        pollTimer = window.setTimeout(tick, Math.max(0, soonest - nowMs()));
     }
 
     // Step drives the backoff only. A row included in a request advances even if
@@ -123,7 +139,7 @@
 
         const onResponse = function (response) {
             const statuses = (response && response.data && response.data.statuses) || {};
-            const now = Date.now();
+            const now = nowMs();
 
             items.forEach(function (item) {
                 const entry = inFlight.get(item.tmdbId);
@@ -152,7 +168,7 @@
         // A failed status check says nothing about the imports themselves; keep
         // waiting rather than reporting failures that may not have happened.
         const onFailure = function () {
-            const now = Date.now();
+            const now = nowMs();
 
             items.forEach(function (item) {
                 const entry = inFlight.get(item.tmdbId);
@@ -172,7 +188,7 @@
     }
 
     function trackImport(entry) {
-        const now = Date.now();
+        const now = nowMs();
 
         entry.step = 0;
         entry.startedAt = now;
