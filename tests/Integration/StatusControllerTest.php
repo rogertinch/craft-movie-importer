@@ -17,25 +17,60 @@ function stc_make(array $body): StatusController
     return $controller;
 }
 
-it('rejects a non-positive tmdbId', function () {
-    $response = stc_make(['tmdbId' => '0'])->actionIndex();
+/** One item in, that item's status out — keeps the ported single-row cases readable. */
+function stc_one(int $tmdbId, ?string $jobId = null): array
+{
+    $response = stc_make(['items' => [['tmdbId' => (string)$tmdbId, 'jobId' => $jobId]]])->actionIndex();
 
-    expect($response->statusCode)->toBe(400);
-    expect($response->data['message'])->toBe('A valid TMDB ID is required.');
-});
+    return $response->data['statuses'][$tmdbId] ?? [];
+}
 
-it('throws BadRequest when tmdbId is missing entirely', function () {
+it('throws BadRequest when items is missing entirely', function () {
     stc_make([])->actionIndex();
 })->throws(BadRequestHttpException::class);
+
+it('rejects an items value that is not a non-empty list', function () {
+    $response = stc_make(['items' => []])->actionIndex();
+
+    expect($response->statusCode)->toBe(400);
+    expect($response->data['message'])->toBe('A non-empty list of items is required.');
+});
+
+it('reports unknown for an unusable tmdbId without failing its siblings', function () {
+    $entry = Seeder::movieEntry('Status Fixture');
+    Seeder::movieLink(990102, (int)$entry->id);
+
+    $response = stc_make(['items' => [
+        ['tmdbId' => '0', 'jobId' => null],
+        ['tmdbId' => '990102', 'jobId' => null],
+    ]])->actionIndex();
+
+    expect($response->statusCode)->toBe(200);
+    expect($response->data['statuses'][0]['state'])->toBe('unknown');
+    expect($response->data['statuses'][990102]['state'])->toBe('imported');
+});
+
+it('resolves several rows independently in one request', function () {
+    $entry = Seeder::movieEntry('Status Batch');
+    Seeder::movieLink(990103, (int)$entry->id);
+
+    $response = stc_make(['items' => [
+        ['tmdbId' => '990103', 'jobId' => null],
+        ['tmdbId' => '990104', 'jobId' => null],
+    ]])->actionIndex();
+
+    expect($response->data['statuses'][990103]['state'])->toBe('imported');
+    expect($response->data['statuses'][990104]['state'])->toBe('unknown');
+});
 
 it('reports imported with the entry edit URL once the link exists', function () {
     $entry = Seeder::movieEntry('Status Fixture');
     Seeder::movieLink(990101, (int)$entry->id);
 
-    $response = stc_make(['tmdbId' => '990101', 'jobId' => '123'])->actionIndex();
+    $status = stc_one(990101, '123');
 
-    expect($response->data['state'])->toBe('imported');
-    expect($response->data['editUrl'])->toBeString()->toContain((string)$entry->id);
+    expect($status['state'])->toBe('imported');
+    expect($status['editUrl'])->toBeString()->toContain((string)$entry->id);
 });
 
 it('reports imported without an edit URL when the linked element is gone', function () {
@@ -43,17 +78,17 @@ it('reports imported without an edit URL when the linked element is gone', funct
     Seeder::movieLink(990102, (int)$entry->id);
     Craft::$app->getElements()->deleteElement($entry);
 
-    $response = stc_make(['tmdbId' => '990102', 'jobId' => '123'])->actionIndex();
+    $status = stc_one(990102, '123');
 
     // The link still proves the import ran; only the destination is lost.
-    expect($response->data['state'])->toBe('imported');
-    expect($response->data['editUrl'])->toBeNull();
+    expect($status['state'])->toBe('imported');
+    expect($status['editUrl'])->toBeNull();
 });
 
 it('reports unknown when there is no link and no job id to consult', function () {
-    $response = stc_make(['tmdbId' => '990103'])->actionIndex();
+    $status = stc_one(990103);
 
-    expect($response->data['state'])->toBe('unknown');
+    expect($status['state'])->toBe('unknown');
 });
 
 it('degrades to pending when the queue driver exposes no per-job status', function () {
@@ -61,9 +96,9 @@ it('degrades to pending when the queue driver exposes no per-job status', functi
     // contract is that it waits rather than inventing a failure.
     Craft::$app->set('queue', new CapturingQueue());
 
-    $response = stc_make(['tmdbId' => '990104', 'jobId' => 'abc'])->actionIndex();
+    $status = stc_one(990104, 'abc');
 
-    expect($response->data['state'])->toBe('pending');
+    expect($status['state'])->toBe('pending');
 });
 
 it('reports pending for a job still waiting in the queue', function () {
@@ -72,9 +107,9 @@ it('reports pending for a job still waiting in the queue', function () {
 
     $jobId = $queue->push(new ImportMovieJob(['tmdbId' => 990105, 'movieTitle' => 'Waiting']));
 
-    $response = stc_make(['tmdbId' => '990105', 'jobId' => $jobId])->actionIndex();
+    $status = stc_one(990105, $jobId);
 
-    expect($response->data['state'])->toBe('pending');
+    expect($status['state'])->toBe('pending');
 });
 
 it('reports failed for a job the queue has marked failed', function () {
@@ -91,9 +126,9 @@ it('reports failed for a job the queue has marked failed', function () {
         ], ['id' => $jobId])
         ->execute();
 
-    $response = stc_make(['tmdbId' => '990106', 'jobId' => $jobId])->actionIndex();
+    $status = stc_one(990106, $jobId);
 
-    expect($response->data['state'])->toBe('failed');
+    expect($status['state'])->toBe('failed');
 });
 
 it('returns the failure reason so the row can say more than "Import failed"', function () {
@@ -110,18 +145,18 @@ it('returns the failure reason so the row can say more than "Import failed"', fu
         ], ['id' => $jobId])
         ->execute();
 
-    $response = stc_make(['tmdbId' => '990109', 'jobId' => $jobId])->actionIndex();
+    $status = stc_one(990109, $jobId);
 
-    expect($response->data['state'])->toBe('failed');
-    expect($response->data['error'])->toBe('TMDB rejected the API key (401).');
+    expect($status['state'])->toBe('failed');
+    expect($status['error'])->toBe('TMDB rejected the API key (401).');
 });
 
 it('omits the error key when the queue has no reason to give', function () {
     // getJobDetails() throws for an id it no longer holds; a missing reason must
     // degrade to a bare failure, never to a 500.
-    $response = stc_make(['tmdbId' => '990110', 'jobId' => '99999999'])->actionIndex();
+    $status = stc_one(990110, '99999999');
 
-    expect($response->data)->not->toHaveKey('error');
+    expect($status)->not->toHaveKey('error');
 });
 
 it('prefers a written link over a job id the queue has already forgotten', function () {
@@ -132,19 +167,19 @@ it('prefers a written link over a job id the queue has already forgotten', funct
     $entry = Seeder::movieEntry('Race Fixture');
     Seeder::movieLink(990108, (int)$entry->id);
 
-    $response = stc_make(['tmdbId' => '990108', 'jobId' => '99999999'])->actionIndex();
+    $status = stc_one(990108, '99999999');
 
-    expect($response->data['state'])->toBe('imported');
-    expect($response->data['editUrl'])->toBeString()->toContain((string)$entry->id);
+    expect($status['state'])->toBe('imported');
+    expect($status['editUrl'])->toBeString()->toContain((string)$entry->id);
 });
 
 it('reports nothing-imported when the job finished but wrote no link', function () {
     // Craft's Queue::status() returns STATUS_DONE for an id it can no longer
     // find, which for this plugin means the job ran and created nothing —
     // ImportService's NOT_FOUND path. Never conflate that with success.
-    $response = stc_make(['tmdbId' => '990107', 'jobId' => '99999999'])->actionIndex();
+    $status = stc_one(990107, '99999999');
 
-    expect($response->data['state'])->toBe('nothing-imported');
+    expect($status['state'])->toBe('nothing-imported');
 });
 
 beforeEach(function () {

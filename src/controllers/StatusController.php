@@ -11,8 +11,9 @@ use tinch\movieimporter\records\LinkRecord;
 use yii\web\Response;
 
 /**
- * Resolves what actually happened to a queued import, so the CP row can move
- * past "queued" to a terminal state instead of leaving the editor guessing.
+ * Resolves what actually happened to a batch of queued imports, so the CP rows
+ * can move past "queued" to a terminal state instead of leaving the editor
+ * guessing.
  *
  * Two sources are consulted, in this order, because neither is sufficient alone:
  *
@@ -31,15 +32,43 @@ class StatusController extends BaseController
         $this->requirePostRequest();
         $this->requireAcceptsJson();
 
-        $tmdbId = (int)$this->request->getRequiredBodyParam('tmdbId');
+        $items = $this->request->getRequiredBodyParam('items');
 
-        if ($tmdbId <= 0) {
-            return $this->asFailure('A valid TMDB ID is required.');
+        if (!is_array($items) || $items === []) {
+            return $this->asFailure('A non-empty list of items is required.');
         }
 
-        $jobId = $this->request->getBodyParam('jobId');
-        $jobId = is_scalar($jobId) && (string)$jobId !== '' ? (string)$jobId : null;
+        $statuses = [];
 
+        foreach ($items as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+
+            $tmdbId = isset($item['tmdbId']) && is_scalar($item['tmdbId']) ? (int)$item['tmdbId'] : 0;
+
+            $jobId = $item['jobId'] ?? null;
+            $jobId = is_scalar($jobId) && (string)$jobId !== '' ? (string)$jobId : null;
+
+            // One unusable entry must not blank out its siblings, so it resolves
+            // to the state the client already treats as "keep waiting" rather
+            // than failing the request.
+            $statuses[$tmdbId] = $tmdbId > 0
+                ? $this->resolveOne($tmdbId, $jobId)
+                : ['state' => ImportState::UNKNOWN];
+        }
+
+        return $this->asJson(['statuses' => $statuses]);
+    }
+
+    /**
+     * One row's verdict, using the same two sources and the same order as before:
+     * the links table first, the queue only when there is no link.
+     *
+     * @return array{state: string, error?: string, editUrl?: string|null}
+     */
+    protected function resolveOne(int $tmdbId, ?string $jobId): array
+    {
         $link = $this->findLink($tmdbId);
 
         if ($link === null) {
@@ -57,7 +86,7 @@ class StatusController extends BaseController
             }
 
             if ($link === null) {
-                return $this->asJson(array_filter([
+                return array_filter([
                     'state' => $state,
                     // A failure the editor can't diagnose is a failure they can
                     // only retry blindly. Craft already truncates this for
@@ -65,7 +94,7 @@ class StatusController extends BaseController
                     // saveEntries on the destination section, so it is not a
                     // disclosure they couldn't get from the Queue Manager.
                     'error' => $state === ImportState::FAILED ? $this->jobError($jobId) : null,
-                ], static fn($value): bool => $value !== null));
+                ], static fn($value): bool => $value !== null);
             }
         }
 
@@ -79,12 +108,12 @@ class StatusController extends BaseController
             ['withCustomFields' => false],
         );
 
-        return $this->asJson([
+        return [
             'state' => ImportState::IMPORTED,
             // A link whose element is gone (hard-deleted rather than cascaded)
             // still proves the import ran; only the destination is lost.
             'editUrl' => $entry?->getCpEditUrl(),
-        ]);
+        ];
     }
 
     /**
