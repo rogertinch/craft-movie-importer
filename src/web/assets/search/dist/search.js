@@ -105,17 +105,35 @@
         entry.dueAt = now + POLL_STEPS_MS[entry.step];
     }
 
+    /**
+     * Drop any in-flight row whose <li> is no longer in the document — a
+     * re-search, Escape, or restartImport's li.replaceWith() has left it
+     * behind. Resolving a detached row would waste the request and could pull
+     * focus out of whatever the user is doing now, and until pruned, the
+     * entry — and via entry.li the whole row subtree and its closures — sits
+     * retained in the module-level inFlight map for nothing.
+     *
+     * Called from two places: tick() (the backstop — it runs regardless of
+     * how a row was detached) and clearResults() (the common case, so a
+     * cleared list does not wait up to 10s for the next tick to notice).
+     * Does not reschedule itself; callers that need the pending timer
+     * cancelled or recomputed after pruning do that explicitly.
+     */
+    function pruneDetached() {
+        inFlight.forEach(function (entry, tmdbId) {
+            if (!entry.li.isConnected) {
+                inFlight.delete(tmdbId);
+            }
+        });
+    }
+
     function tick() {
         pollTimer = null;
 
         // The user has searched again and these rows are gone. Drop them: the
         // request would be wasted, and resolving a detached row could pull focus
         // out of whatever they are doing now.
-        inFlight.forEach(function (entry, tmdbId) {
-            if (!entry.li.isConnected) {
-                inFlight.delete(tmdbId);
-            }
-        });
+        pruneDetached();
 
         if (inFlight.size === 0) {
             return;
@@ -530,6 +548,14 @@
             list.classList.remove('mi-search__results--stale');
             list.inert = false;
             resultsQuery = null;
+
+            // The rows just removed above (and any already detached the same
+            // way, e.g. by restartImport's li.replaceWith()) no longer need
+            // polling. Prune now rather than leaving it to the next tick — up
+            // to 10s away — and reschedule so an emptied inFlight also cancels
+            // the pending timer instead of waking up for nothing.
+            pruneDetached();
+            reschedule();
         }
 
         /**
@@ -826,7 +852,6 @@
                 tmdbId: result.tmdbId,
                 jobId: jobId,
                 li: li,
-                result: result,
                 // resolveIndex is this row's position among however many resolved
                 // in the same poll tick (0 when it resolved alone) — see
                 // resolveEntry() in tick(). It only ever delays the announcement.
