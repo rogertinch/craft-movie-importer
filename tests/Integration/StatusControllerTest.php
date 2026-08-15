@@ -56,6 +56,25 @@ it('caps the batch at 50 items and ignores the rest rather than failing the requ
     expect($response->data['statuses'])->not->toHaveKey(990259);
 });
 
+it('does not let malformed items ahead of real ones consume the 50-item cap', function () {
+    // The cap used to apply BEFORE filtering out non-array items, so 50
+    // malformed entries followed by real ones would slice the batch down to
+    // nothing but junk, dropping every legitimate row behind it. Filtering
+    // first means the well-formed items are what the cap counts against.
+    $items = [];
+    for ($i = 0; $i < 50; $i++) {
+        $items[] = 'not-an-array'; // malformed: getRequiredBodyParam() cannot guarantee shape
+    }
+    $items[] = ['tmdbId' => '990260', 'jobId' => null];
+    $items[] = ['tmdbId' => '990261', 'jobId' => null];
+
+    $response = stc_make(['items' => $items])->actionIndex();
+
+    expect($response->statusCode)->toBe(200);
+    expect($response->data['statuses'])->toHaveKey(990260);
+    expect($response->data['statuses'])->toHaveKey(990261);
+});
+
 it('reports unknown for an unusable tmdbId without failing its siblings', function () {
     $entry = Seeder::movieEntry('Status Fixture');
     Seeder::movieLink(990102, (int)$entry->id);

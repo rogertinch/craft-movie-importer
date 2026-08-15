@@ -32,7 +32,10 @@ class StatusController extends BaseController
      * call, so an unbounded list is an unbounded read per request. Excess
      * items are ignored, not rejected: a cap that fails the request would be
      * worse for the client than the unbounded read it replaces, since the
-     * legitimate rows it was riding along with would fail too.
+     * legitimate rows it was riding along with would fail too. The cap is
+     * applied to well-formed items only (see the array_filter() before it in
+     * actionIndex()) — capping first would let malformed entries use up the
+     * quota and silently drop real rows behind them.
      */
     private const MAX_BATCH_SIZE = 50;
 
@@ -47,6 +50,12 @@ class StatusController extends BaseController
             return $this->asFailure('A non-empty list of items is required.');
         }
 
+        // Filter to well-formed items BEFORE capping, not after: array_slice()
+        // used to run first, so 50 malformed entries ahead of real ones in the
+        // same request would cap the batch down to nothing usable, dropping
+        // every legitimate row along with the junk that preceded it.
+        $items = array_filter($items, 'is_array');
+
         if (count($items) > self::MAX_BATCH_SIZE) {
             $items = array_slice($items, 0, self::MAX_BATCH_SIZE);
         }
@@ -55,10 +64,6 @@ class StatusController extends BaseController
         $statuses = [];
 
         foreach ($items as $item) {
-            if (!is_array($item)) {
-                continue;
-            }
-
             $tmdbId = isset($item['tmdbId']) && is_scalar($item['tmdbId']) ? (int)$item['tmdbId'] : 0;
 
             $jobId = $item['jobId'] ?? null;
