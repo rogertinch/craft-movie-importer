@@ -318,53 +318,79 @@ it('re-reads links once for the whole batch when a verdict says nothing was impo
 });
 
 /**
- * A StatusController whose linkedEntries() always throws, to prove
- * safeLinkedEntries() degrades a transient failure (a DB hiccup) to "no link
- * found" rather than 500ing the whole batch. Mirrors stc_counting()'s shape:
- * an anonymous subclass overriding the one protected seam, so behaviour
- * elsewhere is unchanged.
+ * A StatusController whose linkedEntries() throws starting from its
+ * $failFromCall'th invocation (1-indexed; the default, 1, throws on every
+ * call, including the first). Proves safeLinkedEntries() degrades a
+ * transient failure (a DB hiccup) to "cannot conclude" — ImportState::UNKNOWN
+ * — rather than 500ing the whole batch or letting a stale queue verdict
+ * stand. Mirrors stc_counting()'s shape: an anonymous subclass overriding
+ * the one protected seam, so behaviour elsewhere is unchanged.
+ *
+ * The call-count threshold exists to isolate actionIndex()'s SECOND
+ * safeLinkedEntries() call site (the batched recheck) from the first (the
+ * main lookup): a test of the recheck throwing needs the main lookup to
+ * succeed, or the main-lookup-failed branch short-circuits before the
+ * recheck is ever reached.
  */
-function stc_throwing(array $body): StatusController
+function stc_throwing(array $body, int $failFromCall = 1): StatusController
 {
     $controller = new class ('status', Plugin::$plugin) extends StatusController {
+        public int $failFromCall = 1;
+        private int $calls = 0;
+
         protected function linkedEntries(array $tmdbIds): array
         {
-            throw new RuntimeException('simulated DB hiccup');
+            $this->calls++;
+
+            if ($this->calls >= $this->failFromCall) {
+                throw new RuntimeException('simulated DB hiccup');
+            }
+
+            return parent::linkedEntries($tmdbIds);
         }
     };
+    $controller->failFromCall = $failFromCall;
     $controller->request = new FakeRequest(bodyParams: $body);
     $controller->response = new \craft\web\Response();
 
     return $controller;
 }
 
-it('falls through to the queue instead of failing the request when the main link lookup throws', function () {
-    // A real link exists for this id, so if the throw were left unwrapped, the
-    // request would abort before ever reaching the queue path below — and if
-    // it were swallowed without degrading, there would be no other way for
-    // this id to resolve to anything at all. The only way this can land on
-    // 'pending' is via jobState(), which proves the queue path answered where
-    // the (broken) link lookup could not.
+it('reports unknown, not the queue verdict, when the main link lookup throws', function () {
+    // This is the exact dead-end the fix exists for: a real link exists for
+    // this id — the movie DID import — but the throw means the request never
+    // learns that. Before the fix, [] from safeLinkedEntries() was
+    // indistinguishable from "no link exists", so this id fell through to
+    // jobState(), which reads '99999999' (a job the queue no longer holds) as
+    // STATUS_DONE and reports ImportState::NOTHING_IMPORTED — the one
+    // terminal state with no retry and no link, asserted of a film that is
+    // actually sitting in the entries list. The lookup having thrown means we
+    // do not know, so the queue must not be consulted for this id at all;
+    // 'unknown' is the only honest answer, and it is also the state the
+    // client already treats as "keep waiting".
     $entry = Seeder::movieEntry('Throwing Lookup Fixture A');
     Seeder::movieLink(990140, (int)$entry->id);
 
-    $queue = Craft::$app->getQueue();
-    $jobId = $queue->push(new ImportMovieJob(['tmdbId' => 990140, 'movieTitle' => 'Throwing Lookup Fixture A']));
-
     $response = stc_throwing(['items' => [
-        ['tmdbId' => '990140', 'jobId' => $jobId],
+        ['tmdbId' => '990140', 'jobId' => '99999999'],
     ]])->actionIndex();
 
     expect($response->statusCode)->toBe(200);
-    expect($response->data['statuses'][990140]['state'])->toBe('pending');
+    expect($response->data['statuses'][990140]['state'])->toBe('unknown');
 });
 
-it('falls through to the queue instead of failing the request when the recheck link lookup throws', function () {
+it('reports unknown, not the pre-recheck verdict, when the recheck link lookup throws', function () {
     // No link, and the queue reports the job failed — FAILED is one of the two
     // verdicts that makes $recheck non-empty, so this row drives
-    // safeLinkedEntries() at its SECOND call site too. That call throws the
-    // same way; the row must still resolve (as 'failed', the verdict computed
-    // before the recheck ran) instead of the request failing outright.
+    // safeLinkedEntries() at its SECOND call site too. failFromCall: 2 lets
+    // the MAIN lookup (call 1) succeed normally — it must, or the
+    // main-lookup-failed branch would short-circuit before actionIndex() ever
+    // computes $pending/$recheck, and this test would (silently) stop
+    // exercising the recheck path at all. The recheck (call 2) then throws;
+    // it exists only to catch a link that landed between the two reads, so if
+    // it cannot answer either, the FAILED verdict it was meant to
+    // double-check is not trustworthy — it must not stand. The row resolves
+    // 'unknown', not 'failed', and the request must not fail outright.
     $queue = Craft::$app->getQueue();
     $jobId = $queue->push(new ImportMovieJob(['tmdbId' => 990141, 'movieTitle' => 'Throwing Lookup Fixture B']));
 
@@ -377,10 +403,10 @@ it('falls through to the queue instead of failing the request when the recheck l
 
     $response = stc_throwing(['items' => [
         ['tmdbId' => '990141', 'jobId' => $jobId],
-    ]])->actionIndex();
+    ]], failFromCall: 2)->actionIndex();
 
     expect($response->statusCode)->toBe(200);
-    expect($response->data['statuses'][990141]['state'])->toBe('failed');
+    expect($response->data['statuses'][990141]['state'])->toBe('unknown');
 });
 
 beforeEach(function () {

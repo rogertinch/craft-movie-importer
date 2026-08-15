@@ -75,34 +75,64 @@ class StatusController extends BaseController
         }
 
         // One indexed link query plus one entry query, whatever the batch size.
-        $linked = $this->safeLinkedEntries(array_keys($requests));
+        $mainLookupFailed = false;
+        $linked = $this->safeLinkedEntries(array_keys($requests), $mainLookupFailed);
 
-        // Only ids with no link need the queue, and only those can be stale.
         $pending = [];
-        foreach ($requests as $tmdbId => $jobId) {
-            if (!array_key_exists($tmdbId, $linked)) {
-                $pending[$tmdbId] = $this->jobState($jobId);
+
+        if ($mainLookupFailed) {
+            // The lookup THREW, so [] here does not mean "no links exist" — it
+            // means we do not know. Consulting the queue for these ids would
+            // let a stale-but-confident verdict stand in place of that
+            // uncertainty: a DONE job for a movie that actually did import
+            // reads as ImportState::NOTHING_IMPORTED, a dead end with no
+            // retry and no link. Report the honest "cannot conclude" state
+            // instead, which the client already treats as "keep waiting".
+            foreach (array_keys($requests) as $tmdbId) {
+                $statuses[$tmdbId] = ['state' => ImportState::UNKNOWN];
             }
-        }
+        } else {
+            // Only ids with no link need the queue, and only those can be stale.
+            foreach ($requests as $tmdbId => $jobId) {
+                if (!array_key_exists($tmdbId, $linked)) {
+                    $pending[$tmdbId] = $this->jobState($jobId);
+                }
+            }
 
-        // Same stale-read guard as before, batched: the link and queue reads are
-        // separate queries in no transaction, so a job that committed between
-        // them would be reported as nothing-imported — the one terminal state
-        // offering no way back — for a movie that imported fine. One extra query
-        // for the whole batch rather than one per row.
-        $recheck = array_keys(array_filter(
-            $pending,
-            static fn(string $state): bool => in_array(
-                $state,
-                [ImportState::NOTHING_IMPORTED, ImportState::FAILED],
-                true,
-            ),
-        ));
+            // Same stale-read guard as before, batched: the link and queue reads
+            // are separate queries in no transaction, so a job that committed
+            // between them would be reported as nothing-imported — the one
+            // terminal state offering no way back — for a movie that imported
+            // fine. One extra query for the whole batch rather than one per row.
+            $recheck = array_keys(array_filter(
+                $pending,
+                static fn(string $state): bool => in_array(
+                    $state,
+                    [ImportState::NOTHING_IMPORTED, ImportState::FAILED],
+                    true,
+                ),
+            ));
 
-        if ($recheck !== []) {
-            foreach ($this->safeLinkedEntries($recheck) as $tmdbId => $entry) {
-                $linked[$tmdbId] = $entry;
-                unset($pending[$tmdbId]);
+            if ($recheck !== []) {
+                $recheckFailed = false;
+                $rechecked = $this->safeLinkedEntries($recheck, $recheckFailed);
+
+                if ($recheckFailed) {
+                    // Same reasoning as the main lookup: the recheck exists to
+                    // catch a link that landed between the two reads, so if it
+                    // cannot answer either, the terminal verdict it was meant
+                    // to double-check is not trustworthy — report "cannot
+                    // conclude" rather than letting a possibly-stale
+                    // failed/nothing-imported stand.
+                    foreach ($recheck as $tmdbId) {
+                        $pending[$tmdbId] = ImportState::UNKNOWN;
+                    }
+                } else {
+                    foreach ($rechecked as $tmdbId => $entry) {
+                        $linked[$tmdbId] = $entry;
+                        unset($pending[$tmdbId]);
+                    }
+                }
             }
         }
 
@@ -140,18 +170,32 @@ class StatusController extends BaseController
      * around the same lookup.
      *
      * Called from both linkedEntries() sites in actionIndex() — the main
-     * lookup and the batched recheck — so a failure in either degrades that
-     * call's ids to "no link found" rather than aborting the request.
+     * lookup and the batched recheck. An empty array alone cannot distinguish
+     * "the lookup ran and found nothing" from "the lookup threw", and those
+     * two cases must not be treated the same: falling through to the queue
+     * for a row this call actually has no answer for risks reporting
+     * ImportState::NOTHING_IMPORTED for a movie that did import. $failed is
+     * the caller's signal to keep those ids at ImportState::UNKNOWN instead
+     * of consulting the queue for them at all.
      *
      * @param list<int> $tmdbIds
+     * @param bool $failed Set to true when the lookup threw, left false
+     *   (its default) when it completed normally. Passed by reference so
+     *   the caller does not have to thread a return-value tuple through.
      * @return array<int, \craft\elements\Entry|null>
      */
-    protected function safeLinkedEntries(array $tmdbIds): array
+    protected function safeLinkedEntries(array $tmdbIds, bool &$failed = false): array
     {
         try {
             return $this->linkedEntries($tmdbIds);
         } catch (Throwable $e) {
-            Craft::error("Movie Importer link lookup failed: {$e->getMessage()}", __METHOD__);
+            // Include the exception itself, not just its message: this is the
+            // only place a masked bug here (a persistent failure, not a
+            // one-off hiccup) becomes diagnosable, and __toString() carries
+            // the class, message and stack trace in one call.
+            Craft::error("Movie Importer link lookup failed: {$e}", __METHOD__);
+
+            $failed = true;
 
             return [];
         }
