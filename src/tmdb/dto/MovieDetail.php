@@ -20,6 +20,8 @@ final class MovieDetail
         public readonly ?string $imdbId,
         /** @var list<Genre> */
         public readonly array $genres,
+        /** @var list<Logo> */
+        public readonly array $logos,
         public readonly ?int $voteCount,
         public readonly ?int $budget,
         public readonly ?int $revenue,
@@ -47,6 +49,7 @@ final class MovieDetail
                 static fn(array $genre): Genre => Genre::fromArray($genre),
                 $data['genres'] ?? [],
             )),
+            logos: self::logosFrom($data),
             voteCount: isset($data['vote_count']) ? (int)$data['vote_count'] : null,
             budget: self::nullifyZero($data['budget'] ?? null),
             revenue: self::nullifyZero($data['revenue'] ?? null),
@@ -67,6 +70,33 @@ final class MovieDetail
     private static function nullifyZero(mixed $value): ?int
     {
         return ($value === null || (int)$value === 0) ? null : (int)$value;
+    }
+
+    /**
+     * TMDB puts no logo_path on the movie record — only images.logos, which
+     * arrives because getMovie() sends append_to_response=images. Entries with
+     * no usable file_path are dropped here so logoPath() never has to guard
+     * against them.
+     *
+     * @return list<Logo>
+     */
+    private static function logosFrom(array $data): array
+    {
+        $logos = [];
+
+        foreach ($data['images']['logos'] ?? [] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+
+            $logo = Logo::fromArray($row);
+
+            if ($logo->filePath !== '') {
+                $logos[] = $logo;
+            }
+        }
+
+        return $logos;
     }
 
     /**

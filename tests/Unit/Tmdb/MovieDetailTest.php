@@ -2,6 +2,7 @@
 
 use tinch\movieimporter\tmdb\dto\MovieDetail;
 use tinch\movieimporter\tmdb\dto\Genre;
+use tinch\movieimporter\tmdb\dto\Logo;
 
 function detailFixture(): array
 {
@@ -109,4 +110,41 @@ it('resolves every path mappablePaths() advertises, on a fully populated movie',
     foreach (array_keys(MovieDetail::mappablePaths()) as $path) {
         expect($movie->get($path))->not->toBeNull();
     }
+});
+
+it('parses images.logos, dropping entries with no usable file path', function () {
+    $movie = MovieDetail::fromArray([
+        'id' => 1,
+        'title' => 'Logos',
+        'images' => ['logos' => [
+            ['file_path' => '/a.png', 'iso_639_1' => 'en', 'vote_average' => 6.7],
+            ['file_path' => '', 'iso_639_1' => 'fr'],
+            ['iso_639_1' => 'de'],
+            'not-an-array',
+        ]],
+    ]);
+
+    expect($movie->logos)->toHaveCount(1)
+        ->and($movie->logos[0])->toBeInstanceOf(Logo::class)
+        ->and($movie->logos[0]->filePath)->toBe('/a.png')
+        ->and($movie->logos[0]->language)->toBe('en');
+});
+
+it('preserves TMDB payload order, which is already sorted by rating', function () {
+    $movie = MovieDetail::fromArray([
+        'id' => 1,
+        'title' => 'Ordered',
+        'images' => ['logos' => [
+            ['file_path' => '/first.png', 'vote_average' => 6.7],
+            ['file_path' => '/second.png', 'vote_average' => 9.9],
+        ]],
+    ]);
+
+    expect(array_map(fn(Logo $l): string => $l->filePath, $movie->logos))
+        ->toBe(['/first.png', '/second.png']);
+});
+
+it('has no logos when the response carries no images or logos key', function () {
+    expect(MovieDetail::fromArray(['id' => 1, 'title' => 'Minimal'])->logos)->toBe([]);
+    expect(MovieDetail::fromArray(['id' => 1, 'title' => 'M', 'images' => []])->logos)->toBe([]);
 });
