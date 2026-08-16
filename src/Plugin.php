@@ -104,8 +104,11 @@ class Plugin extends BasePlugin
 
     protected function settingsHtml(): ?string
     {
-        static $posterFallback = ['w92', 'w154', 'w185', 'w342', 'w500', 'w780', 'original'];
-        static $backdropFallback = ['w300', 'w780', 'w1280', 'original'];
+        // What to fall back to is TmdbConfig's to know; when to fall back is
+        // this method's, because only it knows an unreachable TMDB must still
+        // render a usable settings screen.
+        $posterFallback = TmdbConfig::fallbackSizes('poster');
+        $backdropFallback = TmdbConfig::fallbackSizes('backdrop');
 
         try {
             $posterSizes = $this->getTmdbConfig()->sizes('poster') ?: $posterFallback;
