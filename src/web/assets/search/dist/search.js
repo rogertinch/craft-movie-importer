@@ -20,6 +20,303 @@
     // after which the row says so honestly instead of claiming a result.
     const POLL_STEPS_MS = [1200, 1800, 2600, 3600, 5000, 6500, 8000, 10000];
 
+    // The give-up budget is wall-clock, not a step count. A row can be answered
+    // early on another row's tick (see tick()), and if those free answers spent
+    // its steps its window would shrink from ~39s to a few seconds.
+    const POLL_TOTAL_MS = POLL_STEPS_MS.reduce(function (total, ms) {
+        return total + ms;
+    }, 0);
+
+    // Craft.cp.announce() REPLACES the CP's one live region rather than queuing
+    // (CP.js: $activeLiveRegion.empty().text(t)). Two announcements less than
+    // this far apart mean the first is never heard — and that is not only a
+    // single tick resolving several rows in one synchronous forEach. The queue
+    // runner typically resolves a few rows per tick, so survivors from tick N
+    // carry forward into tick N+1, and a per-tick-only stagger would let tick
+    // N+1's first announcement land right on top of tick N's last one. The
+    // stagger cursor is therefore module-level (see nextAnnounceSlot below),
+    // not reset per tick. Staggering the announce call alone — never the row's
+    // visual update — keeps each one on screen long enough to be heard. 800ms
+    // comfortably exceeds typical screen-reader speech rate for a short
+    // sentence.
+    const ANNOUNCE_STAGGER_MS = 800;
+
+    // One loop for every in-flight import, across every mount. Rows are keyed by
+    // TMDB id and each carries its own mount's resolve callback, so the loop is
+    // global while resolution stays local to the mount that started the import.
+    // Module scope is also what lets a poll outlive the slideout that started it,
+    // which is deliberate: the import still resolves and still refreshes the
+    // index behind the closed panel.
+    const inFlight = new Map();
+    let pollTimer = null;
+
+    // The next free announce slot, in nowMs() units. Module-level — not local
+    // to tick() — so the ANNOUNCE_STAGGER_MS spacing holds ACROSS ticks. A
+    // per-tick counter only staggers resolves within one synchronous forEach;
+    // survivors that carry into the next tick would then announce with no
+    // gap from the previous tick's last one, cutting it off mid-read.
+    let nextAnnounceSlot = 0;
+
+    // Every Craft.cp.announce() call currently deferred by scheduleAnnounce(),
+    // so a row that leaves the document before its slot arrives — a
+    // re-search, Escape, or restartImport's li.replaceWith() — does not later
+    // announce a message describing a row that no longer reads that way, or
+    // that is not even on screen any more. Each entry is {li, timerId}.
+    const pendingAnnouncements = new Set();
+
+    /**
+     * Reserve the next announce slot at least ANNOUNCE_STAGGER_MS after the
+     * previously reserved one, but never earlier than now. Returns the delay
+     * in ms to wait before that slot arrives.
+     *
+     * The cursor never rewinds to `now` — it only advances — which is what
+     * makes the spacing hold across tick boundaries: a slot reserved by tick
+     * N is still respected when tick N+1 reserves the next one, even though
+     * tick N+1 runs on its own fresh call stack.
+     *
+     * When nothing has been announced in a while, `now` overtakes
+     * nextAnnounceSlot and Math.max picks `now`, so a single resolve with an
+     * otherwise-quiet queue gets a delay of exactly 0 — synchronous, not a
+     * deferred 0ms timer — rather than inheriting a stale reservation from
+     * long ago.
+     */
+    function reserveAnnounceSlot() {
+        const now = nowMs();
+        const slot = Math.max(now, nextAnnounceSlot);
+        nextAnnounceSlot = slot + ANNOUNCE_STAGGER_MS;
+        return Math.max(0, slot - now);
+    }
+
+    /**
+     * Announce `message` for row `li`, honouring the module-level stagger
+     * cursor. A delay of 0 announces synchronously, in the same tick as the
+     * row's own visual update — only a genuine pile-up of resolves defers at
+     * all.
+     *
+     * A deferred announcement re-checks li.isConnected at fire time before
+     * calling Craft.cp.announce(). That check is the backstop for
+     * restartImport(), which replaces a resolved row's <li> outright without
+     * going through pruneDetached()/pruneAnnouncements() at all — so a timer
+     * scheduled for the old <li> must refuse to fire once it is no longer the
+     * row on screen, rather than announcing over whatever replaced it.
+     */
+    function scheduleAnnounce(li, message) {
+        const delay = reserveAnnounceSlot();
+
+        if (delay === 0) {
+            Craft.cp.announce(message);
+            return;
+        }
+
+        const entry = { li: li, timerId: null };
+        entry.timerId = window.setTimeout(function () {
+            pendingAnnouncements.delete(entry);
+            if (li.isConnected) {
+                Craft.cp.announce(message);
+            }
+        }, delay);
+        pendingAnnouncements.add(entry);
+    }
+
+    /**
+     * Cancel and drop every pending announcement whose <li> has already left
+     * the document — cheap hygiene so a cleared results list does not carry
+     * dead timers around until they fire and no-op. This is a proactive
+     * counterpart to scheduleAnnounce()'s fire-time check, not a replacement
+     * for it: it only catches detachment that happens through the two places
+     * that call it (see below), not restartImport()'s li.replaceWith(), which
+     * the fire-time check exists to cover.
+     *
+     * Deliberately per-entry (checking each li.isConnected) rather than
+     * clearing pendingAnnouncements wholesale, even though this module is
+     * shared across mounts: a blanket clear on one mount's clearResults()
+     * would also cancel a still-valid, still-on-screen announcement
+     * in-flight on a different mount. Checking connectivity costs nothing
+     * extra and stays correct in that case.
+     */
+    function pruneAnnouncements() {
+        pendingAnnouncements.forEach(function (entry) {
+            if (!entry.li.isConnected) {
+                window.clearTimeout(entry.timerId);
+                pendingAnnouncements.delete(entry);
+            }
+        });
+    }
+
+    // Date.now() is wall-clock time and can jump backward (an NTP correction,
+    // the system clock being adjusted). advance() gates giving up on
+    // `now - entry.startedAt >= POLL_TOTAL_MS`; a backward jump while a row is
+    // mid-poll can make that difference negative indefinitely, capping `step`
+    // at its last value and polling every 10s forever — an unbounded request
+    // loop until the tab closes. performance.now() is monotonic (relative to
+    // page load, never wall-clock, never runs backward), so every reading this
+    // loop takes — dueAt, startedAt, and the `now` passed to advance() — comes
+    // from this instead. Named nowMs() rather than now() so it does not shadow
+    // the local `const now` readings taken from it throughout this file.
+    function nowMs() {
+        return window.performance && typeof window.performance.now === 'function'
+            ? window.performance.now()
+            : Date.now();
+    }
+
+    function reschedule() {
+        if (pollTimer !== null) {
+            window.clearTimeout(pollTimer);
+            pollTimer = null;
+        }
+
+        if (inFlight.size === 0) {
+            return;
+        }
+
+        let soonest = Infinity;
+        inFlight.forEach(function (entry) {
+            if (entry.dueAt < soonest) {
+                soonest = entry.dueAt;
+            }
+        });
+
+        pollTimer = window.setTimeout(tick, Math.max(0, soonest - nowMs()));
+    }
+
+    // Step drives the backoff only. A row included in a request advances even if
+    // it was not strictly due, which is what makes staggered rows converge onto
+    // one shared ramp instead of each keeping its own — the whole reason the
+    // request count collapses.
+    //
+    // resolveEntry is threaded through rather than called directly so a give-up
+    // here shares the same announcement stagger cursor as a real terminal
+    // state (see resolveRow()'s call to scheduleAnnounce()) — a wall-clock
+    // timeout resolving several rows at once is exactly the case
+    // ANNOUNCE_STAGGER_MS exists for.
+    function advance(entry, now, resolveEntry) {
+        if (now - entry.startedAt >= POLL_TOTAL_MS) {
+            resolveEntry(entry, {
+                state: 'pending',
+                error: null,
+                editUrl: null,
+                jobId: entry.jobId,
+            });
+            return;
+        }
+
+        entry.step = Math.min(entry.step + 1, POLL_STEPS_MS.length - 1);
+        entry.dueAt = now + POLL_STEPS_MS[entry.step];
+    }
+
+    /**
+     * Drop any in-flight row whose <li> is no longer in the document — a
+     * re-search, Escape, or restartImport's li.replaceWith() has left it
+     * behind. Resolving a detached row would waste the request and could pull
+     * focus out of whatever the user is doing now, and until pruned, the
+     * entry — and via entry.li the whole row subtree and its closures — sits
+     * retained in the module-level inFlight map for nothing.
+     *
+     * Also runs pruneAnnouncements(), for the same reason and at the same two
+     * moments: a row can leave the document after it has already resolved
+     * (and left inFlight) but before its deferred Craft.cp.announce() call
+     * has fired, and that pending timer is otherwise invisible here.
+     *
+     * Called from two places: tick() (the backstop — it runs regardless of
+     * how a row was detached) and clearResults() (the common case, so a
+     * cleared list does not wait up to 10s for the next tick to notice).
+     * Does not reschedule itself; callers that need the pending timer
+     * cancelled or recomputed after pruning do that explicitly.
+     */
+    function pruneDetached() {
+        inFlight.forEach(function (entry, tmdbId) {
+            if (!entry.li.isConnected) {
+                inFlight.delete(tmdbId);
+            }
+        });
+        pruneAnnouncements();
+    }
+
+    function tick() {
+        pollTimer = null;
+
+        // The user has searched again and these rows are gone. Drop them: the
+        // request would be wasted, and resolving a detached row could pull focus
+        // out of whatever they are doing now.
+        pruneDetached();
+
+        if (inFlight.size === 0) {
+            return;
+        }
+
+        const items = [];
+        inFlight.forEach(function (entry) {
+            items.push({ tmdbId: entry.tmdbId, jobId: entry.jobId });
+        });
+
+        function resolveEntry(entry, outcome) {
+            inFlight.delete(entry.tmdbId);
+            entry.onResolve(outcome);
+        }
+
+        const onResponse = function (response) {
+            const statuses = (response && response.data && response.data.statuses) || {};
+            const now = nowMs();
+
+            items.forEach(function (item) {
+                const entry = inFlight.get(item.tmdbId);
+
+                if (!entry) {
+                    return;
+                }
+
+                const status = statuses[String(item.tmdbId)];
+                const state = status && status.state;
+
+                if (!state || state === 'pending' || state === 'unknown') {
+                    advance(entry, now, resolveEntry);
+                    return;
+                }
+
+                resolveEntry(entry, {
+                    state: state,
+                    error: status.error || null,
+                    editUrl: status.editUrl || null,
+                    jobId: entry.jobId,
+                });
+            });
+        };
+
+        // A failed status check says nothing about the imports themselves; keep
+        // waiting rather than reporting failures that may not have happened.
+        const onFailure = function () {
+            const now = nowMs();
+
+            items.forEach(function (item) {
+                const entry = inFlight.get(item.tmdbId);
+
+                if (entry) {
+                    advance(entry, now, resolveEntry);
+                }
+            });
+        };
+
+        // Two-argument then, so a throw inside onResponse cannot also run
+        // onFailure and advance the same rows twice. The trailing pair keeps the
+        // loop alive whichever way the request went.
+        Craft.sendActionRequest('POST', 'movie-importer/status', { data: { items: items } })
+            .then(onResponse, onFailure)
+            .then(reschedule, reschedule);
+    }
+
+    function trackImport(entry) {
+        const now = nowMs();
+
+        entry.step = 0;
+        entry.startedAt = now;
+        entry.dueAt = now + POLL_STEPS_MS[0];
+        inFlight.set(entry.tmdbId, entry);
+
+        // A newcomer at step 0 pulls the next tick forward, so it gets its fast
+        // first check regardless of where the loop had got to.
+        reschedule();
+    }
+
     // U+2068 FIRST STRONG ISOLATE / U+2069 POP DIRECTIONAL ISOLATE.
     const FSI = String.fromCharCode(0x2068);
     const PDI = String.fromCharCode(0x2069);
@@ -283,11 +580,6 @@
         // the debounce leaves a window in which the old rows are still on screen,
         // still focusable, and still one keystroke from being imported.
         let resultsQuery = null;
-        // Pending poll wake-ups. The isConnected guards stop an abandoned chain, but
-        // only once its timer fires — until then the closure retains the detached
-        // row and everything hanging off it, for up to the 10s tail step. Tracking
-        // the ids lets clearResults() drop both the retention and the wasted wakeup.
-        const pollTimers = new Set();
 
         // Rung 1 of the Escape ladder, for RESOLVED rows.
         //
@@ -351,12 +643,18 @@
         }
 
         function clearResults() {
-            pollTimers.forEach(window.clearTimeout);
-            pollTimers.clear();
             list.innerHTML = '';
             list.classList.remove('mi-search__results--stale');
             list.inert = false;
             resultsQuery = null;
+
+            // The rows just removed above (and any already detached the same
+            // way, e.g. by restartImport's li.replaceWith()) no longer need
+            // polling. Prune now rather than leaving it to the next tick — up
+            // to 10s away — and reschedule so an emptied inFlight also cancels
+            // the pending timer instead of waking up for nothing.
+            pruneDetached();
+            reschedule();
         }
 
         /**
@@ -430,7 +728,14 @@
          *                             polling with it; other states never read it
          * @param options.announce     announce the outcome to assistive tech; false
          *                             for rows that were already in this state when
-         *                             the search rendered
+         *                             the search rendered. When true, the actual
+         *                             Craft.cp.announce() call goes through
+         *                             scheduleAnnounce(), which may defer it (never
+         *                             the DOM update above, only the announcement)
+         *                             to honour the module-level stagger cursor —
+         *                             Craft.cp.announce() replaces the CP's one live
+         *                             region rather than queuing, so two calls too
+         *                             close together lose the first.
          * @param options.fresh        whether this row just transitioned to `state`,
          *                             as opposed to being re-rendered in a state it
          *                             was already in. This is a *different* concept
@@ -558,7 +863,7 @@
                         stateEl.appendChild(document.createTextNode(t('Checking…')));
                         event.currentTarget.remove();
                         runQueue();
-                        pollStatus(li, result, jobId, 0, hadFocus);
+                        beginPoll(li, result, jobId, hadFocus);
                     },
                 ));
             }
@@ -575,10 +880,16 @@
                 // topmost modal/slideout layer and self-clears, which a local region
                 // would not. It empties before setting, so an identical message still
                 // re-announces. (CP.js announce())
-                Craft.cp.announce(t('{title}: {state}', {
+                //
+                // The message itself is read now, synchronously, so a delayed call
+                // still announces what this row said at resolve time rather than
+                // whatever it says by the time the timer fires.
+                const message = t('{title}: {state}', {
                     title: labelFor(result),
                     state: stateEl.textContent.trim(),
-                }));
+                });
+
+                scheduleAnnounce(li, message);
             }
 
             // The keyboard user who started this import has already lost focus:
@@ -622,67 +933,28 @@
         }
 
         /**
-         * Ask the server what became of a queued import until it reaches a terminal
-         * state or the schedule runs out. State lives in the links table, so this
-         * is answered correctly even for a job that finished before the first poll.
+         * Hand this row to the shared poll loop. The loop is module-level, but
+         * resolveRow closes over this mount, so the entry carries this mount's
+         * own resolve callback. Same argument order as the pollStatus this
+         * replaces, minus the step index the loop now owns.
          */
-        function pollStatus(li, result, jobId, step, restoreFocus) {
-            const delay = POLL_STEPS_MS[step];
-
-            // The user has searched again and this row is gone. Stop: the request
-            // would be wasted, and resolving a detached row could pull focus out of
-            // whatever they are doing now.
-            if (!li.isConnected) {
-                return;
-            }
-
-            if (delay === undefined) {
-                resolveRow(li, result, {
-                    state: 'pending',
-                    editUrl: null,
-                    restoreFocus: restoreFocus,
-                    jobId: jobId,
-                    announce: true,
-                    fresh: true,
-                });
-                return;
-            }
-
-            const handle = window.setTimeout(function () {
-                pollTimers.delete(handle);
-
-                if (!li.isConnected) {
-                    return;
-                }
-
-                Craft.sendActionRequest('POST', 'movie-importer/status', {
-                    data: { tmdbId: result.tmdbId, jobId: jobId },
-                }).then(function (response) {
-                    const state = response.data.state;
-
-                    if (state === 'pending' || state === 'unknown') {
-                        pollStatus(li, result, jobId, step + 1, restoreFocus);
-                        return;
-                    }
-
+        function beginPoll(li, result, jobId, hadFocus) {
+            trackImport({
+                tmdbId: result.tmdbId,
+                jobId: jobId,
+                li: li,
+                onResolve: function (outcome) {
                     resolveRow(li, result, {
-                        state: state,
-                        error: response.data.error || null,
-                        editUrl: response.data.editUrl || null,
-                        restoreFocus: restoreFocus,
-                        jobId: jobId,
+                        state: outcome.state,
+                        error: outcome.error,
+                        editUrl: outcome.editUrl,
+                        restoreFocus: hadFocus,
+                        jobId: outcome.jobId,
                         announce: true,
                         fresh: true,
                     });
-                }).catch(function () {
-                    // A failed status check says nothing about the import itself;
-                    // keep waiting rather than reporting a failure that may not
-                    // have happened.
-                    pollStatus(li, result, jobId, step + 1, restoreFocus);
-                });
-            }, delay);
-
-            pollTimers.add(handle);
+                },
+            });
         }
 
         function renderResult(result) {
@@ -798,7 +1070,7 @@
                     // resolve replaces it.
                     Craft.cp.announce(t('Importing {title}…', { title: labelFor(result) }));
                     runQueue();
-                    pollStatus(li, result, response.data.jobId || null, 0, hadFocus);
+                    beginPoll(li, result, response.data.jobId || null, hadFocus);
                 }).catch(function (error) {
                     button.disabled = false;
                     button.removeAttribute('aria-busy');

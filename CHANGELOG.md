@@ -1,5 +1,12 @@
 # Release Notes for Movie Importer
 
+## 1.1.0 - Unreleased
+
+### Improved
+- Importing several films at once is much lighter on your server. Each row used to check on its
+  own import separately, so importing a full page of ten results meant around 80 status
+  requests; they now share one request per check, measured at 10 for the same ten films.
+
 ## 1.0.1 - 2026-08-15
 
 ### Changed

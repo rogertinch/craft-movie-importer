@@ -3,9 +3,11 @@
 namespace tinch\movieimporter\controllers;
 
 use Craft;
+use craft\elements\Entry;
 use craft\models\Section;
 use craft\web\Controller;
 use tinch\movieimporter\Plugin;
+use tinch\movieimporter\records\LinkRecord;
 use yii\web\ForbiddenHttpException;
 
 abstract class BaseController extends Controller
@@ -78,5 +80,51 @@ abstract class BaseController extends Controller
         }
 
         return Craft::$app->getEntries()->getSectionById($settings->defaultSectionId);
+    }
+
+    /**
+     * The entries the given TMDB ids link to, keyed by TMDB id — one indexed
+     * link query plus one entry query, whatever the number of ids.
+     *
+     * A key is present for every id that has a link. The value is null when the
+     * link's element no longer exists (hard-deleted rather than cascaded), which
+     * the two callers treat differently on purpose: search re-offers the title
+     * for import, while status still reports it imported because the link proves
+     * the import ran. Returning entries rather than URLs is what keeps that
+     * distinction available to both.
+     *
+     * Entries are fetched with ->status(null) for the same reason ImportService
+     * uses it: imports land disabled, and ElementQuery defaults to enabled-only,
+     * so without it a freshly imported title would look unimported.
+     *
+     * @param list<int> $tmdbIds
+     * @return array<int, Entry|null>
+     */
+    protected function linkedEntries(array $tmdbIds): array
+    {
+        $siteId = Craft::$app->getSites()->getPrimarySite()->id;
+
+        $elementIds = LinkRecord::importedElementIds($tmdbIds, LinkRecord::TYPE_MOVIE, $siteId);
+
+        if ($elementIds === []) {
+            return [];
+        }
+
+        // Only getCpEditUrl() is read off these, which needs sectionId/slug and
+        // no custom fields — skip the field-layout work a populated element pays.
+        $entries = Entry::find()
+            ->id(array_values($elementIds))
+            ->siteId($siteId)
+            ->status(null)
+            ->withCustomFields(false)
+            ->indexBy('id')
+            ->all();
+
+        $linked = [];
+        foreach ($elementIds as $tmdbId => $elementId) {
+            $linked[$tmdbId] = $entries[$elementId] ?? null;
+        }
+
+        return $linked;
     }
 }
