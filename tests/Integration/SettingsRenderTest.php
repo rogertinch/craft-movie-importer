@@ -112,12 +112,20 @@ it('emits no genreFieldHandle round-trip when nothing is saved to preserve', fun
 
 it('renders each image size select from the live TMDB configuration', function () {
     // Characterisation test for the settingsHtml() size wiring. The beforeEach
-    // above primes the /configuration cache, so these are the live sizes rather
-    // than TmdbConfig's fallbacks.
+    // above primes the /configuration cache, so these are the live sizes.
+    //
+    // The negative assertions are the load-bearing half. Every size the primed
+    // cache offers ALSO appears in TmdbConfig::FALLBACK_SIZES, so asserting
+    // only on what is present cannot tell the live path from the fallback
+    // path — a regression that always fell back would still pass. w342 and
+    // w780 are in the fallback lists and NOT in the primed cache, so their
+    // absence is what proves the live lookup actually ran.
     $html = sr_renderSettings();
 
     expect($html)->toContain('name="posterSize"')
         ->and($html)->toContain('name="backdropSize"')
-        ->and($html)->toContain('value="w92"')      // a poster_sizes entry
-        ->and($html)->toContain('value="w1280"');   // a backdrop_sizes entry
+        ->and($html)->toContain('value="w92"')       // a primed poster size
+        ->and($html)->toContain('value="w1280"')     // a primed backdrop size
+        ->and($html)->not->toContain('value="w342"') // poster fallback only
+        ->and($html)->not->toContain('value="w780"'); // fallback only, both groups
 });
