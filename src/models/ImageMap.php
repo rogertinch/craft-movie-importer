@@ -4,19 +4,20 @@ namespace tinch\movieimporter\models;
 
 /**
  * Which entry field each TMDB image is written to, keyed Craft field handle =>
- * image type ('poster'|'backdrop'). The mirror of FieldMap for the image side:
- * a pure, Craft-free value object that filters a raw settings array down to
+ * image type ('poster'|'backdrop'|'logo'). The mirror of FieldMap for the image
+ * side: a pure, Craft-free value object that filters a raw settings array down to
  * valid entries, so the "is this a known image type" rule lives in one tested
  * place rather than inline in the Craft-coupled ImportService.
  *
- * The type constants intentionally match LinkRecord::TYPE_POSTER/TYPE_BACKDROP
- * by value; this class stays Craft-free (LinkRecord is an ActiveRecord) so it
- * cannot reference them directly.
+ * The type constants intentionally match LinkRecord::TYPE_POSTER/TYPE_BACKDROP/
+ * TYPE_LOGO by value; this class stays Craft-free (LinkRecord is an
+ * ActiveRecord) so it cannot reference them directly.
  */
 final class ImageMap
 {
     public const TYPE_POSTER = 'poster';
     public const TYPE_BACKDROP = 'backdrop';
+    public const TYPE_LOGO = 'logo';
 
     /**
      * @param array<string, string> $map Craft field handle => image type
@@ -51,7 +52,7 @@ final class ImageMap
      */
     public static function types(): array
     {
-        return [self::TYPE_POSTER, self::TYPE_BACKDROP];
+        return [self::TYPE_POSTER, self::TYPE_BACKDROP, self::TYPE_LOGO];
     }
 
     /**

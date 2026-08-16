@@ -24,6 +24,7 @@ class LinkRecord extends ActiveRecord
     // alias them so the strings have a single source of truth.
     public const TYPE_POSTER = ImageMap::TYPE_POSTER;
     public const TYPE_BACKDROP = ImageMap::TYPE_BACKDROP;
+    public const TYPE_LOGO = ImageMap::TYPE_LOGO;
 
     public static function tableName(): string
     {

@@ -87,3 +87,23 @@ it('exposes the size list for a group', function () {
     ]);
     expect($config->sizes('backdrop'))->toBe(['w300', 'w1280', 'original']);
 });
+
+it('offers the TMDB logo sizes as a fallback', function () {
+    // Measured against the live /configuration endpoint on 2026-08-16.
+    expect(TmdbConfig::fallbackSizes('logo'))
+        ->toBe(['w45', 'w92', 'w154', 'w185', 'w300', 'w500', 'original']);
+});
+
+it('validates a logo size against logo_sizes', function () {
+    $config = makeConfigWith([
+        'images' => [
+            'secure_base_url' => 'https://img/t/p/',
+            'poster_sizes' => ['w780', 'original'],
+            'logo_sizes' => ['w300', 'w500', 'original'],
+        ],
+    ]);
+
+    expect($config->imageUrl('/l.png', 'w500', 'logo'))->toBe('https://img/t/p/w500/l.png');
+    // w780 is a poster size, not a logo size → falls back to original.
+    expect($config->imageUrl('/l.png', 'w780', 'logo'))->toBe('https://img/t/p/original/l.png');
+});
