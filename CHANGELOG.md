@@ -1,6 +1,6 @@
 # Release Notes for Movie Importer
 
-## 1.2.0 - Unreleased
+## 1.2.0 - 2026-08-16
 
 ### Added
 - A movie’s logo (title treatment) can now be imported into a mapped Assets field, alongside
@@ -12,6 +12,11 @@
   empty and nothing is reported. Logo size is configurable like poster and backdrop size,
   defaulting to `w500`, and the image downloads once into the field’s own upload location,
   reused on re-import and re-fetched if the asset is deleted.
+
+### Changed
+- Internal tidy-up across the settings screen, the importer and the control-panel asset
+  bundles: shared code that had been written out more than once now lives in one place.
+  Nothing changes for you — no new features, no fixes, nothing to do.
 
 ## 1.1.1 - 2026-08-15
 
