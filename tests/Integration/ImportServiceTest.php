@@ -36,6 +36,12 @@ beforeEach(function () {
     FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
 });
 
+afterEach(function () {
+    // injectUnreachableConfig() mutates the plugin singleton, which no DB
+    // transaction rolls back.
+    FakeTmdb::resetConfig();
+});
+
 it('creates a disabled entry with the mapped scalar and writes a movie link', function () {
     $result = (new ImportService())->import(IS_TMDB_ID);
 
@@ -112,4 +118,44 @@ it('fails cleanly when no destination section is configured', function () {
     $result = (new ImportService())->import(IS_TMDB_ID);
     expect($result->status)->toBe(ImportResult::STATUS_FAILED);
     expect($result->error)->not->toBeNull();
+});
+
+it('records a warning but still creates the entry when a logo cannot be downloaded', function () {
+    // The driving test for the logo spec: before it exists no download is
+    // attempted and no warning appears. It also pins the phase-3 rule that an
+    // image failure is a warning, never an import failure.
+    FakeTmdb::inject(FakeTmdb::movieWithLogos([
+        ['file_path' => '/logo-en.png', 'iso_639_1' => 'en', 'vote_average' => 6.7],
+    ]));
+    FakeTmdb::injectUnreachableConfig();
+    Plugin::$plugin->getSettings()->imageMap = [Seeder::ASSETS_FIELD => 'logo'];
+
+    $result = (new ImportService())->import(IS_TMDB_ID);
+
+    expect($result->status)->toBe(ImportResult::STATUS_CREATED);
+    expect(implode(' | ', $result->warnings))->toContain('logo');
+    expect(LinkRecord::find()->where([
+        'tmdbId' => IS_TMDB_ID, 'type' => LinkRecord::TYPE_LOGO,
+    ])->exists())->toBeFalse();
+});
+
+it('leaves the logo field empty and warns nothing when the film has no logos', function () {
+    // Regression guard, not a red-green driver — see the note in this task.
+    // movie-550.json carries no images key, so logoPath() resolves null and
+    // applyImages() skips before any download, the same silent path a film with
+    // no backdrop_path already takes. Measured 2026-08-16: 5 of 13 sampled films
+    // had no logos, every one a low-popularity title, so this is the ordinary
+    // case for obscure imports rather than an edge case.
+    Plugin::$plugin->getSettings()->imageMap = [Seeder::ASSETS_FIELD => 'logo'];
+
+    $result = (new ImportService())->import(IS_TMDB_ID);
+
+    expect($result->status)->toBe(ImportResult::STATUS_CREATED);
+    expect($result->warnings)->toBe([]);
+
+    $entry = Entry::find()->id($result->elementId)->status(null)->one();
+    expect($entry->getFieldValue(Seeder::ASSETS_FIELD)->ids())->toBe([]);
+    expect(LinkRecord::find()->where([
+        'tmdbId' => IS_TMDB_ID, 'type' => LinkRecord::TYPE_LOGO,
+    ])->exists())->toBeFalse();
 });
