@@ -109,3 +109,15 @@ it('emits no genreFieldHandle round-trip when nothing is saved to preserve', fun
 
     expect(sr_renderSettings())->not->toContain('<input type="hidden" name="genreFieldHandle"');
 });
+
+it('renders each image size select from the live TMDB configuration', function () {
+    // Characterisation test for the settingsHtml() size wiring. The beforeEach
+    // above primes the /configuration cache, so these are the live sizes rather
+    // than TmdbConfig's fallbacks.
+    $html = sr_renderSettings();
+
+    expect($html)->toContain('name="posterSize"')
+        ->and($html)->toContain('name="backdropSize"')
+        ->and($html)->toContain('value="w92"')      // a poster_sizes entry
+        ->and($html)->toContain('value="w1280"');   // a backdrop_sizes entry
+});

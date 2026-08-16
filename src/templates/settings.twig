@@ -242,9 +242,9 @@
    /configuration, not from the entry type, so changing the section or entry
    type does not make them stale. #}
 {% set posterSizeOptions = [] %}
-{% for s in posterSizes %}{% set posterSizeOptions = posterSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
+{% for s in imageSizes.poster %}{% set posterSizeOptions = posterSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
 {% set backdropSizeOptions = [] %}
-{% for s in backdropSizes %}{% set backdropSizeOptions = backdropSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
+{% for s in imageSizes.backdrop %}{% set backdropSizeOptions = backdropSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
 
 {{ forms.selectField({
     label: "Poster size"|t('movie-importer'),
