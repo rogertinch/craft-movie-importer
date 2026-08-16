@@ -1,5 +1,11 @@
 # Release Notes for Movie Importer
 
+## 1.1.1 - 2026-08-15
+
+### Changed
+- Internal tidy-up in the import status endpoint: every non-imported result is now built in one
+  place rather than two. Nothing changes for you — no new features, no fixes, nothing to do.
+
 ## 1.1.0 - 2026-08-15
 
 ### Improved
