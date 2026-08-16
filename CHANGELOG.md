@@ -1,6 +1,6 @@
 # Release Notes for Movie Importer
 
-## 1.1.0 - Unreleased
+## 1.1.0 - 2026-08-15
 
 ### Improved
 - Importing several films at once is much lighter on your server. Each row used to check on its
