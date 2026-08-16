@@ -193,7 +193,7 @@
 
 <h2>{{ "Image mapping"|t('movie-importer') }}</h2>
 
-<p class="light mi-measure">{{ "Choose which Assets field receives the poster, which receives the backdrop, and which receives the logo. Each image downloads once into that field’s own upload location and is reused on re-import."|t(‘movie-importer’) }}</p>
+<p class="light mi-measure">{{ "Choose which Assets field receives the poster, which receives the backdrop, and which receives the logo. Each image downloads once into that field’s own upload location and is reused on re-import."|t('movie-importer') }}</p>
 
 {# imageTypeOptions is passed in from Plugin::settingsHtml(); its values come
    from ImageMap, the single source of truth for the poster/backdrop strings. #}
@@ -226,7 +226,7 @@
     {% endfor %}
 
     {% if renderedImageHandles is empty %}
-        <p class="light">{{ "This entry type has no Assets fields. Add one to import posters, backdrops or logos."|t('movie-importer')  }}</p>
+        <p class="light">{{ "This entry type has no Assets fields. Add one to import posters, backdrops or logos."|t('movie-importer') }}</p>
     {% endif %}
 {% endif %}
 
