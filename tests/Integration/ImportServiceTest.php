@@ -36,12 +36,6 @@ beforeEach(function () {
     FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
 });
 
-afterEach(function () {
-    // injectUnreachableConfig() mutates the plugin singleton, which no DB
-    // transaction rolls back.
-    FakeTmdb::resetConfig();
-});
-
 it('creates a disabled entry with the mapped scalar and writes a movie link', function () {
     $result = (new ImportService())->import(IS_TMDB_ID);
 
@@ -133,7 +127,7 @@ it('records a warning but still creates the entry when a logo cannot be download
     $result = (new ImportService())->import(IS_TMDB_ID);
 
     expect($result->status)->toBe(ImportResult::STATUS_CREATED);
-    expect(implode(' | ', $result->warnings))->toContain('logo');
+    expect(implode(' | ', $result->warnings))->toContain('Could not download the logo image');
     expect(LinkRecord::find()->where([
         'tmdbId' => IS_TMDB_ID, 'type' => LinkRecord::TYPE_LOGO,
     ])->exists())->toBeFalse();

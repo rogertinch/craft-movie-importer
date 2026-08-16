@@ -118,15 +118,4 @@ final class FakeTmdb
         ];
         (new \ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, new TmdbConfig($client, $cache));
     }
-
-    /**
-     * Drop an injected TmdbConfig so getTmdbConfig()'s ??= rebuilds the real
-     * one. The plugin instance is a singleton and this property is not part of
-     * the per-test DB transaction, so an injected config would otherwise leak
-     * into every later test in the process.
-     */
-    public static function resetConfig(): void
-    {
-        (new \ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, null);
-    }
 }

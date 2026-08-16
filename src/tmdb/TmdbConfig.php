@@ -55,7 +55,7 @@ final class TmdbConfig
     }
 
     /**
-     * The image size names TMDB offers for a group ('poster' or 'backdrop').
+     * The image size names TMDB offers for a group ('poster', 'backdrop' or 'logo').
      *
      * @return list<string>
      */

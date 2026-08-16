@@ -21,8 +21,16 @@
  *
  * No render test can catch it, because the render is correct. Only reading the
  * source can.
+ *
+ * The check also has to pin the category *value*, not just its quoting: a
+ * straight-quoted `|t('site')` or `|t('app')` is just as untranslatable for
+ * this plugin's strings (Craft would look them up in the wrong message
+ * catalogue) but would slip past a check that only rejects bad quote
+ * characters. So every `|t(` in a plugin template must be followed by the
+ * literal `'movie-importer'` (or the double-quoted equivalent) — nothing else
+ * passes.
  */
-it('passes a straight-quoted string literal as every template translation category', function () {
+it('passes the literal movie-importer string as every template translation category', function () {
     $offenders = [];
 
     // Recursive rather than glob('*.twig'): src/templates has no subdirectories
@@ -39,9 +47,21 @@ it('passes a straight-quoted string literal as every template translation catego
         }
 
         foreach (file($path) as $index => $line) {
-            // Any |t( whose first argument is not a straight ' or " quote.
-            if (preg_match('/\|\s*t\(\s*(?![\'"])/u', $line) === 1) {
-                $offenders[] = basename($path) . ':' . ($index + 1);
+            // Every |t( call on the line, walked by offset so more than one
+            // per line is each checked independently.
+            if (preg_match_all('/\|\s*t\(/u', $line, $calls, PREG_OFFSET_CAPTURE) === 0) {
+                continue;
+            }
+
+            foreach ($calls[0] as [$call, $offset]) {
+                $tail = substr($line, $offset + strlen($call));
+
+                // The first argument must be the straight-quoted literal
+                // 'movie-importer' (or "movie-importer") — not a smart quote,
+                // not a variable, and not some other category value.
+                if (preg_match('/^\s*([\'"])movie-importer\1/u', $tail) !== 1) {
+                    $offenders[] = basename($path) . ':' . ($index + 1);
+                }
             }
         }
     }

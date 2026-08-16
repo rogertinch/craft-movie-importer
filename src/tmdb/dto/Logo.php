@@ -7,8 +7,9 @@ namespace tinch\movieimporter\tmdb\dto;
  *
  * Unlike poster_path and backdrop_path, TMDB designates no primary logo, so
  * MovieDetail::logoPath() chooses one from a list of these. The language is
- * what that choice turns on; voteAverage is carried because it is the ordering
- * TMDB already applied, and reading it back makes that ordering visible.
+ * what that choice turns on; voteAverage is carried but not currently read by
+ * any selection logic — it is deliberate groundwork for a deferred phase that
+ * lets an editor pick among logos in the CP, so don't delete it as dead code.
  */
 final class Logo
 {
