@@ -148,3 +148,104 @@ it('has no logos when the response carries no images or logos key', function () 
     expect(MovieDetail::fromArray(['id' => 1, 'title' => 'Minimal'])->logos)->toBe([]);
     expect(MovieDetail::fromArray(['id' => 1, 'title' => 'M', 'images' => []])->logos)->toBe([]);
 });
+
+function logoMovie(array $logos): MovieDetail
+{
+    return MovieDetail::fromArray([
+        'id' => 1,
+        'title' => 'Logos',
+        'images' => ['logos' => $logos],
+    ]);
+}
+
+it('prefers a logo in the site language over a higher-rated English one', function () {
+    $movie = logoMovie([
+        ['file_path' => '/en.png', 'iso_639_1' => 'en', 'vote_average' => 9.0],
+        ['file_path' => '/de.png', 'iso_639_1' => 'de', 'vote_average' => 1.0],
+    ]);
+
+    expect($movie->logoPath('de'))->toBe('/de.png');
+});
+
+it('matches a regional site language against a bare TMDB code', function () {
+    // Craft site languages are locales ('de-DE'); TMDB emits bare codes ('de').
+    $movie = logoMovie([
+        ['file_path' => '/en.png', 'iso_639_1' => 'en'],
+        ['file_path' => '/de.png', 'iso_639_1' => 'de'],
+    ]);
+
+    expect($movie->logoPath('de-DE'))->toBe('/de.png');
+});
+
+it('matches case-insensitively on both sides of the comparison', function () {
+    $movie = logoMovie([
+        ['file_path' => '/en.png', 'iso_639_1' => 'en'],
+        ['file_path' => '/de.png', 'iso_639_1' => 'DE'],
+    ]);
+
+    expect($movie->logoPath('De-de'))->toBe('/de.png');
+});
+
+it('falls back to English when the site language has no logo', function () {
+    $movie = logoMovie([
+        ['file_path' => '/pt.png', 'iso_639_1' => 'pt'],
+        ['file_path' => '/en.png', 'iso_639_1' => 'en'],
+    ]);
+
+    expect($movie->logoPath('ja-JP'))->toBe('/en.png');
+});
+
+it('falls back to the first logo of any language when neither is present', function () {
+    $movie = logoMovie([
+        ['file_path' => '/pt.png', 'iso_639_1' => 'pt'],
+        ['file_path' => '/zh.png', 'iso_639_1' => 'zh'],
+    ]);
+
+    expect($movie->logoPath('ja-JP'))->toBe('/pt.png');
+});
+
+it('returns a language-neutral logo when those are the only candidates', function () {
+    // Measured 2026-08-16: "Eddie Izzard: Glorious" has exactly two logos and
+    // both carry an empty iso_639_1. Excluding null-language logos from the
+    // final fallback would import nothing for that film.
+    $movie = logoMovie([
+        ['file_path' => '/neutral.png', 'iso_639_1' => ''],
+        ['file_path' => '/neutral-2.png'],
+    ]);
+
+    expect($movie->logoPath('en-US'))->toBe('/neutral.png');
+});
+
+it('never matches a language-neutral logo as if it were the requested language', function () {
+    $movie = logoMovie([
+        ['file_path' => '/neutral.png', 'iso_639_1' => ''],
+        ['file_path' => '/de.png', 'iso_639_1' => 'de'],
+    ]);
+
+    expect($movie->logoPath('de'))->toBe('/de.png');
+});
+
+it('returns the first match in payload order, not the highest rated', function () {
+    // TMDB pre-sorts by vote_average descending, so payload order IS the
+    // ranking. Re-sorting here would discard it; this pins that we do not.
+    $movie = logoMovie([
+        ['file_path' => '/first-en.png', 'iso_639_1' => 'en', 'vote_average' => 2.0],
+        ['file_path' => '/second-en.png', 'iso_639_1' => 'en', 'vote_average' => 9.0],
+    ]);
+
+    expect($movie->logoPath('en'))->toBe('/first-en.png');
+});
+
+it('prefers English when the site language is null', function () {
+    $movie = logoMovie([
+        ['file_path' => '/pt.png', 'iso_639_1' => 'pt'],
+        ['file_path' => '/en.png', 'iso_639_1' => 'en'],
+    ]);
+
+    expect($movie->logoPath(null))->toBe('/en.png');
+});
+
+it('returns null when the movie has no logos', function () {
+    expect(logoMovie([])->logoPath('en-US'))->toBeNull();
+    expect(MovieDetail::fromArray(['id' => 1, 'title' => 'M'])->logoPath('en-US'))->toBeNull();
+});

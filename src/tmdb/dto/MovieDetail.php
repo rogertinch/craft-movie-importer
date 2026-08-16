@@ -127,6 +127,54 @@ final class MovieDetail
     }
 
     /**
+     * The relative path of the logo to import, or null when none fits.
+     *
+     * TMDB designates no primary logo the way it does poster_path, so this
+     * chooses: the site language, then English, then whatever TMDB ranks first
+     * in any language. Candidates are walked in payload order because TMDB
+     * already sorts them by vote_average descending — re-sorting would discard
+     * that ranking for no gain.
+     *
+     * The final step must not exclude language-neutral logos: measured
+     * 2026-08-16, "Eddie Izzard: Glorious" has two logos and both are
+     * language-neutral, so filtering them out would import nothing for it.
+     */
+    public function logoPath(?string $language): ?string
+    {
+        foreach ([self::primarySubtag($language), 'en'] as $wanted) {
+            if ($wanted === null) {
+                continue;
+            }
+
+            foreach ($this->logos as $logo) {
+                if (self::primarySubtag($logo->language) === $wanted) {
+                    return $logo->filePath;
+                }
+            }
+        }
+
+        return $this->logos[0]->filePath ?? null;
+    }
+
+    /**
+     * The language part of a locale, lowercased: 'en-US' and 'EN' both give
+     * 'en'. Applied to both sides of the comparison rather than only the
+     * caller's argument — TMDB emits bare two-letter codes today, and
+     * normalising one side alone would break silently if that ever changed.
+     *
+     * A blank or missing language gives null, which the loop above skips, so a
+     * language-neutral logo can never satisfy a request for a real language.
+     */
+    private static function primarySubtag(?string $language): ?string
+    {
+        if ($language === null || trim($language) === '') {
+            return null;
+        }
+
+        return strtolower(explode('-', trim($language))[0]);
+    }
+
+    /**
      * Paths offered in the mapping UI, in display order.
      *
      * @return array<string, string> path => human label
