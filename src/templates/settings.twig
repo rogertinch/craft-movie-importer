@@ -196,7 +196,8 @@
 <p class="light mi-measure">{{ "Choose which Assets field receives the poster, which receives the backdrop, and which receives the logo. Each image downloads once into that field’s own upload location and is reused on re-import."|t('movie-importer') }}</p>
 
 {# imageTypeOptions is passed in from Plugin::settingsHtml(); its values come
-   from ImageMap, the single source of truth for the poster/backdrop strings. #}
+   from ImageMap, the single source of truth for the poster/backdrop/logo
+   strings. #}
 {% set imageOptions = [{ label: '—', value: '' }]|merge(imageTypeOptions) %}
 
 {% set renderedImageHandles = [] %}

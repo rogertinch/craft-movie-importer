@@ -50,8 +50,10 @@ final class ImportMappingPolicy
 
     /**
      * Whether a TMDB image may be mapped onto the given field. Only an Assets
-     * field can receive a downloaded poster/backdrop; this is the mirror of
-     * isScalarMappable() for the image-mapping UI and applyImages().
+     * field can receive a downloaded poster, backdrop or logo; this is the
+     * mirror of isScalarMappable() for the image-mapping UI and applyImages().
+     * It is deliberately type-agnostic — every image type answers to the same
+     * rule, which is why adding the logo needed no change here.
      */
     public function isImageMappable(FieldInterface $field): bool
     {
