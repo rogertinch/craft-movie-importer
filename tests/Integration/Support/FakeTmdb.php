@@ -85,4 +85,37 @@ final class FakeTmdb
         ];
         (new \ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, new TmdbConfig($client, $cache));
     }
+
+    /**
+     * The movie-550 fixture with an images.logos array attached. The fixture
+     * carries no images key at all, which is exactly the no-logo case, so a
+     * test that needs a logo has to supply one.
+     *
+     * @param list<array<string,mixed>> $logos raw TMDB logo rows
+     */
+    public static function movieWithLogos(array $logos): string
+    {
+        $movie = json_decode(self::fixture('movie-550.json'), true);
+        $movie['images'] = ['logos' => $logos];
+
+        return json_encode($movie);
+    }
+
+    /**
+     * A TmdbConfig whose image base URL cannot be connected to, so a download
+     * fails fast and deterministically. Port 1 is used rather than a .test
+     * hostname: this machine resolves .test locally, and a local web server
+     * answering the request would make the failure path untestable.
+     */
+    public static function injectUnreachableConfig(): void
+    {
+        $client = new TmdbClient(new Client(['handler' => HandlerStack::create(new MockHandler([]))]), 'test-key');
+        $cache = static fn(string $key, callable $generate): array => [
+            'images' => [
+                'secure_base_url' => 'http://127.0.0.1:1/',
+                'logo_sizes' => ['w500', 'original'],
+            ],
+        ];
+        (new \ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, new TmdbConfig($client, $cache));
+    }
 }

@@ -79,3 +79,10 @@ it('validates when genre settings are configured', function () {
     $settings->genreFieldHandle = 'movieGenres';
     expect($settings->validate())->toBeTrue();
 });
+
+it('defaults logoSize to the largest sized option TMDB offers for logos', function () {
+    // Not 'original': logo PNGs run to 4294px wide, and the default should not
+    // put multi-megabyte transparent PNGs into a volume. 'original' stays
+    // selectable in the settings UI.
+    expect((new Settings())->logoSize)->toBe('w500');
+});

@@ -193,10 +193,11 @@
 
 <h2>{{ "Image mapping"|t('movie-importer') }}</h2>
 
-<p class="light mi-measure">{{ "Choose which Assets field receives the poster and which receives the backdrop. Each image downloads once into that field’s own upload location and is reused on re-import."|t('movie-importer') }}</p>
+<p class="light mi-measure">{{ "Choose which Assets field receives the poster, which receives the backdrop, and which receives the logo. Each image downloads once into that field’s own upload location and is reused on re-import."|t('movie-importer') }}</p>
 
 {# imageTypeOptions is passed in from Plugin::settingsHtml(); its values come
-   from ImageMap, the single source of truth for the poster/backdrop strings. #}
+   from ImageMap, the single source of truth for the poster/backdrop/logo
+   strings. #}
 {% set imageOptions = [{ label: '—', value: '' }]|merge(imageTypeOptions) %}
 
 {% set renderedImageHandles = [] %}
@@ -226,7 +227,7 @@
     {% endfor %}
 
     {% if renderedImageHandles is empty %}
-        <p class="light">{{ "This entry type has no Assets fields. Add one to import posters or backdrops."|t('movie-importer') }}</p>
+        <p class="light">{{ "This entry type has no Assets fields. Add one to import posters, backdrops or logos."|t('movie-importer') }}</p>
     {% endif %}
 {% endif %}
 
@@ -242,9 +243,9 @@
    /configuration, not from the entry type, so changing the section or entry
    type does not make them stale. #}
 {% set posterSizeOptions = [] %}
-{% for s in posterSizes %}{% set posterSizeOptions = posterSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
+{% for s in imageSizes.poster %}{% set posterSizeOptions = posterSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
 {% set backdropSizeOptions = [] %}
-{% for s in backdropSizes %}{% set backdropSizeOptions = backdropSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
+{% for s in imageSizes.backdrop %}{% set backdropSizeOptions = backdropSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
 
 {{ forms.selectField({
     label: "Poster size"|t('movie-importer'),
@@ -258,6 +259,16 @@
     name: 'backdropSize',
     options: backdropSizeOptions,
     value: settings.backdropSize,
+}) }}
+
+{% set logoSizeOptions = [] %}
+{% for s in imageSizes.logo %}{% set logoSizeOptions = logoSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
+
+{{ forms.selectField({
+    label: "Logo size"|t('movie-importer'),
+    name: 'logoSize',
+    options: logoSizeOptions,
+    value: settings.logoSize,
 }) }}
 
 <hr>

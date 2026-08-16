@@ -10,7 +10,7 @@ fields you map on the settings screen.
 - Map TMDB fields to your entry type’s fields, with the mapping stored per section/entry type.
 - Imports run through the queue, so large imports never block a web request.
 - Re-importing the same movie updates the existing entry in place (no duplicates).
-- The primary poster and backdrop download into Craft Assets and relate to the entry.
+- The poster, backdrop and logo download into Craft Assets and relate to the entry.
 - A movie’s genres import as related entries in a section you choose — found-or-created and
   deduped, so the same genre is reused across movies and your hand-added genres are kept on re-import.
 - The TMDB API key is stored as an environment variable reference, never as a literal.
@@ -33,7 +33,7 @@ php craft plugin/install movie-importer
 3. Set the API key to `$TMDB_API_KEY`
 4. Choose the destination section and entry type
 5. Map TMDB fields to your custom fields
-6. Optionally map the poster and backdrop to Assets fields, and pick their image sizes
+6. Optionally map the poster, backdrop and logo to Assets fields, and pick their image sizes
 7. Optionally map genres: pick a Genres section and entry type, and the Entries field on your
    movie entry type that holds the relation
 8. Open **Movie Importer** in the control panel’s main navigation to search TMDB and import a movie
@@ -57,10 +57,19 @@ Two things worth knowing about those values:
   or revenue as `0`, which would read as “$0” rather than “unknown”, so those are treated as
   absent — leaving whatever you entered by hand untouched.
 
-The poster and backdrop images map separately to **Assets** fields; each image downloads once
-into that field’s own upload location and is re-fetched automatically if the asset is later
-deleted. Other relational field types (Entries, Categories, Matrix, …) aren’t part of the
+The poster, backdrop and logo images map separately to **Assets** fields; each image downloads
+once into that field’s own upload location and is re-fetched automatically if the asset is
+later deleted. Other relational field types (Entries, Categories, Matrix, …) aren’t part of the
 mapping yet.
+
+One more thing worth knowing about the logo:
+
+- **The logo is picked for you, and some films have none.** TMDB doesn’t designate a single
+  primary logo — only a list of candidates in different languages — so Movie Importer chooses
+  one in your primary site’s language if available, otherwise an English one, otherwise the
+  first logo TMDB lists, which is TMDB’s own ranking. There’s no setting to choose a language
+  or pick a specific logo. Films with no logo on TMDB at all are common for obscure or
+  low-popularity titles; when that happens the field is left empty and nothing is reported.
 
 ## License
 

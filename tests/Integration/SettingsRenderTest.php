@@ -21,6 +21,7 @@ beforeEach(function () {
             'secure_base_url' => 'https://image.tmdb.org/t/p/',
             'poster_sizes' => ['w92', 'w500', 'original'],
             'backdrop_sizes' => ['w300', 'w1280', 'original'],
+            'logo_sizes' => ['w154', 'w500', 'original'],
         ],
     ], 3600);
 });
@@ -108,4 +109,65 @@ it('emits no genreFieldHandle round-trip when nothing is saved to preserve', fun
     $settings->genreFieldHandle = null;
 
     expect(sr_renderSettings())->not->toContain('<input type="hidden" name="genreFieldHandle"');
+});
+
+it('renders each image size select from the live TMDB configuration', function () {
+    // Characterisation test for the settingsHtml() size wiring. The beforeEach
+    // above primes the /configuration cache, so these are the live sizes.
+    //
+    // The negative assertions are the load-bearing half. Every size the primed
+    // cache offers ALSO appears in TmdbConfig::FALLBACK_SIZES, so asserting
+    // only on what is present cannot tell the live path from the fallback
+    // path — a regression that always fell back would still pass. w342 and
+    // w780 are in the fallback lists and NOT in the primed cache, so their
+    // absence is what proves the live lookup actually ran.
+    $html = sr_renderSettings();
+
+    expect($html)->toContain('name="posterSize"')
+        ->and($html)->toContain('name="backdropSize"')
+        ->and($html)->toContain('value="w92"')       // a primed poster size
+        ->and($html)->toContain('value="w1280"')     // a primed backdrop size
+        ->and($html)->not->toContain('value="w342"') // poster fallback only
+        ->and($html)->not->toContain('value="w780"'); // fallback only, both groups
+});
+
+it('offers Logo as an image mapping target', function () {
+    expect(sr_renderSettings())->toContain('value="logo"');
+});
+
+it('renders the logo size select from the live TMDB configuration', function () {
+    // The negative assertions are the load-bearing half, for the same reason
+    // as the poster/backdrop characterisation test above: every size the
+    // primed cache offers ALSO appears in TmdbConfig::FALLBACK_SIZES, so
+    // asserting only on what is present cannot tell the live path from the
+    // fallback path. w45 and w185 are in the logo fallback and in NO primed
+    // list, so their absence is what proves the live lookup ran.
+    $html = sr_renderSettings();
+
+    expect($html)->toContain('name="logoSize"')
+        ->and($html)->toContain('value="w154"')      // a primed logo size
+        ->and($html)->not->toContain('value="w45"')  // logo fallback only
+        ->and($html)->not->toContain('value="w185"'); // logo fallback only
+});
+
+it('falls back to TmdbConfig::fallbackSizes when the configuration has no logo sizes', function () {
+    // An older cached /configuration payload, or a TMDB that never answered,
+    // must still render a usable size select rather than an empty one.
+    Craft::$app->getCache()->set('movie-importer:tmdb-config', [
+        'images' => ['secure_base_url' => 'https://image.tmdb.org/t/p/'],
+    ], 3600);
+
+    expect(sr_renderSettings())->toContain('value="w45"');   // fallback-only size
+});
+
+it('round-trips a saved logo mapping while no entry type resolves', function () {
+    // Same rule as movieMap and genreFieldHandle: preserve the mapping while
+    // targetType is unknown, so a save made while fixing a renamed entry type
+    // cannot silently wipe it.
+    $settings = Plugin::$plugin->getSettings();
+    $settings->defaultEntryTypeHandle = 'mitest_no_such_type';
+    $settings->imageMap = ['movieLogo' => 'logo'];
+
+    expect(sr_renderSettings())
+        ->toContain('<input type="hidden" name="imageMap[movieLogo]" value="logo">');
 });

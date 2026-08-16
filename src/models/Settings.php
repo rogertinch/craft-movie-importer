@@ -28,7 +28,7 @@ class Settings extends Model
     public array $movieMap = [];
 
     /**
-     * Craft Assets field handle => 'poster' | 'backdrop'.
+     * Craft Assets field handle => 'poster' | 'backdrop' | 'logo'.
      */
     public array $imageMap = [];
 
@@ -51,6 +51,8 @@ class Settings extends Model
 
     public string $backdropSize = 'w1280';
 
+    public string $logoSize = 'w500';
+
     public function getResolvedApiKey(): string
     {
         return App::parseEnv($this->apiKey) ?: '';
@@ -64,7 +66,7 @@ class Settings extends Model
             [['apiKey'], 'validateApiKeyIsEnvReference'],
             [['defaultSectionId'], 'integer'],
             [['movieMap'], 'safe'],
-            [['posterSize', 'backdropSize'], 'string'],
+            [['posterSize', 'backdropSize', 'logoSize'], 'string'],
             [['imageMap'], 'safe'],
             [['genreSectionId'], 'integer'],
             [['genreEntryTypeHandle', 'genreFieldHandle'], 'string'],

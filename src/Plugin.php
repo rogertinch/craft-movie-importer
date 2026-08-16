@@ -107,28 +107,39 @@ class Plugin extends BasePlugin
         // What to fall back to is TmdbConfig's to know; when to fall back is
         // this method's, because only it knows an unreachable TMDB must still
         // render a usable settings screen.
-        $posterFallback = TmdbConfig::fallbackSizes('poster');
-        $backdropFallback = TmdbConfig::fallbackSizes('backdrop');
+        //
+        // ImageMap's type values double as the group names TmdbConfig builds
+        // "{$group}_sizes" from, which is what lets one list drive both. A
+        // future image type whose TMDB configuration key differs from its
+        // mapping value would break that silently.
+        $imageSizes = [];
+        foreach (ImageMap::types() as $type) {
+            $imageSizes[$type] = TmdbConfig::fallbackSizes($type);
+        }
 
+        // One try around the whole loop, not one per type: TmdbConfig::config()
+        // memoizes only on success, so per-type catches would fire one failed
+        // HTTP request per image type where this fires one in total — on the
+        // screen whose whole point is to stay usable when TMDB is unreachable.
         try {
-            $posterSizes = $this->getTmdbConfig()->sizes('poster') ?: $posterFallback;
-            $backdropSizes = $this->getTmdbConfig()->sizes('backdrop') ?: $backdropFallback;
+            foreach (ImageMap::types() as $type) {
+                $imageSizes[$type] = $this->getTmdbConfig()->sizes($type) ?: $imageSizes[$type];
+            }
         } catch (\Throwable) {
-            $posterSizes = $posterFallback;
-            $backdropSizes = $backdropFallback;
+            // Keep the fallbacks assigned above.
         }
 
         return Craft::$app->getView()->renderTemplate('movie-importer/settings', [
             'settings' => $this->getSettings(),
             'mappablePaths' => MovieDetail::mappablePaths(),
             'policy' => new ImportMappingPolicy(),
-            'posterSizes' => $posterSizes,
-            'backdropSizes' => $backdropSizes,
+            'imageSizes' => $imageSizes,
             // Values come from ImageMap (the single source shared with the
             // import and LinkRecord); only the labels live here.
             'imageTypeOptions' => [
                 ['label' => Craft::t('movie-importer', 'Poster'), 'value' => ImageMap::TYPE_POSTER],
                 ['label' => Craft::t('movie-importer', 'Backdrop'), 'value' => ImageMap::TYPE_BACKDROP],
+                ['label' => Craft::t('movie-importer', 'Logo'), 'value' => ImageMap::TYPE_LOGO],
             ],
         ]);
     }

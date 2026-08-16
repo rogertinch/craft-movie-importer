@@ -9,6 +9,7 @@ use craft\elements\Entry;
 use craft\fields\Assets;
 use craft\models\FieldLayout;
 use craft\models\Section;
+use craft\models\Site;
 use Throwable;
 use tinch\movieimporter\models\FieldMap;
 use tinch\movieimporter\models\ImageMap;
@@ -98,7 +99,7 @@ final class ImportService extends Component
 
         $warnings = array_merge(
             $warnings,
-            $this->applyImages($entry, $movie, $tmdbId, $siteId, $settings, $policy),
+            $this->applyImages($entry, $movie, $tmdbId, $primarySite, $settings, $policy),
         );
 
         $warnings = array_merge(
@@ -246,10 +247,11 @@ final class ImportService extends Component
     }
 
     /**
-     * Downloads mapped poster/backdrop images and relates them to the entry.
-     * Images are downloaded once: a links row (type poster/backdrop) records the
-     * asset, and a re-import with a still-existing asset re-relates it without
-     * re-downloading. Every failure is a warning — the entry still saves.
+     * Downloads mapped poster/backdrop/logo images and relates them to the
+     * entry. Images are downloaded once: a links row (type poster/backdrop/logo)
+     * records the asset, and a re-import with a still-existing asset re-relates
+     * it without re-downloading. Every failure is a warning — the entry still
+     * saves.
      *
      * @return list<string>
      */
@@ -257,20 +259,31 @@ final class ImportService extends Component
         Entry $entry,
         MovieDetail $movie,
         int $tmdbId,
-        int $siteId,
+        Site $primarySite,
         Settings $settings,
         ImportMappingPolicy $policy,
     ): array {
         $warnings = [];
+        $siteId = $primarySite->id;
         $fieldLayout = $entry->getFieldLayout();
 
         $specs = [
             LinkRecord::TYPE_POSTER => ['path' => $movie->posterPath, 'size' => $settings->posterSize],
             LinkRecord::TYPE_BACKDROP => ['path' => $movie->backdropPath, 'size' => $settings->backdropSize],
+            // Unlike the two above, TMDB designates no primary logo, so this one
+            // is chosen — by site language, then English, then TMDB's own rank.
+            // Taking the site rather than its id is what puts that language in
+            // reach; the caller already holds it.
+            LinkRecord::TYPE_LOGO => [
+                'path' => $movie->logoPath($primarySite->language),
+                'size' => $settings->logoSize,
+            ],
         ];
 
-        // ImageMap filters the raw settings to known types (poster/backdrop),
+        // ImageMap filters the raw settings to known types (poster/backdrop/logo),
         // so $specs[$type] below is always defined — no stale-type guard needed.
+        // That invariant is why a new image type must be added to BOTH ImageMap::types()
+        // and $specs above; adding it to only the former reaches this line undefined.
         foreach (ImageMap::fromArray($settings->imageMap)->toArray() as $handle => $type) {
             $spec = $specs[$type];
             if ($spec['path'] === null) {
