@@ -198,7 +198,7 @@ class StatusController extends BaseController
      * same way, and matches SearchController::actionIndex()'s try/catch
      * around the same lookup.
      *
-     * Called from both linkedEntries() sites in actionIndex() — the main
+     * Called from both linkedEntries() sites in resolveBatch() — the main
      * lookup and the batched recheck. An empty array alone cannot distinguish
      * "the lookup ran and found nothing" from "the lookup threw", and those
      * two cases must not be treated the same: falling through to the queue
