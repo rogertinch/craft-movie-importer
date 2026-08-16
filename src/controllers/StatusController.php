@@ -111,8 +111,14 @@ class StatusController extends BaseController
             // reads as ImportState::NOTHING_IMPORTED, a dead end with no
             // retry and no link. Report the honest "cannot conclude" state
             // instead, which the client already treats as "keep waiting".
+            //
+            // Routed through $pending rather than written straight into
+            // $statuses so the tail loop below stays the single place that
+            // decides what a non-imported verdict looks like on the wire. A
+            // failed lookup leaves $linked empty, so the imported loop is a
+            // no-op here and every row arrives through $pending.
             foreach (array_keys($requests) as $tmdbId) {
-                $statuses[$tmdbId] = ['state' => ImportState::UNKNOWN];
+                $pending[$tmdbId] = ImportState::UNKNOWN;
             }
         } else {
             // Only ids with no link need the queue, and only those can be stale.
