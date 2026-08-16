@@ -139,6 +139,7 @@ class Plugin extends BasePlugin
             'imageTypeOptions' => [
                 ['label' => Craft::t('movie-importer', 'Poster'), 'value' => ImageMap::TYPE_POSTER],
                 ['label' => Craft::t('movie-importer', 'Backdrop'), 'value' => ImageMap::TYPE_BACKDROP],
+                ['label' => Craft::t('movie-importer', 'Logo'), 'value' => ImageMap::TYPE_LOGO],
             ],
         ]);
     }
