@@ -25,7 +25,19 @@
 it('passes a straight-quoted string literal as every template translation category', function () {
     $offenders = [];
 
-    foreach (glob(__DIR__ . '/../../src/templates/*.twig') as $path) {
+    // Recursive rather than glob('*.twig'): src/templates has no subdirectories
+    // today, so a flat glob passes — and would keep passing, covering nothing,
+    // the day one is added. A guard that silently stops guarding is worse than
+    // no guard.
+    $templates = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator(__DIR__ . '/../../src/templates'),
+    );
+
+    foreach ($templates as $path => $file) {
+        if ($file->getExtension() !== 'twig') {
+            continue;
+        }
+
         foreach (file($path) as $index => $line) {
             // Any |t( whose first argument is not a straight ' or " quote.
             if (preg_match('/\|\s*t\(\s*(?![\'"])/u', $line) === 1) {
