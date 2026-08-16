@@ -79,6 +79,24 @@ class StatusController extends BaseController
             $requests[$tmdbId] = $jobId;
         }
 
+        return $this->asJson(['statuses' => $statuses + $this->resolveBatch($requests)]);
+    }
+
+    /**
+     * What became of each of these TMDB ids, keyed by id — the batch form of the
+     * per-row verdict this controller used to compute one row at a time.
+     *
+     * Two sources in the same order as before: the links table is definitive
+     * success, and the queue is consulted only for ids with no link, to tell a
+     * failure from a job that has not run.
+     *
+     * @param array<int, string|null> $requests tmdbId => jobId
+     * @return array<int, array{state: string, error?: string, editUrl?: string|null}>
+     */
+    protected function resolveBatch(array $requests): array
+    {
+        $statuses = [];
+
         // One indexed link query plus one entry query, whatever the batch size.
         $mainLookupFailed = false;
         $linked = $this->safeLinkedEntries(array_keys($requests), $mainLookupFailed);
@@ -163,7 +181,7 @@ class StatusController extends BaseController
             ], static fn($value): bool => $value !== null);
         }
 
-        return $this->asJson(['statuses' => $statuses]);
+        return $statuses;
     }
 
     /**
