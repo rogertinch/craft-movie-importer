@@ -67,18 +67,21 @@ class DefaultController extends BaseController
      * Imports are queued and create disabled entries in the configured section,
      * so "review them" points there (falling back to the Entries index if no
      * section is configured yet).
+     *
+     * Resolves the destination through destinationSection() rather than
+     * re-deriving it: this used to read the settings and call getSectionById()
+     * itself, which left two copies of the "is a destination configured, and
+     * does it still exist?" rule that could drift apart. Kept parameterless so
+     * the method stays independently exercisable — the test drives it by
+     * setting defaultSectionId, which only works while the resolution lives
+     * here.
      */
     protected function reviewUrl(): string
     {
-        $settings = Plugin::$plugin->getSettings();
+        $section = $this->destinationSection();
 
-        if ($settings->defaultSectionId !== null) {
-            $section = Craft::$app->getEntries()->getSectionById($settings->defaultSectionId);
-            if ($section !== null) {
-                return UrlHelper::cpUrl('entries/' . $section->handle);
-            }
-        }
-
-        return UrlHelper::cpUrl('entries');
+        return $section !== null
+            ? UrlHelper::cpUrl('entries/' . $section->handle)
+            : UrlHelper::cpUrl('entries');
     }
 }
