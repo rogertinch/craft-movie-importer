@@ -4,6 +4,21 @@ namespace tinch\movieimporter\tmdb;
 
 final class TmdbConfig
 {
+    /**
+     * What TMDB offered per group when this was written, for use when the live
+     * /configuration payload is unavailable.
+     *
+     * Kept here rather than at the call site: this class is the one that knows
+     * TMDB's image vocabulary, and a caller rendering a <select> should not have
+     * to carry a second, drifting copy of it.
+     *
+     * @var array<string, list<string>>
+     */
+    private const FALLBACK_SIZES = [
+        'poster' => ['w92', 'w154', 'w185', 'w342', 'w500', 'w780', 'original'],
+        'backdrop' => ['w300', 'w780', 'w1280', 'original'],
+    ];
+
     private ?array $config = null;
 
     /**
@@ -46,6 +61,18 @@ final class TmdbConfig
     public function sizes(string $group): array
     {
         return array_values($this->config()['images']["{$group}_sizes"] ?? []);
+    }
+
+    /**
+     * The size names to offer when the live configuration cannot be read.
+     * Callers still decide when to fall back — this only says what to fall back
+     * to.
+     *
+     * @return list<string>
+     */
+    public static function fallbackSizes(string $group): array
+    {
+        return self::FALLBACK_SIZES[$group] ?? [];
     }
 
     private function config(): array

@@ -91,8 +91,6 @@ class SearchController extends BaseController
         $urls = [];
 
         foreach ($this->linkedEntries($tmdbIds) as $tmdbId => $entry) {
-            // A link whose element is gone is dropped rather than reported with a
-            // null URL, which correctly re-offers the title for import.
             if ($entry !== null) {
                 $urls[$tmdbId] = $entry->getCpEditUrl();
             }

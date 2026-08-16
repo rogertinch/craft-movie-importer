@@ -2,10 +2,9 @@
 
 namespace tinch\movieimporter\web\assets\entryindex;
 
-use craft\web\AssetBundle;
 use craft\web\assets\cp\CpAsset;
-use craft\web\View;
 use tinch\movieimporter\web\assets\search\SearchAsset;
+use tinch\movieimporter\web\assets\TranslatedAssetBundle;
 
 /**
  * The entries-index entry point: the toolbar button and the slideout it opens.
@@ -20,7 +19,7 @@ use tinch\movieimporter\web\assets\search\SearchAsset;
  * a dist/ subdirectory so publishing to cpresources never copies PHP alongside
  * them.
  */
-class EntryIndexAsset extends AssetBundle
+class EntryIndexAsset extends TranslatedAssetBundle
 {
     /**
      * @inheritdoc
@@ -64,17 +63,5 @@ class EntryIndexAsset extends AssetBundle
         return [
             'New entry from TMDB',
         ];
-    }
-
-    /**
-     * @inheritdoc
-     */
-    public function registerAssetFiles($view): void
-    {
-        parent::registerAssetFiles($view);
-
-        if ($view instanceof View) {
-            $view->registerTranslations('movie-importer', static::translations());
-        }
     }
 }

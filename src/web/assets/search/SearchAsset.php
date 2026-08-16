@@ -2,9 +2,8 @@
 
 namespace tinch\movieimporter\web\assets\search;
 
-use craft\web\AssetBundle;
 use craft\web\assets\cp\CpAsset;
-use craft\web\View;
+use tinch\movieimporter\web\assets\TranslatedAssetBundle;
 
 /**
  * The CP search UI's behaviour and styles.
@@ -19,7 +18,7 @@ use craft\web\View;
  * a dist/ subdirectory so publishing to cpresources never copies PHP alongside
  * them.
  */
-class SearchAsset extends AssetBundle
+class SearchAsset extends TranslatedAssetBundle
 {
     /**
      * @inheritdoc
@@ -91,17 +90,5 @@ class SearchAsset extends AssetBundle
             '{title} — importing',
             '{title}: {state}',
         ];
-    }
-
-    /**
-     * @inheritdoc
-     */
-    public function registerAssetFiles($view): void
-    {
-        parent::registerAssetFiles($view);
-
-        if ($view instanceof View) {
-            $view->registerTranslations('movie-importer', static::translations());
-        }
     }
 }

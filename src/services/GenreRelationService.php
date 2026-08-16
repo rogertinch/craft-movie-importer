@@ -6,7 +6,6 @@ use Craft;
 use craft\elements\Entry;
 use craft\helpers\Db;
 use craft\models\Section;
-use DateTime;
 use Throwable;
 use tinch\movieimporter\models\GenreResolution;
 use tinch\movieimporter\models\Settings;
@@ -28,6 +27,8 @@ use yii\base\Component;
  */
 final class GenreRelationService extends Component
 {
+    use FlattensModelErrors;
+
     public function resolveIds(MovieDetail $movie, Settings $settings, int $siteId): GenreResolution
     {
         if ($movie->genres === []) {
@@ -141,36 +142,8 @@ final class GenreRelationService extends Component
         }
     }
 
-    /**
-     * lastImported is a DateTime, not a formatted string: craft\db\ActiveRecord
-     * converts a DateTimeInterface to UTC but passes a formatted string through
-     * raw (identical to ImportService::writeLink).
-     */
     private function writeLink(int $tmdbId, int $elementId, int $siteId, ?LinkRecord $existing): bool
     {
-        $link = $existing ?? new LinkRecord();
-        $link->tmdbId = $tmdbId;
-        $link->elementId = $elementId;
-        $link->type = LinkRecord::TYPE_GENRE;
-        $link->siteId = $siteId;
-        $link->lastImported = new DateTime();
-
-        return $link->save();
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function flattenErrors(array $errors): array
-    {
-        $flat = [];
-
-        foreach ($errors as $attribute => $messages) {
-            foreach ((array)$messages as $message) {
-                $flat[] = "{$attribute}: {$message}";
-            }
-        }
-
-        return $flat;
+        return LinkRecord::write($tmdbId, $elementId, LinkRecord::TYPE_GENRE, $siteId, $existing);
     }
 }

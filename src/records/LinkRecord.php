@@ -3,6 +3,7 @@
 namespace tinch\movieimporter\records;
 
 use craft\db\ActiveRecord;
+use DateTime;
 use tinch\movieimporter\models\ImageMap;
 
 /**
@@ -43,6 +44,36 @@ class LinkRecord extends ActiveRecord
             'type' => $type,
             'siteId' => $siteId,
         ]);
+    }
+
+    /**
+     * Record that a TMDB id now resolves to a Craft element, creating the link
+     * or updating the one passed in. The write half of the identity the two
+     * readers above resolve, kept beside them so the `tmdbId + type + siteId`
+     * triple is written in one place; ImportService (movies, posters,
+     * backdrops) and GenreRelationService (genres) both go through it.
+     *
+     * lastImported is assigned a DateTime rather than a formatted string:
+     * craft\db\ActiveRecord routes attributes through Db::prepareValueForDb(),
+     * which converts a DateTimeInterface to UTC but passes a 'Y-m-d H:i:s'
+     * string through raw — storing site-local time in a UTC column on any
+     * non-UTC install.
+     */
+    public static function write(
+        int $tmdbId,
+        int $elementId,
+        string $type,
+        int $siteId,
+        ?self $existing = null,
+    ): bool {
+        $link = $existing ?? new static();
+        $link->tmdbId = $tmdbId;
+        $link->elementId = $elementId;
+        $link->type = $type;
+        $link->siteId = $siteId;
+        $link->lastImported = new DateTime();
+
+        return $link->save();
     }
 
     /**

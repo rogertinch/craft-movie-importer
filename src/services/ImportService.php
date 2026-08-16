@@ -9,7 +9,6 @@ use craft\elements\Entry;
 use craft\fields\Assets;
 use craft\models\FieldLayout;
 use craft\models\Section;
-use DateTime;
 use Throwable;
 use tinch\movieimporter\models\FieldMap;
 use tinch\movieimporter\models\ImageMap;
@@ -23,6 +22,9 @@ use yii\base\Component;
 
 final class ImportService extends Component
 {
+    use FlattensModelErrors;
+
+
     public function import(int $tmdbId): ImportResult
     {
         $settings = Plugin::$plugin->getSettings();
@@ -233,12 +235,6 @@ final class ImportService extends Component
         return LinkRecord::forTmdbId($tmdbId, $type, $siteId);
     }
 
-    /**
-     * Assigns a DateTime rather than a formatted string: craft\db\ActiveRecord
-     * routes attributes through Db::prepareValueForDb(), which converts a
-     * DateTimeInterface to UTC but passes a 'Y-m-d H:i:s' string through raw —
-     * storing site-local time in a UTC column on any non-UTC install.
-     */
     private function writeLink(
         int $tmdbId,
         int $elementId,
@@ -246,14 +242,7 @@ final class ImportService extends Component
         ?LinkRecord $existing,
         string $type = LinkRecord::TYPE_MOVIE,
     ): bool {
-        $link = $existing ?? new LinkRecord();
-        $link->tmdbId = $tmdbId;
-        $link->elementId = $elementId;
-        $link->type = $type;
-        $link->siteId = $siteId;
-        $link->lastImported = new DateTime();
-
-        return $link->save();
+        return LinkRecord::write($tmdbId, $elementId, $type, $siteId, $existing);
     }
 
     /**
@@ -363,7 +352,7 @@ final class ImportService extends Component
         try {
             try {
                 $folderId = $field->resolveDynamicPathToFolderId($entry);
-            } catch (Throwable $e) {
+            } catch (Throwable) {
                 $warnings[] = "Skipped the {$type} image: “{$field->handle}” has no resolvable upload location.";
                 return null;
             }
@@ -445,21 +434,5 @@ final class ImportService extends Component
         $entry->setFieldValue($settings->genreFieldHandle, $merged);
 
         return $warnings;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function flattenErrors(array $errors): array
-    {
-        $flat = [];
-
-        foreach ($errors as $attribute => $messages) {
-            foreach ((array)$messages as $message) {
-                $flat[] = "{$attribute}: {$message}";
-            }
-        }
-
-        return $flat;
     }
 }
