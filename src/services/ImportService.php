@@ -280,8 +280,10 @@ final class ImportService extends Component
             ],
         ];
 
-        // ImageMap filters the raw settings to known types (poster/backdrop),
+        // ImageMap filters the raw settings to known types (poster/backdrop/logo),
         // so $specs[$type] below is always defined — no stale-type guard needed.
+        // That invariant is why a new image type must be added to BOTH ImageMap::types()
+        // and $specs above; adding it to only the former reaches this line undefined.
         foreach (ImageMap::fromArray($settings->imageMap)->toArray() as $handle => $type) {
             $spec = $specs[$type];
             if ($spec['path'] === null) {
