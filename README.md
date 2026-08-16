@@ -62,12 +62,14 @@ once into that field’s own upload location and is re-fetched automatically if 
 later deleted. Other relational field types (Entries, Categories, Matrix, …) aren’t part of the
 mapping yet.
 
-- **The logo is picked for you, and it can be skipped entirely.** TMDB doesn’t designate a
-  single primary logo — only a list of candidates in different languages — so Movie Importer
-  chooses one in your site’s language if available, otherwise an English one, otherwise
-  TMDB’s highest-rated logo in any language. There’s no setting to choose a language or pick
-  a specific logo. Some films have no logo on TMDB at all (this is common for obscure or
-  low-popularity titles); when that happens the field is left empty and nothing is reported.
+One more thing worth knowing about the logo:
+
+- **The logo is picked for you, and some films have none.** TMDB doesn’t designate a single
+  primary logo — only a list of candidates in different languages — so Movie Importer chooses
+  one in your primary site’s language if available, otherwise an English one, otherwise the
+  first logo TMDB lists, which is TMDB’s own ranking. There’s no setting to choose a language
+  or pick a specific logo. Films with no logo on TMDB at all are common for obscure or
+  low-popularity titles; when that happens the field is left empty and nothing is reported.
 
 ## License
 

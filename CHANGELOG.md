@@ -5,13 +5,13 @@
 ### Added
 - A movie’s logo (title treatment) can now be imported into a mapped Assets field, alongside
   the poster and backdrop. TMDB doesn’t designate a single primary logo, so Movie Importer
-  picks one for you: a logo in your site’s language if there is one, otherwise an English
-  logo, otherwise TMDB’s highest-rated logo in any language. There’s no logo-language setting
-  or picker in this release. Some films — mostly obscure or low-popularity ones — have no
-  logo on TMDB at all; when that happens the field is simply left empty and nothing is
-  reported. Logo size is configurable like poster and backdrop size, defaulting to `w500`, and
-  the image downloads once into the field’s own upload location, reused on re-import and
-  re-fetched if the asset is deleted.
+  picks one for you: a logo in your primary site’s language if there is one, otherwise an
+  English logo, otherwise the first logo TMDB lists, which is TMDB’s own ranking. There’s no
+  logo-language setting or picker in this release. Some films — mostly obscure or
+  low-popularity ones — have no logo on TMDB at all; when that happens the field is simply left
+  empty and nothing is reported. Logo size is configurable like poster and backdrop size,
+  defaulting to `w500`, and the image downloads once into the field’s own upload location,
+  reused on re-import and re-fetched if the asset is deleted.
 
 ## 1.1.1 - 2026-08-15
 
