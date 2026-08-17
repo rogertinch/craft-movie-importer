@@ -101,3 +101,59 @@ it('writes a poster link row distinct from the movie link row', function () {
     expect($movieLink)->not->toBeNull();
     expect((int)$movieLink->elementId)->toBe((int)$result->elementId);
 });
+
+it('reuses the existing asset on re-import instead of downloading again', function () {
+    Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+    FakeImages::inject(new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()));
+
+    $first = (new ImportService())->import(II_TMDB_ID);
+    $firstAssetId = (int)ii_relatedAsset((int)$first->elementId, Seeder::IMG_POSTER_FIELD)->id;
+
+    // The TMDB queue from beforeEach is spent, so re-arm it — but leave the
+    // IMAGE queue EMPTY on purpose. If dedup regressed, ImageDownloader asks
+    // MockHandler for a response that isn't there and it throws, failing this
+    // test loudly. A dedup test that leaves a response queued passes whether or
+    // not dedup works.
+    FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
+    FakeTmdb::injectConfig();
+    FakeImages::inject();
+
+    $second = (new ImportService())->import(II_TMDB_ID);
+
+    expect($second->status)->toBe(ImportResult::STATUS_UPDATED);
+    expect($second->warnings)->toBe([]);
+    expect((int)ii_relatedAsset((int)$second->elementId, Seeder::IMG_POSTER_FIELD)->id)
+        ->toBe($firstAssetId);
+    expect((int)LinkRecord::find()
+        ->where(['tmdbId' => II_TMDB_ID, 'type' => LinkRecord::TYPE_POSTER])->count())
+        ->toBe(1);
+});
+
+it('re-downloads after the asset is hard-deleted, via the links FK cascade', function () {
+    Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+    FakeImages::inject(new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()));
+
+    $first = (new ImportService())->import(II_TMDB_ID);
+    $firstAssetId = (int)ii_relatedAsset((int)$first->elementId, Seeder::IMG_POSTER_FIELD)->id;
+
+    // Hard delete, not soft: the links row's elementId FK is ON DELETE CASCADE,
+    // which is what makes a deleted asset re-import rather than resurrect.
+    Craft::$app->getElements()->deleteElementById($firstAssetId, Asset::class, null, true);
+
+    expect(LinkRecord::find()
+        ->where(['tmdbId' => II_TMDB_ID, 'type' => LinkRecord::TYPE_POSTER])->exists())
+        ->toBeFalse();
+
+    FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
+    FakeTmdb::injectConfig();
+    FakeImages::inject(new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()));
+
+    $second = (new ImportService())->import(II_TMDB_ID);
+
+    expect($second->warnings)->toBe([]);
+    $secondAssetId = (int)ii_relatedAsset((int)$second->elementId, Seeder::IMG_POSTER_FIELD)->id;
+    expect($secondAssetId)->not->toBe($firstAssetId);
+    expect((int)LinkRecord::find()
+        ->where(['tmdbId' => II_TMDB_ID, 'type' => LinkRecord::TYPE_POSTER])->one()->elementId)
+        ->toBe($secondAssetId);
+});
