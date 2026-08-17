@@ -4,9 +4,7 @@ namespace tinch\movieimporter\services;
 
 use Craft;
 use craft\base\FieldInterface;
-use craft\elements\Asset;
 use craft\elements\Entry;
-use craft\fields\Assets;
 use craft\models\FieldLayout;
 use craft\models\Section;
 use craft\models\Site;
@@ -284,6 +282,8 @@ final class ImportService extends Component
         // so $specs[$type] below is always defined — no stale-type guard needed.
         // That invariant is why a new image type must be added to BOTH ImageMap::types()
         // and $specs above; adding it to only the former reaches this line undefined.
+        $assets = new AssetImportService();
+
         foreach (ImageMap::fromArray($settings->imageMap)->toArray() as $handle => $type) {
             $spec = $specs[$type];
             if ($spec['path'] === null) {
@@ -302,98 +302,13 @@ final class ImportService extends Component
                 continue;
             }
 
-            // Dedup: reuse an existing asset if its links row and element survive.
-            $existing = $this->findLink($tmdbId, $siteId, $type);
-            if ($existing !== null) {
-                $asset = Asset::find()->id($existing->elementId)->siteId($siteId)->status(null)->one();
-                if ($asset !== null) {
-                    $entry->setFieldValue($handle, [$asset->id]);
-                    continue;
-                }
+            $assetId = $assets->relate($entry, $field, $tmdbId, $type, $spec['path'], $spec['size'], $siteId, $warnings);
+            if ($assetId !== null) {
+                $entry->setFieldValue($handle, [$assetId]);
             }
-
-            $assetId = $this->downloadAndCreateAsset($entry, $field, $tmdbId, $type, $spec['path'], $spec['size'], $warnings);
-            if ($assetId === null) {
-                continue; // a warning was already recorded
-            }
-
-            if (!$this->writeLink($tmdbId, $assetId, $siteId, $existing, $type)) {
-                $warnings[] = "Saved the {$type} asset but could not record its link; re-import may duplicate it.";
-            }
-            $entry->setFieldValue($handle, [$assetId]);
         }
 
         return $warnings;
-    }
-
-    /**
-     * Downloads one image and creates a Craft asset in the field's own upload
-     * folder. Returns the new asset id, or null after recording a warning.
-     *
-     * @param list<string> $warnings passed by reference
-     */
-    private function downloadAndCreateAsset(
-        Entry $entry,
-        Assets $field,
-        int $tmdbId,
-        string $type,
-        string $path,
-        string $size,
-        array &$warnings,
-    ): ?int {
-        try {
-            $url = Plugin::$plugin->getTmdbConfig()->imageUrl($path, $size, $type);
-        } catch (Throwable $e) {
-            $warnings[] = "Could not resolve the {$type} image URL: {$e->getMessage()}";
-            return null;
-        }
-        if ($url === null) {
-            return null;
-        }
-
-        try {
-            $downloaded = Plugin::$plugin->getImageDownloader()->download($url);
-        } catch (Throwable $e) {
-            $warnings[] = "Could not download the {$type} image: {$e->getMessage()}";
-            return null;
-        }
-
-        // A temp file now exists on disk. On success Craft moves it into the
-        // volume (and unlinks it); on any failure below it must be cleaned up,
-        // so the single `finally` owns that rather than every early return.
-        $assetId = null;
-        try {
-            try {
-                $folderId = $field->resolveDynamicPathToFolderId($entry);
-            } catch (Throwable) {
-                $warnings[] = "Skipped the {$type} image: “{$field->handle}” has no resolvable upload location.";
-                return null;
-            }
-
-            $asset = new Asset();
-            $asset->tempFilePath = $downloaded->path;
-            $asset->filename = "tmdb-{$tmdbId}-{$type}.{$downloaded->extension}";
-            $asset->newFolderId = $folderId;
-            $asset->avoidFilenameConflicts = true;
-            $asset->setScenario(Asset::SCENARIO_CREATE);
-
-            try {
-                $saved = Craft::$app->getElements()->saveElement($asset);
-            } catch (Throwable $e) {
-                $warnings[] = "Could not save the {$type} asset: {$e->getMessage()}";
-                return null;
-            }
-            if (!$saved) {
-                $warnings[] = "Could not save the {$type} asset: " . implode('; ', $this->flattenErrors($asset->getErrors()));
-                return null;
-            }
-
-            return $assetId = (int)$asset->id;
-        } finally {
-            if ($assetId === null) {
-                @unlink($downloaded->path);
-            }
-        }
     }
 
     /**
