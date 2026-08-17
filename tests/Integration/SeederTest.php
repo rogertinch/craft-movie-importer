@@ -4,6 +4,7 @@ use craft\db\Query;
 use craft\fields\Assets;
 use craft\fields\Entries;
 use craft\fields\PlainText;
+use tinch\movieimporter\services\ImportMappingPolicy;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
 
 it('creates the movies and genres sections', function () {
@@ -110,4 +111,17 @@ it('leaves the legacy poster field without an upload location', function () {
     // fixture for "no resolvable upload location". If it ever gains one, that
     // test starts passing for the wrong reason.
     expect(Seeder::field(Seeder::ASSETS_FIELD)->defaultUploadLocationSource)->toBeEmpty();
+});
+
+it('seeds a people section and entry type', function () {
+    expect(Seeder::peopleSectionId())->toBeGreaterThan(0);
+    expect(Seeder::peopleEntryTypeHandle())->toBe(Seeder::PEOPLE_TYPE);
+});
+
+it('seeds three entries fields on the movie type and a headshot field on the person type', function () {
+    foreach ([Seeder::PEOPLE_CAST_FIELD, Seeder::PEOPLE_DIRECTOR_FIELD, Seeder::PEOPLE_WRITERS_FIELD] as $handle) {
+        expect((new ImportMappingPolicy())->isEntriesRelation(Seeder::field($handle)))->toBeTrue();
+    }
+
+    expect((new ImportMappingPolicy())->isImageMappable(Seeder::field(Seeder::HEADSHOT_FIELD)))->toBeTrue();
 });

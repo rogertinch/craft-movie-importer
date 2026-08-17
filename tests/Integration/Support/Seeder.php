@@ -42,19 +42,28 @@ final class Seeder
     public const UPLOADS_FS = 'mitest_uploads';
     public const UPLOADS_VOLUME = 'mitest_uploads';
 
+    public const PEOPLE_CAST_FIELD = 'mitest_people_cast';
+    public const PEOPLE_DIRECTOR_FIELD = 'mitest_people_director';
+    public const PEOPLE_WRITERS_FIELD = 'mitest_people_writers';
+    public const HEADSHOT_FIELD = 'mitest_headshot';
+
     public const MOVIES_SECTION = 'mitest_movies';
     public const GENRES_SECTION = 'mitest_genres_section';
+    public const PEOPLE_SECTION = 'mitest_people_section';
     public const MOVIES_TYPE = 'mitest_movie';
     public const GENRES_TYPE = 'mitest_genre';
+    public const PEOPLE_TYPE = 'mitest_person';
 
     public static function run(): void
     {
         // Genres section first: the movies genre fields reference it by uid.
         $genresSection = self::ensureSection(self::GENRES_SECTION, 'Mitest Genres', self::GENRES_TYPE, 'Mitest Genre');
         $moviesSection = self::ensureSection(self::MOVIES_SECTION, 'Mitest Movies', self::MOVIES_TYPE, 'Mitest Movie');
+        $peopleSection = self::ensureSection(self::PEOPLE_SECTION, 'Mitest People', self::PEOPLE_TYPE, 'Mitest Person');
 
         $genreUid = $genresSection->uid;
         $moviesUid = $moviesSection->uid;
+        $peopleUid = $peopleSection->uid;
 
         $textField = self::ensureField(PlainText::class, self::TEXT_FIELD, 'Mitest Tagline');
         $assetsField = self::ensureField(Assets::class, self::ASSETS_FIELD, 'Mitest Poster', [
@@ -93,6 +102,28 @@ final class Seeder
             $textField, $assetsField, $genresField, $genresStar, $genresOther,
             $imgPoster, $imgBackdrop, $imgLogo,
         ]);
+
+        // Headshot: an Assets field on the PERSON type, sharing the same
+        // resolvable upload location as the image fields above (unlike
+        // ASSETS_FIELD/mitest_poster, which deliberately has none).
+        $headshot = self::ensureField(Assets::class, self::HEADSHOT_FIELD, 'Mitest Headshot', [
+            'maxRelations' => 1,
+            'defaultUploadLocationSource' => $uploadSource,
+        ]);
+        self::ensureFieldsOnType(self::PEOPLE_TYPE, [$headshot]);
+
+        // Cast/director/writers: three Entries fields on the MOVIE type,
+        // each scoped to the people section, mirroring GENRES_FIELD.
+        $peopleCast = self::ensureField(Entries::class, self::PEOPLE_CAST_FIELD, 'Mitest People Cast', [
+            'sources' => ["section:{$peopleUid}"],
+        ]);
+        $peopleDirector = self::ensureField(Entries::class, self::PEOPLE_DIRECTOR_FIELD, 'Mitest People Director', [
+            'sources' => ["section:{$peopleUid}"],
+        ]);
+        $peopleWriters = self::ensureField(Entries::class, self::PEOPLE_WRITERS_FIELD, 'Mitest People Writers', [
+            'sources' => ["section:{$peopleUid}"],
+        ]);
+        self::ensureFieldsOnType(self::MOVIES_TYPE, [$peopleCast, $peopleDirector, $peopleWriters]);
     }
 
     public static function moviesSectionId(): int
@@ -113,6 +144,16 @@ final class Seeder
     public static function genresEntryTypeHandle(): string
     {
         return self::GENRES_TYPE;
+    }
+
+    public static function peopleSectionId(): int
+    {
+        return (int)Craft::$app->getEntries()->getSectionByHandle(self::PEOPLE_SECTION)->id;
+    }
+
+    public static function peopleEntryTypeHandle(): string
+    {
+        return self::PEOPLE_TYPE;
     }
 
     public static function field(string $handle): FieldInterface
