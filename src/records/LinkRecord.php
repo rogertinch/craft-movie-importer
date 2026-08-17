@@ -18,6 +18,7 @@ class LinkRecord extends ActiveRecord
 {
     public const TYPE_MOVIE = 'movie';
     public const TYPE_PERSON = 'person';
+    public const TYPE_PROFILE = 'profile';
     public const TYPE_GENRE = 'genre';
 
     // The image link types are the same values ImageMap validates against;
