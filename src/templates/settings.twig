@@ -475,6 +475,25 @@
     {% endif %}
 {% endfor %}
 
+{# Warn if a mapped Entries field can’t relate to the people section — the
+   relation would silently fail to save on import, exactly the genre warning
+   above. One warning per unrelatable field, because unlike the single genre
+   field a movie entry type can map several role fields at once (cast,
+   director, writers…), each independently able to be mis-scoped. #}
+{% if targetType and peopleSection %}
+    {% for handle, role in settings.peopleMap %}
+        {% set peopleRoleField = targetType.getFieldLayout().getFieldByHandle(handle) %}
+        {% if peopleRoleField and policy.isEntriesRelation(peopleRoleField) and not policy.canRelateToSection(peopleRoleField, peopleSection) %}
+            {# .readable, or Craft's note styling never lands — see the stale note above. #}
+            <div class="readable">
+                <blockquote class="note warning">
+                    {{ "The “{field}” field can’t relate entries from the “{section}” section, so people credited to it won’t be saved on import. Add that section to the field’s sources, or choose a different field or section."|t('movie-importer', { field: peopleRoleField.name, section: peopleSection.name }) }}
+                </blockquote>
+            </div>
+        {% endif %}
+    {% endfor %}
+{% endif %}
+
 </div>
 
 {{ forms.textField({
@@ -571,15 +590,23 @@
    array_merge(), which renumbers integer-like keys. Handles can't be numeric in
    Craft today, but the map is a lookup table and a silently renumbered one fails
    as "no options", which is indistinguishable from "no Assets fields". #}
+{# Scoped the same way typesBySection above is: only a SECTION's entry types
+   can ever be selected (as the movie or the people type), but
+   getAllEntryTypes() returns every entry type in the install, including every
+   Matrix-nested one. On a content-heavy site that is dozens of unreachable
+   keys, each paying its own getFieldLayout() call, for entry types this
+   cascade can never need. #}
 {% set assetFieldsByType = {} %}
-{% for entryType in craft.app.entries.getAllEntryTypes() %}
-    {% set typeAssetFields = [] %}
-    {% for field in entryType.getFieldLayout().getCustomFields() %}
-        {% if policy.isImageMappable(field) %}
-            {% set typeAssetFields = typeAssetFields|merge([{ value: field.handle, label: field.name ~ ' (' ~ field.handle ~ ')' }]) %}
-        {% endif %}
+{% for section in craft.app.entries.getAllSections() %}
+    {% for entryType in section.getEntryTypes() %}
+        {% set typeAssetFields = [] %}
+        {% for field in entryType.getFieldLayout().getCustomFields() %}
+            {% if policy.isImageMappable(field) %}
+                {% set typeAssetFields = typeAssetFields|merge([{ value: field.handle, label: field.name ~ ' (' ~ field.handle ~ ')' }]) %}
+            {% endif %}
+        {% endfor %}
+        {% set assetFieldsByType = assetFieldsByType|merge({ ('t' ~ entryType.handle): typeAssetFields }) %}
     {% endfor %}
-    {% set assetFieldsByType = assetFieldsByType|merge({ ('t' ~ entryType.handle): typeAssetFields }) %}
 {% endfor %}
 
 {# Twig's json_encode filter defaults to flags of 0, and this map is emitted raw
@@ -628,7 +655,23 @@
      * then undoes — and a mapping that genuinely no longer applies is skipped
      * at write time by ImportMappingPolicy rather than being lost here.
      */
+    var entryTypeRegionsStale = false;
+
     function setEntryTypeRegionsStale(stale) {
+        // A single real change (e.g. the movie section select) can reach this
+        // function twice: once via the cascade's synthetic `change` dispatch on
+        // the entry-type select, once via the ordinary bubbling change on the
+        // section select itself — both watched by the same wireStaleness
+        // listener. Both calls compute the same divergedFromSaved() answer, so
+        // without this the live region's textContent is assigned twice for one
+        // user action (MEASURED with a MutationObserver: 2 mutations, 1 without
+        // this guard) — the final state is correct either way, but a screen
+        // reader may announce the note twice.
+        if (stale === entryTypeRegionsStale) {
+            return;
+        }
+        entryTypeRegionsStale = stale;
+
         var note = document.querySelector('[data-mi-stale-note]');
         if (note) {
             // Unhide BEFORE writing: a live region is not announced while it is
@@ -739,10 +782,14 @@
 
     // The second field layout. Deliberately does NOT re-enable the headshot
     // select when it is disabled: it renders disabled only while no people
-    // entry type resolves, and in that state a hidden input is carrying the
-    // saved handle. Enabling the select would post a second, competing value
-    // for the same setting — so the disabled state clears on save, exactly as
-    // the stale note promises for the rest of the screen.
+    // entry type resolves, and — ONLY when a handle was already saved — a
+    // hidden input is carrying it (the round-trip above personImageFieldHandle,
+    // guarded on settings.personImageFieldHandle). In the fresh-configuration
+    // case there is no saved handle and so no hidden input either; either way,
+    // enabling the select here would post a second, competing value for the
+    // same setting once one does exist — so the disabled state clears on save,
+    // exactly as the stale note promises for the rest of the screen, at the
+    // cost of one extra save the first time this is configured.
     wireCascade('peopleEntryTypeHandle', 'personImageFieldHandle', assetFieldsByType, 't');
 
     // Only the movie section/entry type, not the genre pair: the genre section

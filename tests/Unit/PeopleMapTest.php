@@ -58,3 +58,25 @@ it('reports emptiness', function () {
     expect(PeopleMap::fromArray([])->isEmpty())->toBeTrue();
     expect(PeopleMap::fromArray(['movieCast' => 'cast'])->isEmpty())->toBeFalse();
 });
+
+it('has an English translation entry for every role label PeopleMap and the optgroups advertise', function () {
+    // PeopleMap and Credit are deliberately Craft-free, so Plugin::roleOptions()
+    // translates each role label at the settings-render boundary with a DYNAMIC
+    // Craft::t('movie-importer', substr($role, ...)) key built straight off
+    // JOBS/DEPARTMENTS. Craft's |t (and Craft::t()) falls back to the source
+    // string on a miss, so a missing entry renders perfectly on an English site
+    // and is permanently untranslatable everywhere else — this plugin ships to a
+    // store where third parties write those locale files. Same failure mode,
+    // same reasoning, as MovieDetailTest's "has an English translation entry for
+    // every label mappablePaths() advertises".
+    $messages = require __DIR__ . '/../../src/translations/en/movie-importer.php';
+
+    $labels = [...PeopleMap::JOBS, ...PeopleMap::DEPARTMENTS, 'Cast', 'By job', 'By department'];
+
+    $missing = array_values(array_filter(
+        $labels,
+        static fn(string $label): bool => !array_key_exists($label, $messages),
+    ));
+
+    expect($missing)->toBe([]);
+});

@@ -43,6 +43,8 @@ return [
     'Person entry type' => 'Person entry type',
     'This entry type has no Entries fields. Add one to relate cast or crew.'
         => 'This entry type has no Entries fields. Add one to relate cast or crew.',
+    'The “{field}” field can’t relate entries from the “{section}” section, so people credited to it won’t be saved on import. Add that section to the field’s sources, or choose a different field or section.'
+        => 'The “{field}” field can’t relate entries from the “{section}” section, so people credited to it won’t be saved on import. Add that section to the field’s sources, or choose a different field or section.',
     'People per role' => 'People per role',
     'How many people each field receives. Applied per role, after duplicates are removed — a film’s crew runs to hundreds of credits, so this is what keeps an import to the names worth showing.'
         => 'How many people each field receives. Applied per role, after duplicates are removed — a film’s crew runs to hundreds of credits, so this is what keeps an import to the names worth showing.',

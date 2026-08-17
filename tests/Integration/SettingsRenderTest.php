@@ -348,6 +348,37 @@ it('renders the profile size select from the live TMDB configuration', function 
         ->and($html)->not->toContain('value="w45"');
 });
 
+it('warns when a mapped people field can’t relate entries from the people section', function () {
+    // Mirrors the genre region's canRelateToSection warning: an Entries field
+    // whose sources exclude the configured section silently fails to save its
+    // relation on import. mitest_genres is on mitest_movie (so it's offered as
+    // a people-role field too) but its sources are scoped to the GENRES section
+    // only (Seeder::run()), so mapping it to a role while peopleSectionId points
+    // at the PEOPLE section reproduces the mismatch without a dedicated field.
+    sr_configurePeople();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->peopleMap = [Seeder::GENRES_FIELD => 'cast'];
+
+    $html = sr_renderSettings();
+
+    $genresFieldName = Seeder::field(Seeder::GENRES_FIELD)->name;
+    $peopleSectionName = Craft::$app->getEntries()->getSectionByHandle(Seeder::PEOPLE_SECTION)->name;
+
+    expect($html)->toContain('can’t relate entries from the')
+        ->and($html)->toContain($genresFieldName)
+        ->and($html)->toContain($peopleSectionName);
+});
+
+it('does not warn when every mapped people field can relate to the people section', function () {
+    // Control for the test above: PEOPLE_CAST_FIELD is scoped to the people
+    // section itself (Seeder::run()), so mapping it produces no warning.
+    sr_configurePeople();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+
+    expect(sr_renderSettings())->not->toContain('can’t relate entries from the');
+});
+
 it('renders every people label with a straight-quoted translation category', function () {
     // Region-specific smoke check. TemplateTranslationCategoryTest covers this
     // repo-wide and is the real guard; this one fails inside the People
