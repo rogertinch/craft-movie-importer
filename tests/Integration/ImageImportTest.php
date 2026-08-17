@@ -182,13 +182,24 @@ it('imports poster, backdrop and logo in one pass with independent link rows', f
     // between $specs[TYPE_POSTER] and $specs[TYPE_LOGO] reproduces the exact
     // same two URLs, just attached to the wrong type. Pin all three sizes to
     // mutually distinct, group-valid values (each still a real size FakeTmdb's
-    // injectConfig() serves for that image type) so ANY pairwise path swap —
-    // poster<->backdrop, poster<->logo, or backdrop<->logo — changes the size
-    // half of the URL too and can't be masked this way.
+    // injectConfig() serves for that image type).
+    //
+    // 'original' is deliberately AVOIDED, not merely unused: TmdbConfig::imageUrl()
+    // only rewrites a requested size to 'original' when it is NOT in the target
+    // group's size list, and 'original' is a member of every group in this fixture
+    // (poster/backdrop/logo all list it) — so that fallback guard can never fire
+    // for it, and a size of 'original' survives a swap into any of the other two
+    // types unchanged. That is exactly what let a whole-entry swap of
+    // TYPE_BACKDROP <-> TYPE_LOGO (each type receiving the other's path AND size)
+    // produce a byte-identical URL set under the old 'w92'/'w300'/'original' choice
+    // — it passed while backdrop and logo images were actually swapped. w92/w300/w500
+    // have no such escape: w500 is not in backdrop_sizes (falls back to 'original'
+    // if handed to backdrop) and w92 is not in logo_sizes (same fallback if handed
+    // to logo), so every one of the six single-swap mutations below changes the URL set.
     $settings = Plugin::$plugin->getSettings();
     $settings->posterSize = 'w92';
     $settings->backdropSize = 'w300';
-    $settings->logoSize = 'original';
+    $settings->logoSize = 'w500';
 
     $map = [
         Seeder::IMG_POSTER_FIELD => LinkRecord::TYPE_POSTER,
@@ -232,16 +243,21 @@ it('imports poster, backdrop and logo in one pass with independent link rows', f
     // observable at all. Assert as a SET, not a sequence: request order
     // follows ImageMap::fromArray()->toArray()'s iteration, which is an
     // implementation detail this test does not mean to pin; set comparison
-    // is the right semantics for "these three requests happened". The three
-    // sizes set above are deliberately pairwise distinct, so pairing each
-    // type's own path with its own size is what discriminates ANY swap
-    // between two of the three types — exchanging two paths always changes
-    // at least one URL's size segment too, so the combined set can never
-    // land back on this same set for the wrong reason.
+    // is the right semantics for "these three requests happened".
+    //
+    // Proven by mutation, not assumed: all six ways of swapping two of the three
+    // $specs entries in ImportService.php — a path-only swap and a whole-entry
+    // (path+size) swap, for each of the three unordered pairs — were manually
+    // applied and each one changed this URL set, so each one fails this assertion.
+    // That includes the case the earlier 'w92'/'w300'/'original' version of this
+    // test MISSED: swapping the entire TYPE_BACKDROP and TYPE_LOGO entries (so each
+    // type gets the other's path AND size) used to produce a byte-identical set,
+    // because 'original' was one of the two sizes and is valid in every group —
+    // see the comment above where the sizes are set. w92/w300/w500 close that gap.
     expect(FakeImages::requestedUrls())->toEqualCanonicalizing([
         'https://img.test/w92/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg', // poster: posterPath + posterSize
         'https://img.test/w300/hZkgoQYus5vegHoetLkCJzb17zJ.jpg', // backdrop: backdropPath + backdropSize
-        'https://img.test/original/logo-en.png', // logo: logoPath() + logoSize
+        'https://img.test/w500/logo-en.png', // logo: logoPath() + logoSize
     ]);
 });
 
