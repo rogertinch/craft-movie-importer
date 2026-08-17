@@ -61,19 +61,29 @@ final class ImportMappingPolicy
     }
 
     /**
-     * Whether the given field may hold the genre relation — i.e. it is a
+     * Whether the given field may hold a relation to entries — i.e. it is a
      * relational field whose related element type is Entry (the Entries field,
-     * and any subclass). Consulted by both settings.twig (to filter the genre
-     * field dropdown) and ImportService::applyGenres().
+     * and any subclass). Consulted by settings.twig (to filter the genre and
+     * people field dropdowns) and by ImportService::applyGenres()/applyPeople().
      *
      * Keyed on BaseRelationField + elementType() rather than `instanceof
      * Entries` so it survives Craft 6's rename of craft\fields\Entries to
      * CraftCms\Cms\Field\Entries.
      */
-    public function isGenreMappable(FieldInterface $field): bool
+    public function isEntriesRelation(FieldInterface $field): bool
     {
         return $field instanceof BaseRelationField
             && $field::elementType() === Entry::class;
+    }
+
+    /**
+     * The genre relation's field rule, which is exactly the entries-relation
+     * rule. Kept as a named alias so the genre call sites and their tests read
+     * in their own vocabulary and did not have to churn when people arrived.
+     */
+    public function isGenreMappable(FieldInterface $field): bool
+    {
+        return $this->isEntriesRelation($field);
     }
 
     /**
@@ -84,7 +94,7 @@ final class ImportMappingPolicy
      */
     public function canRelateToSection(FieldInterface $field, Section $section): bool
     {
-        if (!$this->isGenreMappable($field)) {
+        if (!$this->isEntriesRelation($field)) {
             return false;
         }
 

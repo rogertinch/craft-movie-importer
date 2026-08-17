@@ -46,3 +46,24 @@ it('rejects relating when the field sources exclude the genres section (the revi
 it('rejects canRelateToSection for a non-genre field outright', function () {
     expect($this->policy->canRelateToSection(Seeder::field(Seeder::TEXT_FIELD), $this->genresSection))->toBeFalse();
 });
+
+it('accepts an Entries field as a relation target', function () {
+    $field = Seeder::field(Seeder::GENRES_FIELD);
+
+    expect((new ImportMappingPolicy())->isEntriesRelation($field))->toBeTrue();
+});
+
+it('rejects an Assets field as a relation target', function () {
+    $field = Seeder::field(Seeder::IMG_POSTER_FIELD);
+
+    expect((new ImportMappingPolicy())->isEntriesRelation($field))->toBeFalse();
+});
+
+it('keeps isGenreMappable as an alias of isEntriesRelation', function () {
+    $policy = new ImportMappingPolicy();
+
+    foreach ([Seeder::GENRES_FIELD, Seeder::IMG_POSTER_FIELD, Seeder::TEXT_FIELD] as $handle) {
+        $field = Seeder::field($handle);
+        expect($policy->isGenreMappable($field))->toBe($policy->isEntriesRelation($field));
+    }
+});
