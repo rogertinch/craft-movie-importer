@@ -1,11 +1,16 @@
 <?php
 
 use Craft;
+use craft\elements\Asset;
 use craft\elements\Entry;
+use craft\models\Section;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\records\LinkRecord;
 use tinch\movieimporter\services\PersonRelationService;
+use tinch\movieimporter\tests\Integration\Support\FakeImages;
+use tinch\movieimporter\tests\Integration\Support\FakeTmdb;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
+use tinch\movieimporter\tmdb\dto\Credit;
 use tinch\movieimporter\tmdb\dto\MovieDetail;
 
 // Synthetic TMDB person ids. Genre tests own 990001–990004; people take 991xxx
@@ -17,6 +22,23 @@ const PR_PITT = 991002;
 const PR_FINCHER = 991003;
 const PR_UHLS = 991004;
 const PR_PALAHNIUK = 991005;
+const PR_BROKEN = 991006;
+const PR_HEADSHOT = 991007;
+const PR_HEADSHOT_HEAL = 991008;
+
+// This file's own beforeEach/afterEach, matching ImageImportTest's idiom:
+// asset FILES do not roll back with the per-test DB transaction, only the
+// element rows do, and ImportService/AssetImportService both set
+// avoidFilenameConflicts — so a file left behind by an interrupted headshot
+// test would rename the next one "…-profile_1.png" and break a filename
+// assertion. Harmless for the tests in this file that never touch images.
+beforeEach(function () {
+    FakeImages::wipeUploads();
+});
+
+afterEach(function () {
+    FakeImages::wipeUploads();
+});
 
 function pr_settings(): Settings
 {
@@ -26,6 +48,67 @@ function pr_settings(): Settings
     $s->peopleLimit = 10;
     $s->personImageFieldHandle = null; // headshots covered separately
     return $s;
+}
+
+/** pr_settings() plus a mapped headshot field, for the headshot-specific tests below. */
+function pr_settingsWithHeadshot(): Settings
+{
+    $s = pr_settings();
+    $s->personImageFieldHandle = Seeder::HEADSHOT_FIELD;
+    $s->profileSize = 'w185';
+    return $s;
+}
+
+/**
+ * A PersonRelationService that counts calls to resolveOne(), the same idiom
+ * StatusControllerTest uses on BaseController::linkedEntries() — there is no
+ * query-log instrumentation available in this suite (see that test's own
+ * comment for why), so a protected seam plus an anonymous subclass is the
+ * reachable way to observe "was the DB round trip actually skipped".
+ */
+function pr_resolveOneCounting(): PersonRelationService
+{
+    return new class () extends PersonRelationService {
+        public int $resolveOneCalls = 0;
+
+        protected function resolveOne(
+            Credit $credit,
+            Section $section,
+            int $entryTypeId,
+            int $siteId,
+            Settings $settings,
+            array &$warnings,
+        ): ?int {
+            $this->resolveOneCalls++;
+
+            return parent::resolveOne($credit, $section, $entryTypeId, $siteId, $settings, $warnings);
+        }
+    };
+}
+
+/** Same idiom as pr_resolveOneCounting(), for saveHeadshotRelation(). */
+function pr_headshotSaveCounting(): PersonRelationService
+{
+    return new class () extends PersonRelationService {
+        public int $saveHeadshotRelationCalls = 0;
+
+        protected function saveHeadshotRelation(Entry $entry, string $fieldHandle, int $assetId): bool
+        {
+            $this->saveHeadshotRelationCalls++;
+
+            return parent::saveHeadshotRelation($entry, $fieldHandle, $assetId);
+        }
+    };
+}
+
+/** The one related asset on a field, as a saved Asset element — mirrors ImageImportTest's ii_relatedAsset(). */
+function pr_relatedAsset(int $entryId, string $fieldHandle): Asset
+{
+    $entry = Entry::find()->id($entryId)->status(null)->one();
+    $ids = $entry->getFieldValue($fieldHandle)->ids();
+    expect($ids)->toHaveCount(1);
+
+    return Asset::find()->id($ids[0])->status(null)->one();
 }
 
 function pr_site(): craft\models\Site
@@ -169,7 +252,10 @@ it('does NOT adopt a same-titled entry, and warns about the collision', function
 
     expect($created)->not->toBe((int)$existing->id);
     expect(pr_personCount('MI Fincher'))->toBe(2);
-    expect(implode(' ', $res->warnings))->toContain('MI Fincher');
+    // A fragment unique to the collision sentence, not just the person's name:
+    // 'MI Fincher' also appears in the create-failure warning text, so that
+    // alone would pass even if the collision branch never ran.
+    expect(implode(' ', $res->warnings))->toContain('Created a second');
 });
 
 it('recreates a person after the entry is hard-deleted', function () {
@@ -227,4 +313,201 @@ it('returns nothing for a role no credit matches', function () {
 
     expect($res->warnings)->toBe([]);
     expect($res->idsByHandle[Seeder::PEOPLE_WRITERS_FIELD] ?? [])->toBe([]);
+});
+
+it('calls resolveOne exactly once for a person filling two role slots, via the memo', function () {
+    // The memo's only real contribution is the round trip (resolveOne()'s own
+    // link-reuse lookup already guarantees one entry either way) — this pins
+    // that contribution directly, the thing the memo actually exists for.
+    $movie = MovieDetail::fromArray([
+        'id' => 991902,
+        'title' => 'Multi Counted',
+        'credits' => [
+            'cast' => [['id' => PR_FINCHER, 'name' => 'MI Fincher', 'order' => 0]],
+            'crew' => [['id' => PR_FINCHER, 'name' => 'MI Fincher', 'job' => 'Director', 'department' => 'Directing']],
+        ],
+    ]);
+
+    $svc = pr_resolveOneCounting();
+
+    $res = $svc->resolve(
+        $movie,
+        [Seeder::PEOPLE_CAST_FIELD => 'cast', Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director'],
+        pr_settings(),
+        pr_site(),
+    );
+
+    expect($res->idsByHandle[Seeder::PEOPLE_CAST_FIELD])
+        ->toBe($res->idsByHandle[Seeder::PEOPLE_DIRECTOR_FIELD]);
+    expect($svc->resolveOneCalls)->toBe(1);
+});
+
+it('memoises a failed resolve, attempting an unsaveable person in three role slots only once', function () {
+    // ??= treats a memoised null as unset and retries on every later slot —
+    // measured (per the review): an unsaveable person across three slots
+    // produced 3 identical warnings and 3 save attempts. array_key_exists()
+    // fixes that. The failure is forced deterministically via Craft's own
+    // base title rule (StringValidator max 255, vendor/craftcms/cms/src/base/
+    // Element.php) rather than anything person-specific, so it doesn't depend
+    // on how the seeded person entry type is configured.
+    //
+    // Asserted via the resolveOneCalls counter, NOT via warnings count: every
+    // failed attempt produces byte-identical warning text (same credit name
+    // every time), and Minor 8's array_unique() on the returned warnings
+    // collapses 3 identical strings down to 1 regardless of whether resolveOne
+    // ran once or three times — so a warnings-count assertion here would not
+    // actually discriminate the ??= bug (confirmed by reverting the fix: the
+    // warnings-based version of this assertion kept passing). The call
+    // counter is unaffected by that dedup and is the one signal that does.
+    $badName = str_repeat('A', 256);
+
+    $movie = MovieDetail::fromArray([
+        'id' => 991903,
+        'title' => 'Broken Person',
+        'credits' => [
+            'cast' => [['id' => PR_BROKEN, 'name' => $badName, 'order' => 0]],
+            'crew' => [
+                ['id' => PR_BROKEN, 'name' => $badName, 'job' => 'Director', 'department' => 'Directing'],
+                ['id' => PR_BROKEN, 'name' => $badName, 'job' => 'Screenplay', 'department' => 'Writing'],
+            ],
+        ],
+    ]);
+
+    $svc = pr_resolveOneCounting();
+
+    $res = $svc->resolve(
+        $movie,
+        [
+            Seeder::PEOPLE_CAST_FIELD => 'cast',
+            Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director',
+            Seeder::PEOPLE_WRITERS_FIELD => 'dept:Writing',
+        ],
+        pr_settings(),
+        pr_site(),
+    );
+
+    expect($res->idsByHandle[Seeder::PEOPLE_CAST_FIELD])->toBe([]);
+    expect($res->idsByHandle[Seeder::PEOPLE_DIRECTOR_FIELD])->toBe([]);
+    expect($res->idsByHandle[Seeder::PEOPLE_WRITERS_FIELD])->toBe([]);
+    expect($res->warnings)->toHaveCount(1); // still true, and still worth asserting — just not discriminating on its own
+    expect($svc->resolveOneCalls)->toBe(1);
+});
+
+it('reuses a linked person entry even when it has been disabled', function () {
+    // CLAUDE.md names this exact omission (a reuse lookup missing
+    // status(null)) as a known duplicate-creating bug class; no other fixture
+    // in this file disables a person, so nothing else pins it.
+    $svc = new PersonRelationService();
+    $map = [Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director'];
+
+    $first = $svc->resolve(pr_movie(), $map, pr_settings(), pr_site())
+        ->idsByHandle[Seeder::PEOPLE_DIRECTOR_FIELD][0];
+
+    $entry = Entry::find()->id($first)->status(null)->one();
+    $entry->enabled = false;
+    Craft::$app->getElements()->saveElement($entry);
+
+    $second = $svc->resolve(pr_movie(), $map, pr_settings(), pr_site())
+        ->idsByHandle[Seeder::PEOPLE_DIRECTOR_FIELD][0];
+
+    expect($second)->toBe($first);
+    expect(pr_personCount('MI Fincher'))->toBe(1);
+});
+
+it('does not re-save the person entry when the headshot relation is already correct', function () {
+    // The cost guard: AssetImportService::relate() returns an existing asset
+    // id cheaply on the second resolve (no download), but saveElement() on
+    // the person entry is not cheap and there can be up to 100 people, so the
+    // save itself must also be skipped once the field already relates it.
+    FakeTmdb::injectConfig();
+    FakeImages::inject(FakeImages::pngResponse());
+
+    $movie = MovieDetail::fromArray([
+        'id' => 991904,
+        'title' => 'Headshot Steady',
+        'credits' => [
+            'cast' => [],
+            'crew' => [[
+                'id' => PR_HEADSHOT,
+                'name' => 'MI Headshot',
+                'job' => 'Director',
+                'department' => 'Directing',
+                'profile_path' => '/mi-headshot.jpg',
+            ]],
+        ],
+    ]);
+    $map = [Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director'];
+    $settings = pr_settingsWithHeadshot();
+    $svc = pr_headshotSaveCounting();
+
+    $svc->resolve($movie, $map, $settings, pr_site());
+    expect($svc->saveHeadshotRelationCalls)->toBe(1);
+
+    // Second resolve: link-reuse finds the same person, and AssetImportService
+    // dedups to the same asset id. The IMAGE queue is left EMPTY on purpose —
+    // if dedup regressed, ImageDownloader would ask MockHandler for a response
+    // that isn't there and throw, which applyHeadshot's wrapping try/catch
+    // would turn into a warning rather than a test failure; the actual
+    // detector is the call count below, same caveat ImageImportTest's own
+    // dedup test documents.
+    FakeTmdb::injectConfig();
+    FakeImages::inject();
+
+    $svc->resolve($movie, $map, $settings, pr_site());
+
+    expect($svc->saveHeadshotRelationCalls)->toBe(1);
+});
+
+it('re-downloads the headshot after the asset is hard-deleted, even though the person entry survives', function () {
+    // Asymmetric with a failed lookup: hard-deleting the ASSET cascades away
+    // only the profile links row (elementId FK), not the person links row or
+    // the person entry — so this exercises the self-heal path specifically,
+    // not merely "a re-resolve still works".
+    FakeTmdb::injectConfig();
+    FakeImages::inject(FakeImages::pngResponse());
+
+    $movie = MovieDetail::fromArray([
+        'id' => 991905,
+        'title' => 'Headshot Heal',
+        'credits' => [
+            'cast' => [],
+            'crew' => [[
+                'id' => PR_HEADSHOT_HEAL,
+                'name' => 'MI Heal',
+                'job' => 'Director',
+                'department' => 'Directing',
+                'profile_path' => '/mi-heal.jpg',
+            ]],
+        ],
+    ]);
+    $map = [Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director'];
+    $settings = pr_settingsWithHeadshot();
+    $svc = new PersonRelationService();
+
+    $firstId = $svc->resolve($movie, $map, $settings, pr_site())
+        ->idsByHandle[Seeder::PEOPLE_DIRECTOR_FIELD][0];
+    $firstAssetId = (int)pr_relatedAsset($firstId, Seeder::HEADSHOT_FIELD)->id;
+
+    // Hard delete, not soft: the profile links row's elementId FK is ON
+    // DELETE CASCADE, which is what makes the deleted asset re-download
+    // rather than resurrect.
+    Craft::$app->getElements()->deleteElementById($firstAssetId, Asset::class, null, true);
+
+    expect(LinkRecord::find()
+        ->where(['tmdbId' => PR_HEADSHOT_HEAL, 'type' => LinkRecord::TYPE_PROFILE])->exists())
+        ->toBeFalse();
+    expect(LinkRecord::find()
+        ->where(['tmdbId' => PR_HEADSHOT_HEAL, 'type' => LinkRecord::TYPE_PERSON])->exists())
+        ->toBeTrue();
+
+    FakeTmdb::injectConfig();
+    FakeImages::inject(FakeImages::pngResponse());
+
+    $secondId = $svc->resolve($movie, $map, $settings, pr_site())
+        ->idsByHandle[Seeder::PEOPLE_DIRECTOR_FIELD][0];
+
+    expect($secondId)->toBe($firstId); // same person entry, not a duplicate
+
+    $secondAssetId = (int)pr_relatedAsset($secondId, Seeder::HEADSHOT_FIELD)->id;
+    expect($secondAssetId)->not->toBe($firstAssetId);
 });

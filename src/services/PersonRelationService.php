@@ -29,8 +29,15 @@ use yii\base\Component;
  * person into the links table permanently and relate them to every later film,
  * silently. A duplicate entry is visible, lands where an editor can see it, and
  * is fixable; a wrong binding is none of those.
+ *
+ * Not `final`, and `resolveOne()`/`saveHeadshotRelation()` are `protected`
+ * rather than `private`: `PersonRelationServiceTest` subclasses this to count
+ * calls to each, the same idiom `StatusControllerTest` uses on
+ * `BaseController::linkedEntries()` — there is no query-log instrumentation
+ * available in this suite (see that test for why). No subclass is intended
+ * outside tests.
  */
-final class PersonRelationService extends Component
+class PersonRelationService extends Component
 {
     use FlattensModelErrors;
 
@@ -47,6 +54,8 @@ final class PersonRelationService extends Component
         if ($roleByHandle === []) {
             return new PeopleResolution([], []);
         }
+
+        $siteId = $site->id;
 
         try {
             $section = $settings->peopleSectionId !== null
@@ -71,17 +80,51 @@ final class PersonRelationService extends Component
 
             $idsByHandle = [];
             $warnings = [];
+
             // One person can fill two role slots (measured: 2–8 people per film
-            // appear in both cast and crew). Memoise so they resolve to one
-            // entry and one round trip rather than being looked up per slot.
+            // appear in both cast and crew). Memoised per TMDB person id so a
+            // second role slot reuses the first slot's resolveOne() result
+            // rather than paying a second DB round trip — resolveOne() already
+            // returns the same entry id independent of the memo (its own
+            // links-row lookup guarantees that), so the memo's only real
+            // contribution here is that round trip, not correctness. Pinned by
+            // "calls resolveOne exactly once for a person filling two role
+            // slots" below.
+            //
+            // array_key_exists(), not ??=: a person whose resolveOne()
+            // legitimately returned null (couldn't be created) must be
+            // memoised as null too, or ??= treats the memoised null as unset
+            // and retries them on every later slot — up to peopleLimit (max
+            // 100) times, each producing an identical warning and an identical
+            // failed save attempt. The DECISION: a person who failed to
+            // resolve is consistently ABSENT from every slot, rather than
+            // inconsistently present in some. This also closes a correctness
+            // gap ??= had: if resolveOne() had created and linked the entry
+            // but then thrown before returning (e.g. from the headshot save,
+            // before the fix below), ??= would let a LATER slot succeed via
+            // link-reuse while an EARLIER slot recorded null — the same
+            // person present in one role field and silently absent from
+            // another. That specific throw is now caught inside resolveOne()
+            // itself (see applyHeadshot()'s call sites), but the memo still
+            // guards any other resolveOne() failure the same way.
             $memo = [];
 
             foreach ($roleByHandle as $handle => $role) {
                 $ids = [];
 
                 foreach ($movie->creditsForRole($role, $settings->peopleLimit) as $credit) {
-                    $id = $memo[$credit->personId]
-                        ??= $this->resolveOne($credit, $section, $entryTypeId, $site, $settings, $warnings);
+                    if (!array_key_exists($credit->personId, $memo)) {
+                        $memo[$credit->personId] = $this->resolveOne(
+                            $credit,
+                            $section,
+                            $entryTypeId,
+                            $siteId,
+                            $settings,
+                            $warnings,
+                        );
+                    }
+
+                    $id = $memo[$credit->personId];
 
                     if ($id !== null) {
                         $ids[] = $id;
@@ -91,7 +134,12 @@ final class PersonRelationService extends Component
                 $idsByHandle[$handle] = $ids;
             }
 
-            return new PeopleResolution($idsByHandle, $warnings);
+            // Dedup: some warnings (e.g. a misconfigured Assets field) fire
+            // identically for every person that hits them, and a film can have
+            // up to peopleLimit (max 100) credits — without this a single
+            // misconfiguration produces up to 100 identical lines in the queue
+            // log.
+            return new PeopleResolution($idsByHandle, array_values(array_unique($warnings)));
         } catch (Throwable $e) {
             return new PeopleResolution([], ["Could not resolve people: {$e->getMessage()}"]);
         }
@@ -100,24 +148,40 @@ final class PersonRelationService extends Component
     /**
      * @param list<string> $warnings passed by reference
      */
-    private function resolveOne(
+    protected function resolveOne(
         Credit $credit,
         Section $section,
         int $entryTypeId,
-        Site $site,
+        int $siteId,
         Settings $settings,
         array &$warnings,
     ): ?int {
-        $siteId = $site->id;
-
         try {
             // Reuse: a links row for this TMDB person id whose entry still
-            // exists. status(null) so a disabled entry still matches.
+            // exists. status(null) so a disabled entry still matches — without
+            // it a disabled person is treated as gone and a second, duplicate
+            // entry gets created for the same TMDB id (the same bug class
+            // ImportService's movie lookup guards against).
             $link = LinkRecord::forTmdbId($credit->personId, LinkRecord::TYPE_PERSON, $siteId);
 
             if ($link !== null) {
                 $existing = Entry::find()->id($link->elementId)->siteId($siteId)->status(null)->one();
                 if ($existing !== null) {
+                    // Self-heal on every resolve, not just at create time —
+                    // mirrors ImportService::import() running applyImages() on
+                    // both the create and update paths, which is what makes
+                    // "delete a poster, re-import, it comes back" true for
+                    // movie images. Without this: a failed create-time headshot
+                    // save is permanent; mapping personImageFieldHandle after
+                    // people already exist backfills nothing; and hard-deleting
+                    // a headshot ASSET (which cascades away only the profile
+                    // links row — the person row survives) never re-downloads.
+                    try {
+                        $this->applyHeadshot($existing, $credit, $settings, $siteId, $warnings);
+                    } catch (Throwable $e) {
+                        $warnings[] = "Could not update the headshot for “{$credit->name}”: {$e->getMessage()}";
+                    }
+
                     return (int)$existing->id;
                 }
             }
@@ -163,7 +227,17 @@ final class PersonRelationService extends Component
                     're-import may duplicate it.';
             }
 
-            $this->applyHeadshot($entry, $credit, $settings, $siteId, $warnings);
+            // Wrapped separately from the create/save above: without this, a
+            // throw from applyHeadshot() (e.g. the headshot's own saveElement()
+            // call) would propagate to this method's outer catch below and
+            // return null — vanishing a person who was, by this point, already
+            // created AND linked, from the slot that credited them while they
+            // still existed in the CP.
+            try {
+                $this->applyHeadshot($entry, $credit, $settings, $siteId, $warnings);
+            } catch (Throwable $e) {
+                $warnings[] = "Could not set the headshot for “{$credit->name}”: {$e->getMessage()}";
+            }
 
             return (int)$entry->id;
         } catch (Throwable $e) {
@@ -174,9 +248,20 @@ final class PersonRelationService extends Component
 
     /**
      * Downloads the person's TMDB headshot into the mapped Assets field on the
-     * person entry type. A null profile_path is skipped SILENTLY — measured
-     * 2026-08-17, 20 of Fight Club's 76 cast have none, so a warning here would
-     * be routine noise with no reader, exactly as decided for missing logos.
+     * person entry type, and relates it if the field doesn't already relate the
+     * resolved asset. Called from resolveOne() on BOTH the create path and the
+     * link-reuse path, so it doubles as the self-heal step — see the comment at
+     * the link-reuse call site for why that matters.
+     *
+     * A null profile_path is skipped SILENTLY — measured 2026-08-17, 20 of
+     * Fight Club's 76 cast have none, so a warning here would be routine noise
+     * with no reader, exactly as decided for missing logos.
+     *
+     * The save is skipped when the field already relates exactly the resolved
+     * asset id: AssetImportService::relate() already returns an existing asset
+     * id cheaply without re-downloading, but saveElement() on the person entry
+     * is not cheap and a film can have up to peopleLimit (max 100) credited
+     * people.
      *
      * @param list<string> $warnings passed by reference
      */
@@ -214,11 +299,26 @@ final class PersonRelationService extends Component
             return; // a warning was already recorded
         }
 
-        $entry->setFieldValue($settings->personImageFieldHandle, [$assetId]);
+        if ($entry->getFieldValue($settings->personImageFieldHandle)->ids() === [$assetId]) {
+            return; // already relates the resolved asset; nothing to save
+        }
 
-        if (!Craft::$app->getElements()->saveElement($entry)) {
+        if (!$this->saveHeadshotRelation($entry, $settings->personImageFieldHandle, $assetId)) {
             $warnings[] = "Saved the headshot for “{$credit->name}” but could not relate it: " .
                 implode('; ', $this->flattenErrors($entry->getErrors()));
         }
+    }
+
+    /**
+     * Persists the headshot relation. Its own seam rather than inlined into
+     * applyHeadshot(), so a test subclass can count calls to it and prove the
+     * cost guard above genuinely skips a redundant save — mirrors
+     * StatusControllerTest's linkedEntries() idiom.
+     */
+    protected function saveHeadshotRelation(Entry $entry, string $fieldHandle, int $assetId): bool
+    {
+        $entry->setFieldValue($fieldHandle, [$assetId]);
+
+        return Craft::$app->getElements()->saveElement($entry);
     }
 }
