@@ -34,6 +34,7 @@ final class Seeder
     public const GENRES_FIELD = 'mitest_genres';
     public const GENRES_FIELD_STAR = 'mitest_genres_star';
     public const GENRES_FIELD_OTHER = 'mitest_genres_other';
+    public const GENRES_FIELD_ALT = 'mitest_genres_alt';
 
     public const IMG_POSTER_FIELD = 'mitest_img_poster';
     public const IMG_BACKDROP_FIELD = 'mitest_img_backdrop';
@@ -79,6 +80,14 @@ final class Seeder
         $genresOther = self::ensureField(Entries::class, self::GENRES_FIELD_OTHER, 'Mitest Genres Other', [
             'sources' => ["section:{$moviesUid}"],
         ]);
+        // A SECOND field scoped to the genre section, mirroring GENRES_FIELD.
+        // Exists so relationMap can map more than one field to the genre role
+        // in one test — GENRES_FIELD alone can't prove "every mapped field",
+        // and GENRES_FIELD_OTHER's sources deliberately exclude the genre
+        // section so it can't stand in for this.
+        $genresAlt = self::ensureField(Entries::class, self::GENRES_FIELD_ALT, 'Mitest Genres Alt', [
+            'sources' => ["section:{$genreUid}"],
+        ]);
 
         $uploadsVolume = self::ensureUploadsVolume();
         $uploadSource = "volume:{$uploadsVolume->uid}";
@@ -99,7 +108,7 @@ final class Seeder
         ]);
 
         self::ensureFieldsOnType(self::MOVIES_TYPE, [
-            $textField, $assetsField, $genresField, $genresStar, $genresOther,
+            $textField, $assetsField, $genresField, $genresStar, $genresOther, $genresAlt,
             $imgPoster, $imgBackdrop, $imgLogo,
         ]);
 

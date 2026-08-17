@@ -42,6 +42,10 @@ final class SettingsReset
         $settings->peopleEntryTypeHandle = null;
         $settings->personImageFieldHandle = null;
         $settings->peopleLimit = 10;
+        // relationMap spans both groups, so both reset it. Clearing it in only
+        // one leaves the other able to leak a mapping across files — the exact
+        // failure this class was written for.
+        $settings->relationMap = [];
     }
 
     /**
@@ -56,5 +60,6 @@ final class SettingsReset
         $settings->genreSectionId = null;
         $settings->genreEntryTypeHandle = null;
         $settings->genreFieldHandle = null;
+        $settings->relationMap = [];
     }
 }

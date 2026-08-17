@@ -318,25 +318,42 @@ final class ImportService extends Component
         Settings $settings,
         ImportMappingPolicy $policy,
     ): array {
-        if ($settings->genreFieldHandle === null
+        $genreHandles = $settings->genreFields();
+
+        if ($genreHandles === []
             || $settings->genreSectionId === null
             || $settings->genreEntryTypeHandle === null) {
             return []; // genres not configured — nothing to do
         }
 
         $warnings = [];
-        $field = $this->resolveMappableField(
-            $entry->getFieldLayout(),
-            $settings->genreFieldHandle,
-            $policy->isEntriesRelation(...),
-            'genre relation',
-            'related entries',
-            $warnings,
-        );
-        if ($field === null) {
+        $fieldLayout = $entry->getFieldLayout();
+        $eligible = [];
+
+        // Filter to fields that exist and accept entries BEFORE resolving, so a
+        // stale mapping never creates genre entries for a field that will then
+        // be skipped — the same ordering applyPeople() uses.
+        foreach ($genreHandles as $handle) {
+            $field = $this->resolveMappableField(
+                $fieldLayout,
+                $handle,
+                $policy->isEntriesRelation(...),
+                'genre relation',
+                'related entries',
+                $warnings,
+            );
+
+            if ($field !== null) {
+                $eligible[] = $handle;
+            }
+        }
+
+        if ($eligible === []) {
             return $warnings;
         }
 
+        // Resolved once for the whole movie, then related to each eligible
+        // field: the genre entries are identical, only the relation differs.
         $resolution = (new GenreRelationService())->resolveIds($movie, $settings, $siteId);
         $warnings = array_merge($warnings, $resolution->warnings);
 
@@ -344,17 +361,16 @@ final class ImportService extends Component
             return $warnings;
         }
 
-        // Union merge: keep whatever's already related, add the resolved genres.
-        // getFieldValue() on a relational field returns an ElementQuery (empty
-        // on a new entry, the persisted relations on an update); ids() is the
-        // same read applyImages()'s setFieldValue([...]) pattern complements.
-        // status(null) is load-bearing: ElementQuery::normalizeValue() (called
-        // by getFieldValue() on a relational field) defaults to enabled-only,
-        // so without it a genre an editor hand-related but disabled is invisible
-        // here and setFieldValue() below silently deletes the relation.
-        $existingIds = array_map('intval', $entry->getFieldValue($settings->genreFieldHandle)->status(null)->ids());
-        $merged = array_values(array_unique([...$existingIds, ...$resolution->ids]));
-        $entry->setFieldValue($settings->genreFieldHandle, $merged);
+        foreach ($eligible as $handle) {
+            // Union merge: keep whatever's already related, add the resolved
+            // genres. status(null) is load-bearing —
+            // BaseRelationField::normalizeValue() builds this query with
+            // ElementQuery's enabled-only default, so without it a genre an
+            // editor hand-related but disabled is invisible here and
+            // setFieldValue() below silently deletes the relation.
+            $existingIds = array_map('intval', $entry->getFieldValue($handle)->status(null)->ids());
+            $entry->setFieldValue($handle, array_values(array_unique([...$existingIds, ...$resolution->ids])));
+        }
 
         return $warnings;
     }
@@ -376,7 +392,7 @@ final class ImportService extends Component
         Settings $settings,
         ImportMappingPolicy $policy,
     ): array {
-        $map = PeopleMap::fromArray($settings->peopleMap);
+        $map = PeopleMap::fromArray($settings->peopleRoles());
 
         if ($map->isEmpty()
             || $settings->peopleSectionId === null

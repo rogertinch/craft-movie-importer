@@ -2,6 +2,7 @@
 
 use craft\elements\Entry;
 use tinch\movieimporter\models\ImportResult;
+use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\records\LinkRecord;
 use tinch\movieimporter\services\ImportService;
@@ -176,6 +177,62 @@ it('records a warning but still creates the entry when a logo cannot be download
     expect(LinkRecord::find()->where([
         'tmdbId' => IS_TMDB_ID, 'type' => LinkRecord::TYPE_LOGO,
     ])->exists())->toBeFalse();
+});
+
+it('relates genres through relationMap rather than genreFieldHandle', function () {
+    $s = Plugin::$plugin->getSettings();
+    $s->genreSectionId = Seeder::genresSectionId();
+    $s->genreEntryTypeHandle = Seeder::genresEntryTypeHandle();
+    // No genreFieldHandle at all — the new key must stand on its own.
+    $s->relationMap = [Seeder::GENRES_FIELD => Settings::ROLE_GENRE];
+    FakeTmdb::inject(FakeTmdb::movieWithGenres([990101 => 'Zgenre One']));
+
+    $result = (new ImportService())->import(IS_TMDB_ID);
+
+    expect($result->status)->toBe(ImportResult::STATUS_CREATED);
+    expect($result->warnings)->toBe([]);
+
+    $entry = Entry::find()->id($result->elementId)->status(null)->one();
+    expect($entry->getFieldValue(Seeder::GENRES_FIELD)->status(null)->count())
+        ->toBeGreaterThan(0);
+});
+
+it('relates genres to every field mapped to the genre role', function () {
+    // relationMap, unlike the scalar genreFieldHandle it replaces, can carry
+    // more than one genre field. Honouring only the first would be silent.
+    $s = Plugin::$plugin->getSettings();
+    $s->genreSectionId = Seeder::genresSectionId();
+    $s->genreEntryTypeHandle = Seeder::genresEntryTypeHandle();
+    $s->relationMap = [
+        Seeder::GENRES_FIELD => Settings::ROLE_GENRE,
+        Seeder::GENRES_FIELD_ALT => Settings::ROLE_GENRE,
+    ];
+    FakeTmdb::inject(FakeTmdb::movieWithGenres([990101 => 'Zgenre One', 990102 => 'Zgenre Two']));
+
+    $result = (new ImportService())->import(IS_TMDB_ID);
+    $entry = Entry::find()->id($result->elementId)->status(null)->one();
+
+    $primary = $entry->getFieldValue(Seeder::GENRES_FIELD)->status(null)->ids();
+    $secondary = $entry->getFieldValue(Seeder::GENRES_FIELD_ALT)->status(null)->ids();
+
+    expect($primary)->not->toBeEmpty();
+    // Same resolved genre entries in both fields — resolved once, related twice.
+    expect(array_values($secondary))->toEqualCanonicalizing(array_values($primary));
+});
+
+it('still relates genres for an install that only has the legacy key', function () {
+    $s = Plugin::$plugin->getSettings();
+    $s->genreSectionId = Seeder::genresSectionId();
+    $s->genreEntryTypeHandle = Seeder::genresEntryTypeHandle();
+    $s->relationMap = [];
+    $s->genreFieldHandle = Seeder::GENRES_FIELD;
+    FakeTmdb::inject(FakeTmdb::movieWithGenres([990101 => 'Zgenre One']));
+
+    $result = (new ImportService())->import(IS_TMDB_ID);
+    $entry = Entry::find()->id($result->elementId)->status(null)->one();
+
+    expect($entry->getFieldValue(Seeder::GENRES_FIELD)->status(null)->count())
+        ->toBeGreaterThan(0);
 });
 
 it('leaves the logo field empty and warns nothing when the film has no logos', function () {
