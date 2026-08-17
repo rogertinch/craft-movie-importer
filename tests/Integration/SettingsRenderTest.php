@@ -393,6 +393,27 @@ it('does not warn when every mapped people field can relate to the people sectio
     expect(sr_renderSettings())->not->toContain('can’t relate entries from the “' . $peopleSectionName . '”');
 });
 
+it('does not warn about a people field whose role was left blank, even if mis-scoped', function () {
+    // Same reproduction as the warning test above — mitest_genres is a valid
+    // Entries-relation field on the movie type but its sources are scoped to
+    // the GENRES section only, so mapping it to a role while peopleSectionId
+    // points at the PEOPLE section is a genuine mis-scope. The difference is
+    // the role: '' is exactly what the role <select>'s blank option ('—')
+    // posts for a field the developer chose not to map. settings.twig's
+    // warning loop read settings.peopleMap raw and only checked the FIELD,
+    // never the role, so an intentionally-unmapped field rendered the same
+    // "can't relate" warning as a genuinely mapped, mis-scoped one — five
+    // warnings for two real mappings, measured live in the CP.
+    sr_configurePeople();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->peopleMap = [Seeder::GENRES_FIELD => ''];
+
+    $html = sr_renderSettings();
+
+    $peopleSectionName = Craft::$app->getEntries()->getSectionByHandle(Seeder::PEOPLE_SECTION)->name;
+    expect($html)->not->toContain('can’t relate entries from the “' . $peopleSectionName . '”');
+});
+
 it('renders every people label with a straight-quoted translation category', function () {
     // Region-specific smoke check. TemplateTranslationCategoryTest covers this
     // repo-wide and is the real guard; this one fails inside the People
