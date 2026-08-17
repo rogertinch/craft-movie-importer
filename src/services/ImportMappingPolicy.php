@@ -66,6 +66,11 @@ final class ImportMappingPolicy
      * and any subclass). Consulted by settings.twig (to filter the genre and
      * people field dropdowns) and by ImportService::applyGenres()/applyPeople().
      *
+     * Genres and people share this rule exactly, so they share this method
+     * rather than one of them getting a differently-named alias for it — the
+     * call sites keep their own vocabulary in the warning nouns
+     * resolveMappableField() takes ('genre relation', 'people relation').
+     *
      * Keyed on BaseRelationField + elementType() rather than `instanceof
      * Entries` so it survives Craft 6's rename of craft\fields\Entries to
      * CraftCms\Cms\Field\Entries.
@@ -74,16 +79,6 @@ final class ImportMappingPolicy
     {
         return $field instanceof BaseRelationField
             && $field::elementType() === Entry::class;
-    }
-
-    /**
-     * The genre relation's field rule, which is exactly the entries-relation
-     * rule. Kept as a named alias so the genre call sites and their tests read
-     * in their own vocabulary and did not have to churn when people arrived.
-     */
-    public function isGenreMappable(FieldInterface $field): bool
-    {
-        return $this->isEntriesRelation($field);
     }
 
     /**

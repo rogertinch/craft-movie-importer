@@ -74,7 +74,7 @@ final class ImportService extends Component
         }
 
         $siteId = $primarySite->id;
-        $link = $this->findLink($tmdbId, $siteId);
+        $link = LinkRecord::forTmdbId($tmdbId, LinkRecord::TYPE_MOVIE, $siteId);
 
         // status(null) is load-bearing: new entries are created disabled, and
         // ElementQuery defaults to enabled-only. Without it the update path
@@ -134,7 +134,7 @@ final class ImportService extends Component
             );
         }
 
-        if (!$this->writeLink($tmdbId, (int)$entry->id, $siteId, $link)) {
+        if (!LinkRecord::write($tmdbId, (int)$entry->id, LinkRecord::TYPE_MOVIE, $siteId, $link)) {
             return ImportResult::failed(
                 "Saved entry {$entry->id} but could not record its TMDB link. " .
                 'Re-importing this movie would create a duplicate.',
@@ -235,21 +235,6 @@ final class ImportService extends Component
         return null;
     }
 
-    private function findLink(int $tmdbId, int $siteId, string $type = LinkRecord::TYPE_MOVIE): ?LinkRecord
-    {
-        return LinkRecord::forTmdbId($tmdbId, $type, $siteId);
-    }
-
-    private function writeLink(
-        int $tmdbId,
-        int $elementId,
-        int $siteId,
-        ?LinkRecord $existing,
-        string $type = LinkRecord::TYPE_MOVIE,
-    ): bool {
-        return LinkRecord::write($tmdbId, $elementId, $type, $siteId, $existing);
-    }
-
     /**
      * Downloads mapped poster/backdrop/logo images and relates them to the
      * entry. Images are downloaded once: a links row (type poster/backdrop/logo)
@@ -284,12 +269,12 @@ final class ImportService extends Component
             ],
         ];
 
+        $assets = new AssetImportService();
+
         // ImageMap filters the raw settings to known types (poster/backdrop/logo),
         // so $specs[$type] below is always defined — no stale-type guard needed.
         // That invariant is why a new image type must be added to BOTH ImageMap::types()
         // and $specs above; adding it to only the former reaches this line undefined.
-        $assets = new AssetImportService();
-
         foreach (ImageMap::fromArray($settings->imageMap)->toArray() as $handle => $type) {
             $spec = $specs[$type];
             if ($spec['path'] === null) {
@@ -343,7 +328,7 @@ final class ImportService extends Component
         $field = $this->resolveMappableField(
             $entry->getFieldLayout(),
             $settings->genreFieldHandle,
-            $policy->isGenreMappable(...),
+            $policy->isEntriesRelation(...),
             'genre relation',
             'related entries',
             $warnings,
