@@ -200,3 +200,28 @@ it('imports poster, backdrop and logo in one pass with independent link rows', f
     // Three distinct assets, not one asset related three times.
     expect(array_unique($assetIds))->toHaveCount(3);
 });
+
+it('warns and cleans up the temp file when the field has no upload location', function () {
+    // mitest_poster is seeded WITHOUT a defaultUploadLocationSource, so
+    // resolveDynamicPathToFolderId() throws InvalidFsException. SeederTest pins
+    // that, so this test cannot start passing because the field changed.
+    Plugin::$plugin->getSettings()->imageMap = [Seeder::ASSETS_FIELD => 'poster'];
+    FakeImages::inject(new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()));
+
+    $before = glob(sys_get_temp_dir() . '/tmdb-img-*') ?: [];
+
+    $result = (new ImportService())->import(II_TMDB_ID);
+
+    // The phase-3 rule every later phase inherited: an image problem is a
+    // warning, never an import failure.
+    expect($result->status)->toBe(ImportResult::STATUS_CREATED);
+    expect(implode(' | ', $result->warnings))->toContain('no resolvable upload location');
+    expect(LinkRecord::find()
+        ->where(['tmdbId' => II_TMDB_ID, 'type' => LinkRecord::TYPE_POSTER])->exists())
+        ->toBeFalse();
+
+    // The download SUCCEEDED before the folder lookup failed, so a temp file
+    // existed. downloadAndCreateAsset()'s finally block must have unlinked it —
+    // real logic that nothing else in either suite executes.
+    expect(glob(sys_get_temp_dir() . '/tmdb-img-*') ?: [])->toBe($before);
+});
