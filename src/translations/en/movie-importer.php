@@ -6,11 +6,26 @@ return [
     'Destination section' => 'Destination section',
     'Entry type' => 'Entry type',
     'Field mapping' => 'Field mapping',
+    'Each row below is one of your fields — choose which TMDB value fills it. A mapped field is refreshed from TMDB on every import, overwriting what is there; a field left on “—” is never touched.'
+        => 'Each row below is one of your fields — choose which TMDB value fills it. A mapped field is refreshed from TMDB on every import, overwriting what is there; a field left on “—” is never touched.',
     'Select a section to configure field mapping.' => 'Select a section to configure field mapping.',
     'Select an entry type to configure field mapping.' => 'Select an entry type to configure field mapping.',
     'The saved entry type no longer exists in this section. Choose an entry type above to configure field mapping.'
         => 'The saved entry type no longer exists in this section. Choose an entry type above to configure field mapping.',
     'Use an environment variable reference such as {example}.' => 'Use an environment variable reference such as {example}.',
+
+    // ---------------------------------------------------------------------
+    // Image mapping
+    // ---------------------------------------------------------------------
+    'Each row below is one of your Assets fields — choose which image it receives. Each image downloads once into that field’s own upload location and is reused on re-import.'
+        => 'Each row below is one of your Assets fields — choose which image it receives. Each image downloads once into that field’s own upload location and is reused on re-import.',
+
+    // ---------------------------------------------------------------------
+    // Genre mapping. The one region whose rows run TMDB -> your field rather
+    // than your field -> TMDB, hence the instructions calling out the
+    // direction explicitly.
+    // ---------------------------------------------------------------------
+    'Which of your Entries fields holds the relation' => 'Which of your Entries fields holds the relation',
 
     // Labels for MovieDetail::mappablePaths(), translated in settings.twig because
     // MovieDetail is Craft-free and can't call Craft::t() itself. MovieDetailTest
@@ -35,8 +50,8 @@ return [
     // People mapping
     // ---------------------------------------------------------------------
     'People mapping' => 'People mapping',
-    'Import a movie’s cast and crew as related entries. People are found-or-created in the section below and related to the movie through Entries fields on its entry type — one role per field, so a cast field and a director field are two separate mappings. Roles you don’t configure are simply skipped.'
-        => 'Import a movie’s cast and crew as related entries. People are found-or-created in the section below and related to the movie through Entries fields on its entry type — one role per field, so a cast field and a director field are two separate mappings. Roles you don’t configure are simply skipped.',
+    'Each row below is one of your Entries fields — choose which credits it receives. People are found-or-created in the section below, one role per field, so a cast field and a director field are two separate mappings. Roles you don’t configure are simply skipped.'
+        => 'Each row below is one of your Entries fields — choose which credits it receives. People are found-or-created in the section below, one role per field, so a cast field and a director field are two separate mappings. Roles you don’t configure are simply skipped.',
     'A person is matched by their TMDB person id, never by name. An entry this plugin has not imported is never adopted, so if someone with the same name already exists a second entry is created rather than reusing it — two different people really can share a name, and a wrong match would quietly follow that person onto every film imported afterwards.'
         => 'A person is matched by their TMDB person id, never by name. An entry this plugin has not imported is never adopted, so if someone with the same name already exists a second entry is created rather than reusing it — two different people really can share a name, and a wrong match would quietly follow that person onto every film imported afterwards.',
     'People section' => 'People section',

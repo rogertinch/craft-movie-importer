@@ -54,6 +54,49 @@ it('renders the settings template without error', function () {
     expect(strlen($html))->toBeGreaterThan(0);
 });
 
+// ---------------------------------------------------------------------------
+// Mapping-direction copy
+// ---------------------------------------------------------------------------
+//
+// Field mapping, Image mapping and People mapping all read "your field ->
+// TMDB value": each region loops the entry type's own fields and offers TMDB
+// values as the dropdown. Genre mapping is the one region that runs the other
+// way — a single literal "Genre field" select whose options are the
+// developer's own field handles, i.e. "TMDB -> your field". Nothing on
+// screen said so until this fix, and it was invisible whenever a field's
+// name happened to match its mapped value. These pin the one-line direction
+// statement each region now carries, matching how THAT region's rows
+// actually read — see settings.twig's Field/Image/People mapping intro
+// paragraphs and the Genre field select's `instructions`.
+
+it('states the field-mapping direction: your field, choose the TMDB value', function () {
+    expect(sr_renderSettings())->toContain(
+        'Each row below is one of your fields — choose which TMDB value fills it.',
+    );
+});
+
+it('states the image-mapping direction: your Assets field, choose the image', function () {
+    expect(sr_renderSettings())->toContain(
+        'Each row below is one of your Assets fields — choose which image it receives.',
+    );
+});
+
+it('states the people-mapping direction: your Entries field, choose the credits', function () {
+    expect(sr_renderSettings())->toContain(
+        'Each row below is one of your Entries fields — choose which credits it receives.',
+    );
+});
+
+it('labels the inverted Genre field select with which of your fields holds the relation', function () {
+    // Genre mapping is a single scalar setting (genreFieldHandle), not a
+    // per-field map, so its region can't be flipped to match the other
+    // three — it stays "Genre field" -> your field handles. This asserts the
+    // `instructions` slot that now names the direction explicitly instead.
+    expect(sr_renderSettings())->toContain(
+        'Which of your Entries fields holds the relation',
+    );
+});
+
 it('registers a typesBySection map keyed by real section ids, not array_merge-reindexed integers', function () {
     sr_renderSettings();
 

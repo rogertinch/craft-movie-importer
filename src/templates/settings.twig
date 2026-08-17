@@ -99,7 +99,7 @@
    the never-destroy guarantee in the same breath, because "leave it blank" is
    the question this screen actually raises. Genre mapping had a paragraph and
    the two core sections had nothing. #}
-<p class="light mi-measure">{{ "Choose which TMDB value fills each of your fields. A mapped field is refreshed from TMDB on every import, overwriting what is there; a field left on “—” is never touched."|t('movie-importer') }}</p>
+<p class="light mi-measure">{{ "Each row below is one of your fields — choose which TMDB value fills it. A mapped field is refreshed from TMDB on every import, overwriting what is there; a field left on “—” is never touched."|t('movie-importer') }}</p>
 
 {# Resolve the saved entry type (if any) up front so the same variable drives
    both the explanatory copy below and the mapping loop — the two used to be
@@ -193,7 +193,7 @@
 
 <h2>{{ "Image mapping"|t('movie-importer') }}</h2>
 
-<p class="light mi-measure">{{ "Choose which Assets field receives the poster, which receives the backdrop, and which receives the logo. Each image downloads once into that field’s own upload location and is reused on re-import."|t('movie-importer') }}</p>
+<p class="light mi-measure">{{ "Each row below is one of your Assets fields — choose which image it receives. Each image downloads once into that field’s own upload location and is reused on re-import."|t('movie-importer') }}</p>
 
 {# imageTypeOptions is passed in from Plugin::settingsHtml(); its values come
    from ImageMap, the single source of truth for the poster/backdrop/logo
@@ -326,6 +326,7 @@
 
 {{ forms.selectField({
     label: "Genre field"|t('movie-importer'),
+    instructions: "Which of your Entries fields holds the relation"|t('movie-importer'),
     id: 'genreFieldHandle',
     name: 'genreFieldHandle',
     options: genreFieldOptions,
@@ -376,7 +377,7 @@
 
 <h2>{{ "People mapping"|t('movie-importer') }}</h2>
 
-<p class="light mi-measure">{{ "Import a movie’s cast and crew as related entries. People are found-or-created in the section below and related to the movie through Entries fields on its entry type — one role per field, so a cast field and a director field are two separate mappings. Roles you don’t configure are simply skipped."|t('movie-importer') }}</p>
+<p class="light mi-measure">{{ "Each row below is one of your Entries fields — choose which credits it receives. People are found-or-created in the section below, one role per field, so a cast field and a director field are two separate mappings. Roles you don’t configure are simply skipped."|t('movie-importer') }}</p>
 
 {# .readable, or Craft's note styling never lands — see the stale note above.
    .note.tip rather than a bare .note: Craft styles .note:not(.tip):not(.warning)
