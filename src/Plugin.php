@@ -8,11 +8,10 @@ use craft\base\Plugin as BasePlugin;
 use craft\events\RegisterUrlRulesEvent;
 use craft\web\UrlManager;
 use tinch\movieimporter\models\ImageMap;
-use tinch\movieimporter\models\PeopleMap;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\ImportMappingPolicy;
 use tinch\movieimporter\services\ImportService;
-use tinch\movieimporter\tmdb\dto\Credit;
+use tinch\movieimporter\services\MappingOptionsBuilder;
 use tinch\movieimporter\tmdb\dto\MovieDetail;
 use tinch\movieimporter\tmdb\ImageDownloader;
 use tinch\movieimporter\tmdb\TmdbClient;
@@ -151,58 +150,10 @@ class Plugin extends BasePlugin
                 ['label' => Craft::t('movie-importer', 'Backdrop'), 'value' => ImageMap::TYPE_BACKDROP],
                 ['label' => Craft::t('movie-importer', 'Logo'), 'value' => ImageMap::TYPE_LOGO],
             ],
-            'roleOptions' => self::roleOptions(),
+            // settings.twig still reads this directly until Task 4 rewrites
+            // the People-mapping call site onto MappingOptionsBuilder's table
+            // builder; see creditRoleOptions()'s own docblock.
+            'roleOptions' => (new MappingOptionsBuilder())->creditRoleOptions(),
         ]);
-    }
-
-    /**
-     * The credit-role vocabulary the People region's per-field <select> offers,
-     * in Craft's optgroup-flavoured options shape (an entry carrying `optgroup`
-     * opens a group — see _includes/forms/select.twig).
-     *
-     * Built by walking PeopleMap::roles() rather than PeopleMap::JOBS and
-     * ::DEPARTMENTS directly, for the same reason imageTypeOptions takes its
-     * values from ImageMap: roles() is the list PeopleMap::fromArray()
-     * validates against, so deriving the UI from it makes "offered" and
-     * "accepted" the same set by construction. A role offered here but rejected
-     * there would be silently dropped on save; a role accepted there but never
-     * offered would be unreachable.
-     *
-     * Only the labels live here. The values stay Credit's own prefixed strings,
-     * because those are compared verbatim against TMDB's job and department
-     * names by Credit::matchesRole().
-     *
-     * @return list<array<string, string>>
-     */
-    private static function roleOptions(): array
-    {
-        $cast = [];
-        $jobs = [];
-        $departments = [];
-
-        foreach (PeopleMap::roles() as $role) {
-            if ($role === Credit::ROLE_CAST) {
-                $cast[] = ['label' => Craft::t('movie-importer', 'Cast'), 'value' => $role];
-            } elseif (str_starts_with($role, Credit::JOB_PREFIX)) {
-                $jobs[] = [
-                    'label' => Craft::t('movie-importer', substr($role, strlen(Credit::JOB_PREFIX))),
-                    'value' => $role,
-                ];
-            } elseif (str_starts_with($role, Credit::DEPT_PREFIX)) {
-                $departments[] = [
-                    'label' => Craft::t('movie-importer', substr($role, strlen(Credit::DEPT_PREFIX))),
-                    'value' => $role,
-                ];
-            }
-        }
-
-        return [
-            ['optgroup' => Craft::t('movie-importer', 'Cast')],
-            ...$cast,
-            ['optgroup' => Craft::t('movie-importer', 'By job')],
-            ...$jobs,
-            ['optgroup' => Craft::t('movie-importer', 'By department')],
-            ...$departments,
-        ];
     }
 }
