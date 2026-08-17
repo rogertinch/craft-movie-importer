@@ -1,5 +1,6 @@
 <?php
 
+use craft\db\Query;
 use craft\fields\Assets;
 use craft\fields\Entries;
 use craft\fields\PlainText;
@@ -65,6 +66,25 @@ it('creates the uploads volume with a root folder', function () {
     // path is always read back as null, never the literal empty string
     // (verified against the testsite's pre-existing volumes too).
     expect($root->path)->toBeEmpty();
+});
+
+it('persists the filesystem to the projectconfig table, not just in-memory state', function () {
+    // getFilesystemByHandle() above would pass even if ensureUploadsVolume()
+    // regressed to guarding on the volume alone (Seeder.php's own comment
+    // documents that trap): craft\services\Fs reads getAllFilesystems() off
+    // the in-memory project-config tree, and that tree is populated the
+    // moment saveFilesystem() runs, independent of whether it was ever
+    // written to the `projectconfig` DB table. The DB table is only reachable
+    // in this console-bootstrap harness because Seeder calls
+    // saveModifiedConfigData() explicitly — EVENT_AFTER_REQUEST never fires
+    // here. Only a query against that table, not the service, can catch a
+    // regression of the original cross-process bug: the filesystem existing
+    // for the rest of this one process while being silently gone on the
+    // next boot.
+    expect((new Query())
+        ->from('projectconfig')
+        ->where(['path' => 'fs.mitest_uploads.type'])
+        ->exists())->toBeTrue();
 });
 
 it('resolves the uploads path to an absolute directory', function () {

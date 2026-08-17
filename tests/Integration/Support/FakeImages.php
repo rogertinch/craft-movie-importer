@@ -5,6 +5,7 @@ namespace tinch\movieimporter\tests\Integration\Support;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\tmdb\ImageDownloader;
@@ -19,18 +20,49 @@ use tinch\movieimporter\tmdb\ImageDownloader;
 final class FakeImages
 {
     /**
+     * Captured by Guzzle's history middleware on the last inject()ed client.
+     * MockHandler discards the request it was asked to serve — it only ever
+     * looks at the response queue — so this is the ONLY place the requested
+     * URL (and therefore which TMDB path/size the caller resolved for each
+     * image type) is observable at all.
+     *
+     * @var list<\GuzzleHttp\Psr7\Request>
+     */
+    private static array $history = [];
+
+    /**
      * A response QUEUE rather than a single response, for two reasons: one
      * import can download three images, and the dedup test relies on an EMPTY
      * queue throwing when the code asks for a download it should not have made.
      */
     public static function inject(Response ...$responses): void
     {
-        $client = new Client(['handler' => HandlerStack::create(new MockHandler($responses))]);
+        // Reset per call, not per test, so a test that injects twice (e.g. the
+        // dedup re-import) can still isolate the second batch of requests.
+        self::$history = [];
+
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $stack->push(Middleware::history(self::$history));
+        $client = new Client(['handler' => $stack]);
 
         // Private since PHP 8.1 needs no setAccessible() — that call is itself
         // deprecated on 8.5. Same approach as FakeTmdb.
         (new \ReflectionProperty(Plugin::class, 'imageDownloader'))
             ->setValue(Plugin::$plugin, new ImageDownloader($client));
+    }
+
+    /**
+     * The URL of every request made since the last inject() call, in request
+     * order. This is what lets a test tell posterPath/posterSize apart from
+     * backdropPath/backdropSize — the asset filename and links row are both
+     * keyed by $type, not by which TMDB field or setting supplied the value,
+     * so a swap between two types is otherwise invisible to every assertion.
+     *
+     * @return list<string>
+     */
+    public static function requestedUrls(): array
+    {
+        return array_map(static fn($tx) => (string)$tx['request']->getUri(), self::$history);
     }
 
     /**

@@ -42,6 +42,13 @@ beforeEach(function () {
 
 afterEach(function () {
     FakeImages::wipeUploads();
+
+    // Settings is a singleton whose mutations aren't rolled back with the
+    // DB transaction (ii_configure()'s comment above says the same for the
+    // rest of it) — reset imageMap so a later test-file run doesn't inherit
+    // a mapping this file set, on top of the suite's pre-existing order
+    // dependence around defaultSectionId/imageMap in other files.
+    Plugin::$plugin->getSettings()->imageMap = [];
 });
 
 /** The one related asset on a field, as a saved Asset element. */
@@ -111,9 +118,12 @@ it('reuses the existing asset on re-import instead of downloading again', functi
 
     // The TMDB queue from beforeEach is spent, so re-arm it — but leave the
     // IMAGE queue EMPTY on purpose. If dedup regressed, ImageDownloader asks
-    // MockHandler for a response that isn't there and it throws, failing this
-    // test loudly. A dedup test that leaves a response queued passes whether or
-    // not dedup works.
+    // MockHandler for a response that isn't there and it throws — but
+    // ImportService.php:356 catches Throwable and turns that into a warning
+    // rather than letting it propagate, so the actual detector is
+    // `expect($second->warnings)->toBe([])` below, not a thrown exception
+    // reaching this test. A dedup test that leaves a response queued passes
+    // whether or not dedup works.
     FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
     FakeTmdb::injectConfig();
     FakeImages::inject();
@@ -199,6 +209,23 @@ it('imports poster, backdrop and logo in one pass with independent link rows', f
 
     // Three distinct assets, not one asset related three times.
     expect(array_unique($assetIds))->toHaveCount(3);
+
+    // The asset filename and links row are both keyed by $type alone, so
+    // neither can tell posterPath/posterSize apart from backdropPath/
+    // backdropSize if ImportService's $specs table paired the wrong path
+    // with the wrong size (or the wrong type altogether) — the requested
+    // URL is the only place that assignment is observable at all. Assert
+    // as a SET, not a sequence: request order follows ImageMap::fromArray()
+    // ->toArray()'s iteration, which is an implementation detail this test
+    // does not mean to pin. Pairing each type's own path with its own size
+    // is what discriminates a poster<->backdrop swap of either kind — poster
+    // and logo happen to share w500, but a swapped poster/backdrop path
+    // still carries the other's size, so the combined URL never matches.
+    expect(FakeImages::requestedUrls())->toEqualCanonicalizing([
+        'https://img.test/w500/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg', // poster: posterPath + posterSize
+        'https://img.test/w300/hZkgoQYus5vegHoetLkCJzb17zJ.jpg', // backdrop: backdropPath + backdropSize
+        'https://img.test/w500/logo-en.png', // logo: logoPath() + logoSize
+    ]);
 });
 
 it('warns and cleans up the temp file when the field has no upload location', function () {
