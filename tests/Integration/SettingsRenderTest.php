@@ -138,7 +138,7 @@ it('offers Logo as an image mapping target', function () {
     // ('round-trips a saved logo mapping while no entry type resolves'
     // below). Found 2026-08-17 while adding Task 10's people-import tests:
     // resolving the entry type alone was not enough — the testsite's real
-    // persisted project config carries movieMap => ['movieLogo' => 'logo']
+    // persisted project config carries imageMap => ['movieLogo' => 'logo']
     // (movieLogo is not on mitest_movie), so settings.twig:234-239 still
     // emits `value="logo"` via the hidden input even with a resolved entry
     // type. Without imageMap = [] here, the assertion passes even against a
