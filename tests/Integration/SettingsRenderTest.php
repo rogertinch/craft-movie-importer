@@ -15,6 +15,18 @@ function sr_renderSettings(): string
 }
 
 beforeEach(function () {
+    // Plugin::$plugin->getSettings() is a singleton (see SettingsReset's
+    // docblock): the per-test DB transaction rolls back rows, not this
+    // in-memory object, so whatever the last-run test anywhere in the suite
+    // left on it is what THIS test starts from. Reset every group another
+    // file is known to mutate — genres and people — so this file's
+    // assertions can't accidentally pass or fail on a leaked mapping from
+    // ImportServiceTest/ImageImportTest/PeopleImportTest/GenreRelationServiceTest/
+    // PersonRelationServiceTest depending on suite execution order. Tests below
+    // that need a specific genre/people state set it themselves, after this runs.
+    SettingsReset::genres(Plugin::$plugin->getSettings());
+    SettingsReset::people(Plugin::$plugin->getSettings());
+
     // Prime the TMDB /configuration cache so settingsHtml()'s sizes() lookup is
     // offline and deterministic (key + shape per TmdbConfig::config()). Even if
     // this drifted, settingsHtml() catches a failure and falls back — the render
@@ -379,12 +391,12 @@ it('does not warn when every mapped people field can relate to the people sectio
 
     // The genre region's canRelateToSection warning shares the exact same
     // "can’t relate entries from the …" wording (settings.twig lines 367 and
-    // 490), and nothing in this file resets genreSectionId/genreEntryTypeHandle/
-    // genreFieldHandle between tests — so under a shuffled run order this
-    // control could pass or fail on a warning the GENRE region emitted, which
-    // proves nothing about the people region this test names. Reset it
-    // explicitly rather than relying on execution order.
-    SettingsReset::genres($settings);
+    // 490), so under a shuffled run order this control could pass or fail on a
+    // warning the GENRE region emitted, which proves nothing about the people
+    // region this test names. This file's beforeEach now resets genre settings
+    // for every test (closing the same leak this comment used to describe), so
+    // an explicit reset here would be a no-op — nothing between beforeEach and
+    // this line sets a genre setting. Kept as a scoped assertion instead:
 
     // Scope the assertion to the people section's own name, so a genre-region
     // warning (which would name the genre section instead) can never satisfy
