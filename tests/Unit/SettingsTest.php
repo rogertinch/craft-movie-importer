@@ -110,3 +110,100 @@ it('validates with the people settings populated', function () {
 
     expect($s->validate())->toBeTrue();
 });
+
+// ---------------------------------------------------------------------------
+// relationMap — the unified relation vocabulary, and the legacy fold
+// ---------------------------------------------------------------------------
+
+it('folds a legacy genreFieldHandle into the relation map', function () {
+    $settings = new Settings();
+    $settings->genreFieldHandle = 'movieGenres';
+
+    expect($settings->genreFields())->toBe(['movieGenres']);
+    expect($settings->peopleRoles())->toBe([]);
+});
+
+it('folds a legacy peopleMap into the relation map', function () {
+    $settings = new Settings();
+    $settings->peopleMap = ['movieCast' => 'cast', 'movieDirector' => 'job:Director'];
+
+    expect($settings->peopleRoles())->toBe([
+        'movieCast' => 'cast',
+        'movieDirector' => 'job:Director',
+    ]);
+    expect($settings->genreFields())->toBe([]);
+});
+
+it('ignores the legacy keys entirely once relationMap is populated', function () {
+    $settings = new Settings();
+    $settings->genreFieldHandle = 'legacyGenres';
+    $settings->peopleMap = ['legacyCast' => 'cast'];
+    $settings->relationMap = ['newGenres' => Settings::ROLE_GENRE];
+
+    expect($settings->genreFields())->toBe(['newGenres']);
+    expect($settings->peopleRoles())->toBe([]);
+});
+
+it('skips an empty legacy people role, matching PeopleMap::fromArray', function () {
+    // The phase-7 "—" defect: choosing the blank role posts an empty string
+    // that survives in the raw settings array. It must not fold.
+    $settings = new Settings();
+    $settings->peopleMap = ['movieCast' => '', 'movieDirector' => 'job:Director'];
+
+    expect($settings->peopleRoles())->toBe(['movieDirector' => 'job:Director']);
+});
+
+it('resolves a genre/people collision in favour of genre', function () {
+    $settings = new Settings();
+    $settings->genreFieldHandle = 'sharedField';
+    $settings->peopleMap = ['sharedField' => 'cast'];
+
+    expect($settings->genreFields())->toBe(['sharedField']);
+    expect($settings->peopleRoles())->toBe([]);
+});
+
+it('reports the credit role dropped by a genre/people collision', function () {
+    $settings = new Settings();
+    $settings->genreFieldHandle = 'sharedField';
+    $settings->peopleMap = ['sharedField' => 'cast'];
+
+    expect($settings->getShimDroppedRoles())->toBe(['sharedField' => 'cast']);
+});
+
+it('reports no dropped roles when there is no collision', function () {
+    $settings = new Settings();
+    $settings->genreFieldHandle = 'movieGenres';
+    $settings->peopleMap = ['movieCast' => 'cast'];
+
+    expect($settings->getShimDroppedRoles())->toBe([]);
+});
+
+it('stops reporting dropped roles once relationMap is populated', function () {
+    // The warning must disappear after the admin's first save, not persist.
+    $settings = new Settings();
+    $settings->genreFieldHandle = 'sharedField';
+    $settings->peopleMap = ['sharedField' => 'cast'];
+    $settings->relationMap = ['sharedField' => Settings::ROLE_GENRE];
+
+    expect($settings->getShimDroppedRoles())->toBe([]);
+});
+
+it('supports more than one field mapped to genres', function () {
+    $settings = new Settings();
+    $settings->relationMap = [
+        'primaryGenres' => Settings::ROLE_GENRE,
+        'secondaryGenres' => Settings::ROLE_GENRE,
+        'movieCast' => 'cast',
+    ];
+
+    expect($settings->genreFields())->toBe(['primaryGenres', 'secondaryGenres']);
+    expect($settings->peopleRoles())->toBe(['movieCast' => 'cast']);
+});
+
+it('keeps the genre role out of the credit-role vocabulary', function () {
+    // peopleRoles() feeds PeopleMap::fromArray(), which validates against
+    // PeopleMap::roles(). If 'genre' were ever a valid credit role the two
+    // vocabularies would silently overlap.
+    expect(\tinch\movieimporter\models\PeopleMap::roles())
+        ->not->toContain(Settings::ROLE_GENRE);
+});
