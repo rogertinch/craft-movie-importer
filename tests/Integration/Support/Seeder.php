@@ -66,6 +66,19 @@ final class Seeder
     public const GENRES_TYPE = 'mitest_genre';
     public const PEOPLE_TYPE = 'mitest_person';
 
+    /**
+     * An entry type with no title field and no title format — the fixture for
+     * ImportMappingPolicy::storesTitle() returning false. Deliberately NOT
+     * built through ensureEntryType(), which exists specifically to REPAIR a
+     * title-less type by adding a title element; that would defeat the point
+     * of this fixture on every run after the first. Attached as a SECOND
+     * entry type on the movies section (alongside MOVIES_TYPE, never as the
+     * section's only or default type) so a settings render test can select it
+     * via defaultSectionId/defaultEntryTypeHandle and exercise the full
+     * settings.twig pipeline, not just the builder in isolation.
+     */
+    public const TITLELESS_TYPE = 'mitest_titleless';
+
     public static function run(): void
     {
         // Genres section first: the movies genre fields reference it by uid.
@@ -146,6 +159,9 @@ final class Seeder
             'sources' => ["section:{$peopleUid}"],
         ]);
         self::ensureFieldsOnType(self::MOVIES_TYPE, [$peopleCast, $peopleDirector, $peopleWriters]);
+
+        self::ensureTitlelessEntryType();
+        self::ensureEntryTypeOnSection($moviesSection, self::TITLELESS_TYPE);
     }
 
     public static function moviesSectionId(): int
@@ -176,6 +192,11 @@ final class Seeder
     public static function peopleSectionId(): int
     {
         return (int)Craft::$app->getEntries()->getSectionByHandle(self::PEOPLE_SECTION)->id;
+    }
+
+    public static function titlelessEntryType(): EntryType
+    {
+        return Craft::$app->getEntries()->getEntryTypeByHandle(self::TITLELESS_TYPE);
     }
 
     public static function peopleEntryTypeHandle(): string
@@ -343,6 +364,60 @@ final class Seeder
         }
 
         return Craft::$app->getEntries()->getEntryTypeByHandle($typeHandle);
+    }
+
+    /**
+     * Create-if-absent, and deliberately WITHOUT ensureEntryType()'s title-field
+     * repair — that repair exists so a section's entry type can't be left
+     * title-less by accident, which is exactly the state this fixture needs to
+     * hold permanently. An empty field layout is enough: hasTitleField is
+     * derived on save from whether the layout carries a title element
+     * (craft\services\Entries::save() ~line 1632), and titleFormat defaults to
+     * null, so ImportMappingPolicy::storesTitle() reads false without any
+     * further setup.
+     */
+    private static function ensureTitlelessEntryType(): EntryType
+    {
+        $existing = Craft::$app->getEntries()->getEntryTypeByHandle(self::TITLELESS_TYPE);
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $entryType = new EntryType();
+        $entryType->handle = self::TITLELESS_TYPE;
+        $entryType->name = 'Mitest Titleless';
+        $entryType->setFieldLayout(new FieldLayout(['type' => Entry::class]));
+
+        if (!Craft::$app->getEntries()->saveEntryType($entryType)) {
+            throw new \RuntimeException('Seeder: could not save entry type ' .
+                self::TITLELESS_TYPE . ': ' . json_encode($entryType->getErrors()));
+        }
+
+        return Craft::$app->getEntries()->getEntryTypeByHandle(self::TITLELESS_TYPE);
+    }
+
+    /**
+     * Adds an entry type to a section's list of entry types, if it isn't
+     * already there. Additive and idempotent — existing entry types on the
+     * section are preserved and never reordered, so this can't disturb any
+     * test that indexes a section's entry types by position.
+     */
+    private static function ensureEntryTypeOnSection(Section $section, string $typeHandle): void
+    {
+        $current = $section->getEntryTypes();
+
+        foreach ($current as $existing) {
+            if ($existing->handle === $typeHandle) {
+                return;
+            }
+        }
+
+        $entryType = Craft::$app->getEntries()->getEntryTypeByHandle($typeHandle);
+        $section->setEntryTypes([...$current, $entryType]);
+
+        if (!Craft::$app->getEntries()->saveSection($section)) {
+            throw new \RuntimeException("Seeder: could not attach entry type {$typeHandle} to section {$section->handle}: " . json_encode($section->getErrors()));
+        }
     }
 
     private static function ensureSection(

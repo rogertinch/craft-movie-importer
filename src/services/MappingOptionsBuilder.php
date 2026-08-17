@@ -5,6 +5,7 @@ namespace tinch\movieimporter\services;
 use Craft;
 use craft\base\FieldInterface;
 use craft\models\EntryType;
+use craft\models\Section;
 use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\PeopleMap;
 use tinch\movieimporter\models\Settings;
@@ -73,9 +74,19 @@ final class MappingOptionsBuilder
      */
     public function tablesForEntryType(EntryType $entryType, Settings $settings): array
     {
+        // Resolved once. A per-row lookup would issue one query per Entries
+        // field on the entry type for two values that cannot change mid-render.
+        $genreSection = $settings->genreSectionId !== null
+            ? Craft::$app->getEntries()->getSectionById($settings->genreSectionId)
+            : null;
+
+        $peopleSection = $settings->peopleSectionId !== null
+            ? Craft::$app->getEntries()->getSectionById($settings->peopleSectionId)
+            : null;
+
         $tables = [[
             'heading' => null,
-            'rows' => [$this->titleRow()],
+            'rows' => [$this->titleRow($entryType)],
         ]];
 
         foreach ($entryType->getFieldLayout()->getTabs() as $tab) {
@@ -89,7 +100,7 @@ final class MappingOptionsBuilder
                 $field = $element->getField();
 
                 if ($field !== null) {
-                    $rows[] = $this->fieldRow($field, $settings);
+                    $rows[] = $this->fieldRow($field, $settings, $genreSection, $peopleSection);
                 }
             }
 
@@ -109,8 +120,14 @@ final class MappingOptionsBuilder
      *
      * @return array<string, mixed>
      */
-    private function titleRow(): array
+    private function titleRow(EntryType $entryType): array
     {
+        $warning = $this->policy->storesTitle($entryType)
+            ? null
+            : Craft::t('movie-importer', 'The “{name}” entry type has no title field or title format, so imported movies will have no title. Add a Title field to this entry type (or set a title format) so the movie title can be saved.', [
+                'name' => $entryType->name,
+            ]);
+
         return [
             'name' => Craft::t('movie-importer', 'Title'),
             'handle' => '',
@@ -120,26 +137,75 @@ final class MappingOptionsBuilder
             'reason' => null,
             'locked' => true,
             'lockedLabel' => Craft::t('movie-importer', 'Movie title (always)'),
-            'warning' => null,
+            'warning' => $warning,
         ];
     }
 
     /** @return array<string, mixed> */
-    private function fieldRow(FieldInterface $field, Settings $settings): array
-    {
+    private function fieldRow(
+        FieldInterface $field,
+        Settings $settings,
+        ?Section $genreSection,
+        ?Section $peopleSection,
+    ): array {
         $mapKey = $this->mapKeyForField($field);
+        $value = $this->savedValue($field->handle, $mapKey, $settings);
 
         return [
             'name' => $field->name,
             'handle' => $field->handle,
             'mapKey' => $mapKey,
             'options' => $mapKey === null ? [] : $this->optionsForField($field),
-            'value' => $this->savedValue($field->handle, $mapKey, $settings),
+            'value' => $value,
             'reason' => $mapKey === null ? $this->unmappableReason($field) : null,
             'locked' => false,
             'lockedLabel' => null,
-            'warning' => null,
+            'warning' => $mapKey === self::MAP_RELATION
+                ? $this->relationWarning($field, $value, $settings, $genreSection, $peopleSection)
+                : null,
         ];
+    }
+
+    /**
+     * The warning a relation row carries, or null.
+     *
+     * Guarded on the row's ROLE, not merely on its field: a row left on "—"
+     * can never receive anybody, so warning that its sources are mis-scoped is
+     * noise. That guard is the phase-7 defect — five warnings rendered for two
+     * genuinely-mapped fields — and it is why $value is tested first here.
+     */
+    private function relationWarning(
+        FieldInterface $field,
+        string $value,
+        Settings $settings,
+        ?Section $genreSection,
+        ?Section $peopleSection,
+    ): ?string {
+        if ($value === '') {
+            return null;
+        }
+
+        // A field that won the legacy collision kept its genre role and lost a
+        // credit role. Say which, so the admin can re-point it.
+        $dropped = $settings->getShimDroppedRoles()[$field->handle] ?? null;
+
+        if ($dropped !== null) {
+            return Craft::t('movie-importer', 'The “{field}” field was mapped to both genres and the “{role}” credit role. A field can now hold only one, so it kept genres and the credit role was dropped. Map that role to a different field if you still want it.', [
+                'field' => $field->name,
+                'role' => $dropped,
+            ]);
+        }
+
+        $section = $value === Settings::ROLE_GENRE ? $genreSection : $peopleSection;
+
+        if ($section === null || $this->policy->canRelateToSection($field, $section)) {
+            return null;
+        }
+
+        return Craft::t('movie-importer', 'The “{field}” field can’t relate entries from the “{section}” section, so what it receives won’t be saved on import. Add that section to the field’s sources, or choose a different field or section.', [
+            'field' => $field->name,
+            'section' => $section->name,
+        ]);
     }
 
     /**

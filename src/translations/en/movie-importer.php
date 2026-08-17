@@ -15,6 +15,17 @@ return [
     'Use an environment variable reference such as {example}.' => 'Use an environment variable reference such as {example}.',
 
     // ---------------------------------------------------------------------
+    // Row-level warnings (Task 5) — attached to the row they concern by
+    // MappingOptionsBuilder, rendered by _map-row.twig.
+    // ---------------------------------------------------------------------
+    'The “{name}” entry type has no title field or title format, so imported movies will have no title. Add a Title field to this entry type (or set a title format) so the movie title can be saved.'
+        => 'The “{name}” entry type has no title field or title format, so imported movies will have no title. Add a Title field to this entry type (or set a title format) so the movie title can be saved.',
+    'The “{field}” field was mapped to both genres and the “{role}” credit role. A field can now hold only one, so it kept genres and the credit role was dropped. Map that role to a different field if you still want it.'
+        => 'The “{field}” field was mapped to both genres and the “{role}” credit role. A field can now hold only one, so it kept genres and the credit role was dropped. Map that role to a different field if you still want it.',
+    'The “{field}” field can’t relate entries from the “{section}” section, so what it receives won’t be saved on import. Add that section to the field’s sources, or choose a different field or section.'
+        => 'The “{field}” field can’t relate entries from the “{section}” section, so what it receives won’t be saved on import. Add that section to the field’s sources, or choose a different field or section.',
+
+    // ---------------------------------------------------------------------
     // Image mapping
     // ---------------------------------------------------------------------
     'Each row below is one of your Assets fields — choose which image it receives. Each image downloads once into that field’s own upload location and is reused on re-import.'

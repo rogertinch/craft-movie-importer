@@ -376,11 +376,50 @@ it('renders the profile size select from the live TMDB configuration', function 
 
 // The three canRelateToSection warning tests that used to live here (genre
 // and people fields whose sources exclude the configured section) are gone:
-// Task 4's rewritten mapping region carries no warning logic at all — every
-// row's 'warning' key is hard-null (MappingOptionsBuilder::fieldRow()) until
-// Task 5 wires per-row warnings through it. Re-add equivalent coverage there,
-// against the new row-level warning rendering in _map-row.twig, rather than
-// against the old per-region <blockquote> markup these tests pinned.
+// Task 4's rewritten mapping region carried no warning logic at all — every
+// row's 'warning' key was hard-null (MappingOptionsBuilder::fieldRow()).
+// Task 5 wires per-row warnings through it; the replacement coverage is
+// below, against the row-level warning rendering in _map-row.twig, rather
+// than against the old per-region <blockquote> markup these tests pinned.
+
+it('renders a row warning inside the table, not above the page', function () {
+    sr_configureMovie();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->relationMap = ['mitest_genres' => 'cast'];
+
+    $html = sr_renderSettings();
+
+    expect($html)->toContain('mi-map-warning');
+    expect($html)->toContain('won’t be saved');
+});
+
+it('wraps a row warning in .readable so Craft’s note styling applies', function () {
+    sr_configureMovie();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->relationMap = ['mitest_genres' => 'cast'];
+
+    // Craft scopes its note styling to `.readable blockquote.note`; unwrapped,
+    // this computes to border:0/padding:0 and renders as ordinary body copy.
+    expect(sr_renderSettings())->toMatch('/<div class="readable">\s*<blockquote class="note warning">/');
+});
+
+it('renders the no-title warning on the native Title row for a titleless entry type', function () {
+    // Task 4 removed this warning's old home above the page entirely, and
+    // nothing replaced it there — it rendered NOWHERE until MappingOptionsBuilder
+    // started attaching it to the Title row (titleRow()) and _map-row.twig
+    // rendered it like any other row warning. This is the end-to-end proof:
+    // the whole settingsHtml() pipeline, not just the builder in isolation.
+    $settings = Plugin::$plugin->getSettings();
+    $settings->defaultSectionId = Seeder::moviesSectionId();
+    $settings->defaultEntryTypeHandle = Seeder::TITLELESS_TYPE;
+
+    $html = sr_renderSettings();
+
+    expect($html)->toContain('mi-map-warning');
+    expect($html)->toContain('no title');
+});
 
 it('renders every people label with a straight-quoted translation category', function () {
     // Region-specific smoke check. TemplateTranslationCategoryTest covers this

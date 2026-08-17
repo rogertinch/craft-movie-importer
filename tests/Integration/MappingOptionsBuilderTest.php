@@ -197,3 +197,74 @@ it('reads a relation row’s value through the legacy fold', function () {
 
     expect($value)->toBe(Settings::ROLE_GENRE);
 });
+
+// --- Row-level warnings (Task 5) --------------------------------------------
+
+it('warns on the Title row when the entry type stores no title', function () {
+    $entryType = Seeder::titlelessEntryType();
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType($entryType, new Settings());
+
+    expect($tables[0]['rows'][0]['warning'])->toContain('no title');
+});
+
+it('does not warn on the Title row when the entry type stores a title', function () {
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType(Seeder::movieEntryType(), new Settings());
+
+    expect($tables[0]['rows'][0]['warning'])->toBeNull();
+});
+
+it('warns on a relation row whose field cannot relate to the people section', function () {
+    $settings = new Settings();
+    $settings->peopleSectionId = Seeder::peopleSectionId();
+    // mitest_genres is scoped to the genre section, so it cannot relate people.
+    $settings->relationMap = ['mitest_genres' => 'cast'];
+
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType(Seeder::movieEntryType(), $settings);
+
+    $warning = null;
+    foreach (array_slice($tables, 1) as $table) {
+        foreach ($table['rows'] as $row) {
+            if ($row['handle'] === 'mitest_genres') {
+                $warning = $row['warning'];
+            }
+        }
+    }
+
+    expect($warning)->toContain('won’t be saved');
+});
+
+it('does not warn on an unmapped relation row, whatever its sources', function () {
+    // The phase-7 defect: the warning loop checked the field but never the
+    // role, so a field left on "—" — which can never receive anybody —
+    // produced a warning anyway.
+    $settings = new Settings();
+    $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->relationMap = [];
+
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType(Seeder::movieEntryType(), $settings);
+
+    foreach (array_slice($tables, 1) as $table) {
+        foreach ($table['rows'] as $row) {
+            expect($row['warning'])->toBeNull();
+        }
+    }
+});
+
+it('warns on the row that won a genre/people collision, naming the dropped role', function () {
+    $settings = new Settings();
+    $settings->genreFieldHandle = 'mitest_genres';
+    $settings->peopleMap = ['mitest_genres' => 'cast'];
+
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType(Seeder::movieEntryType(), $settings);
+
+    $warning = null;
+    foreach (array_slice($tables, 1) as $table) {
+        foreach ($table['rows'] as $row) {
+            if ($row['handle'] === 'mitest_genres') {
+                $warning = $row['warning'];
+            }
+        }
+    }
+
+    expect($warning)->toContain('cast');
+});
