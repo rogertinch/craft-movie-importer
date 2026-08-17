@@ -11,11 +11,13 @@ use craft\fieldlayoutelements\entries\EntryTitleField;
 use craft\fields\Assets;
 use craft\fields\Entries;
 use craft\fields\PlainText;
+use craft\fs\Local;
 use craft\helpers\StringHelper;
 use craft\models\EntryType;
 use craft\models\FieldLayout;
 use craft\models\Section;
 use craft\models\Section_SiteSettings;
+use craft\models\Volume;
 use tinch\movieimporter\records\LinkRecord;
 
 /**
@@ -32,6 +34,13 @@ final class Seeder
     public const GENRES_FIELD = 'mitest_genres';
     public const GENRES_FIELD_STAR = 'mitest_genres_star';
     public const GENRES_FIELD_OTHER = 'mitest_genres_other';
+
+    public const IMG_POSTER_FIELD = 'mitest_img_poster';
+    public const IMG_BACKDROP_FIELD = 'mitest_img_backdrop';
+    public const IMG_LOGO_FIELD = 'mitest_img_logo';
+
+    public const UPLOADS_FS = 'mitest_uploads';
+    public const UPLOADS_VOLUME = 'mitest_uploads';
 
     public const MOVIES_SECTION = 'mitest_movies';
     public const GENRES_SECTION = 'mitest_genres_section';
@@ -62,7 +71,28 @@ final class Seeder
             'sources' => ["section:{$moviesUid}"],
         ]);
 
-        self::ensureFieldsOnType(self::MOVIES_TYPE, [$textField, $assetsField, $genresField, $genresStar, $genresOther]);
+        $uploadsVolume = self::ensureUploadsVolume();
+        $uploadSource = "volume:{$uploadsVolume->uid}";
+
+        // Three separate fields because ImageMap is keyed field handle => type,
+        // so one import mapping all three types needs three distinct fields.
+        $imgPoster = self::ensureField(Assets::class, self::IMG_POSTER_FIELD, 'Mitest Image Poster', [
+            'maxRelations' => 1,
+            'defaultUploadLocationSource' => $uploadSource,
+        ]);
+        $imgBackdrop = self::ensureField(Assets::class, self::IMG_BACKDROP_FIELD, 'Mitest Image Backdrop', [
+            'maxRelations' => 1,
+            'defaultUploadLocationSource' => $uploadSource,
+        ]);
+        $imgLogo = self::ensureField(Assets::class, self::IMG_LOGO_FIELD, 'Mitest Image Logo', [
+            'maxRelations' => 1,
+            'defaultUploadLocationSource' => $uploadSource,
+        ]);
+
+        self::ensureFieldsOnType(self::MOVIES_TYPE, [
+            $textField, $assetsField, $genresField, $genresStar, $genresOther,
+            $imgPoster, $imgBackdrop, $imgLogo,
+        ]);
     }
 
     public static function moviesSectionId(): int
@@ -88,6 +118,84 @@ final class Seeder
     public static function field(string $handle): FieldInterface
     {
         return Craft::$app->getFields()->getFieldByHandle($handle);
+    }
+
+    /**
+     * A Local filesystem + volume for image-import tests. Storage rather than
+     * web/ because nothing here needs a public URL, and it keeps the directory
+     * out of the testsite's document root. Saving the volume creates its root
+     * VolumeFolder record (craft\services\Volumes ~line 371), outside any test
+     * transaction — so folder resolution inside a test writes no new rows.
+     *
+     * The filesystem is checked/created BEFORE the volume, and independently
+     * of whether the volume already exists — deliberately, not just for
+     * creation order. craft\services\Fs has no dedicated DB table
+     * (Fs::getAllFilesystems() reads straight off the project-config tree),
+     * while Volumes/Fields/Sections do, mutated synchronously via their own
+     * project-config change-events. The project-config tree itself is only
+     * written to the `projectconfig` DB table at end-of-request
+     * (ProjectConfig::init() hooks Application::EVENT_AFTER_REQUEST) — which
+     * this console-bootstrap test harness never reaches, since it never calls
+     * $app->run(). So a bare saveFilesystem() "exists" only for the rest of
+     * this one process and is gone on the next boot, while a volume created
+     * in the same run survives — leaving every subsequent boot with a volume
+     * pointing at a filesystem that was never actually saved, and no way to
+     * detect that from the volume's own existence. Guarding on the volume
+     * alone (as an early return) would permanently hide that. The explicit
+     * saveModifiedConfigData() call forces the same durability sections/
+     * fields/volumes get for free from their own tables.
+     */
+    private static function ensureUploadsVolume(): Volume
+    {
+        if (Craft::$app->getFs()->getFilesystemByHandle(self::UPLOADS_FS) === null) {
+            $fs = new Local();
+            $fs->handle = self::UPLOADS_FS;
+            $fs->name = 'Mitest Uploads';
+            $fs->path = '@storage/mitest-uploads';
+            $fs->hasUrls = false;
+
+            if (!Craft::$app->getFs()->saveFilesystem($fs)) {
+                throw new \RuntimeException('Seeder: could not save filesystem ' .
+                    self::UPLOADS_FS . ': ' . json_encode($fs->getErrors()));
+            }
+
+            Craft::$app->getProjectConfig()->saveModifiedConfigData();
+        }
+
+        $existing = Craft::$app->getVolumes()->getVolumeByHandle(self::UPLOADS_VOLUME);
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $volume = new Volume();
+        $volume->handle = self::UPLOADS_VOLUME;
+        $volume->name = 'Mitest Uploads';
+        $volume->setFsHandle(self::UPLOADS_FS);
+
+        if (!Craft::$app->getVolumes()->saveVolume($volume)) {
+            throw new \RuntimeException('Seeder: could not save volume ' .
+                self::UPLOADS_VOLUME . ': ' . json_encode($volume->getErrors()));
+        }
+
+        return Craft::$app->getVolumes()->getVolumeByHandle(self::UPLOADS_VOLUME);
+    }
+
+    public static function uploadsVolumeId(): int
+    {
+        return (int)Craft::$app->getVolumes()->getVolumeByHandle(self::UPLOADS_VOLUME)->id;
+    }
+
+    /**
+     * The filesystem's own path, resolved — derived from the saved filesystem
+     * rather than re-writing the alias, so it cannot drift from what Craft
+     * actually writes to.
+     */
+    public static function uploadsPath(): string
+    {
+        /** @var Local $fs */
+        $fs = Craft::$app->getFs()->getFilesystemByHandle(self::UPLOADS_FS);
+
+        return rtrim(Craft::getAlias($fs->path), '/');
     }
 
     /**

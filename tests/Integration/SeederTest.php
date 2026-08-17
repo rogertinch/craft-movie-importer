@@ -53,3 +53,41 @@ it('attaches every mapped field to the movies entry type layout', function () {
         expect($handles)->toContain($h);
     }
 });
+
+it('creates the uploads volume with a root folder', function () {
+    $volumeId = Seeder::uploadsVolumeId();
+    expect($volumeId)->toBeGreaterThan(0);
+
+    $root = Craft::$app->getAssets()->getRootFolderByVolumeId($volumeId);
+    expect($root)->not->toBeNull();
+    // Not toBe('') — craft\helpers\Typecast normalizes '' to null for any
+    // nullable-string Model property at hydration time, so a root folder's
+    // path is always read back as null, never the literal empty string
+    // (verified against the testsite's pre-existing volumes too).
+    expect($root->path)->toBeEmpty();
+});
+
+it('resolves the uploads path to an absolute directory', function () {
+    $path = Seeder::uploadsPath();
+    expect($path)->toStartWith('/');
+    expect($path)->not->toEndWith('/');
+});
+
+it('points the three image fields at the uploads volume', function () {
+    $rootFolderId = Craft::$app->getAssets()
+        ->getRootFolderByVolumeId(Seeder::uploadsVolumeId())->id;
+
+    foreach ([Seeder::IMG_POSTER_FIELD, Seeder::IMG_BACKDROP_FIELD, Seeder::IMG_LOGO_FIELD] as $handle) {
+        $field = Seeder::field($handle);
+        expect($field)->toBeInstanceOf(Assets::class);
+        // The import calls exactly this to decide where the asset lands.
+        expect($field->resolveDynamicPathToFolderId(null))->toBe($rootFolderId);
+    }
+});
+
+it('leaves the legacy poster field without an upload location', function () {
+    // Load-bearing for the warning test in ImageImportTest: this field is the
+    // fixture for "no resolvable upload location". If it ever gains one, that
+    // test starts passing for the wrong reason.
+    expect(Seeder::field(Seeder::ASSETS_FIELD)->defaultUploadLocationSource)->toBeEmpty();
+});
