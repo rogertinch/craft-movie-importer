@@ -1,5 +1,6 @@
 <?php
 
+use craft\db\Query;
 use craft\fields\Assets;
 use craft\fields\Entries;
 use craft\fields\PlainText;
@@ -52,4 +53,61 @@ it('attaches every mapped field to the movies entry type layout', function () {
     foreach ([Seeder::TEXT_FIELD, Seeder::ASSETS_FIELD, Seeder::GENRES_FIELD, Seeder::GENRES_FIELD_STAR, Seeder::GENRES_FIELD_OTHER] as $h) {
         expect($handles)->toContain($h);
     }
+});
+
+it('creates the uploads volume with a root folder', function () {
+    $volumeId = Seeder::uploadsVolumeId();
+    expect($volumeId)->toBeGreaterThan(0);
+
+    $root = Craft::$app->getAssets()->getRootFolderByVolumeId($volumeId);
+    expect($root)->not->toBeNull();
+    // Not toBe('') — craft\helpers\Typecast normalizes '' to null for any
+    // nullable-string Model property at hydration time, so a root folder's
+    // path is always read back as null, never the literal empty string
+    // (verified against the testsite's pre-existing volumes too).
+    expect($root->path)->toBeEmpty();
+});
+
+it('persists the filesystem to the projectconfig table, not just in-memory state', function () {
+    // getFilesystemByHandle() above would pass even if ensureUploadsVolume()
+    // regressed to guarding on the volume alone (Seeder.php's own comment
+    // documents that trap): craft\services\Fs reads getAllFilesystems() off
+    // the in-memory project-config tree, and that tree is populated the
+    // moment saveFilesystem() runs, independent of whether it was ever
+    // written to the `projectconfig` DB table. The DB table is only reachable
+    // in this console-bootstrap harness because Seeder calls
+    // saveModifiedConfigData() explicitly — EVENT_AFTER_REQUEST never fires
+    // here. Only a query against that table, not the service, can catch a
+    // regression of the original cross-process bug: the filesystem existing
+    // for the rest of this one process while being silently gone on the
+    // next boot.
+    expect((new Query())
+        ->from('projectconfig')
+        ->where(['path' => 'fs.mitest_uploads.type'])
+        ->exists())->toBeTrue();
+});
+
+it('resolves the uploads path to an absolute directory', function () {
+    $path = Seeder::uploadsPath();
+    expect($path)->toStartWith('/');
+    expect($path)->not->toEndWith('/');
+});
+
+it('points the three image fields at the uploads volume', function () {
+    $rootFolderId = Craft::$app->getAssets()
+        ->getRootFolderByVolumeId(Seeder::uploadsVolumeId())->id;
+
+    foreach ([Seeder::IMG_POSTER_FIELD, Seeder::IMG_BACKDROP_FIELD, Seeder::IMG_LOGO_FIELD] as $handle) {
+        $field = Seeder::field($handle);
+        expect($field)->toBeInstanceOf(Assets::class);
+        // The import calls exactly this to decide where the asset lands.
+        expect($field->resolveDynamicPathToFolderId(null))->toBe($rootFolderId);
+    }
+});
+
+it('leaves the legacy poster field without an upload location', function () {
+    // Load-bearing for the warning test in ImageImportTest: this field is the
+    // fixture for "no resolvable upload location". If it ever gains one, that
+    // test starts passing for the wrong reason.
+    expect(Seeder::field(Seeder::ASSETS_FIELD)->defaultUploadLocationSource)->toBeEmpty();
 });

@@ -81,6 +81,10 @@ final class FakeTmdb
                 'secure_base_url' => 'https://img.test/',
                 'poster_sizes' => ['w92', 'w500', 'original'],
                 'backdrop_sizes' => ['w300', 'original'],
+                // imageUrl() falls back to 'original' for a missing group, so a
+                // logo URL would resolve either way — but the test would then
+                // agree with itself for the wrong reason.
+                'logo_sizes' => ['w300', 'w500', 'original'],
             ],
         ];
         (new \ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, new TmdbConfig($client, $cache));
