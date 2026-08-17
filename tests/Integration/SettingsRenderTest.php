@@ -622,3 +622,62 @@ it('gives the locked native Title select an aria-label too', function () {
     $selectOpeningTag = substr($html, $selectStart, $optionPos - $selectStart);
     expect($selectOpeningTag)->toContain('aria-label="Title"');
 });
+
+// ---------------------------------------------------------------------------
+// One stale region
+// ---------------------------------------------------------------------------
+//
+// Tasks 4-5 collapsed Field/Image/Genre/People mapping into one table, so
+// there should now be exactly one [data-mi-entry-type-region] wrapper — and
+// the genre/people section+entry-type selects and the headshot select must
+// stay outside it, because ALL such regions go inert together on a movie
+// entry-type change, and freezing those controls would disable exactly what
+// an admin opens this screen to fix.
+
+it('wraps exactly one region in the staleness signal', function () {
+    // All [data-mi-entry-type-region] blocks go inert together, so the people
+    // and genre section/entry-type selects must stay OUTSIDE — freezing them
+    // would disable the controls an admin opens this screen to fix.
+    $html = sr_renderSettings();
+
+    expect(substr_count($html, 'data-mi-entry-type-region'))->toBe(1);
+});
+
+it('keeps the related-entry destination selects outside the stale region', function () {
+    // A plain strpos() ordering check (region marker < peopleSectionId, and
+    // 'mi-mapping' < peopleSectionId) does NOT genuinely discriminate here:
+    // the mapping table itself renders INSIDE the region (it's the region's
+    // only content), so any select appearing later in the document — whether
+    // still inside the region's closing </div> or genuinely outside it —
+    // would satisfy both checks. A naive unmatched-</div> scan isn't reliable
+    // either, because the region also contains its own nested <div
+    // class="readable"> (row warnings) and Craft's own <div class="select">
+    // wrappers. Parse the DOM and walk parentNode to prove actual containment
+    // instead of mere document order.
+    $html = sr_renderSettings();
+
+    $dom = new DOMDocument();
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8"?><div id="mi-test-root">' . $html . '</div>');
+    libxml_clear_errors();
+
+    $xpath = new DOMXPath($dom);
+
+    $region = $xpath->query('//*[@data-mi-entry-type-region]')->item(0);
+    expect($region)->not->toBeNull();
+
+    $peopleSelect = $xpath->query('//select[@id="peopleSectionId"]')->item(0);
+    expect($peopleSelect)->not->toBeNull();
+
+    $node = $peopleSelect->parentNode;
+    $insideRegion = false;
+    while ($node !== null) {
+        if ($node === $region) {
+            $insideRegion = true;
+            break;
+        }
+        $node = $node->parentNode;
+    }
+
+    expect($insideRegion)->toBeFalse();
+});
