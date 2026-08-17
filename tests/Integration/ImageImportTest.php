@@ -157,3 +157,46 @@ it('re-downloads after the asset is hard-deleted, via the links FK cascade', fun
         ->where(['tmdbId' => II_TMDB_ID, 'type' => LinkRecord::TYPE_POSTER])->one()->elementId)
         ->toBe($secondAssetId);
 });
+
+it('imports poster, backdrop and logo in one pass with independent link rows', function () {
+    // movie-550.json carries NO images key, so logoPath() returns null and the
+    // logo would be silently skipped — the body has to be built with a logo.
+    FakeTmdb::inject(FakeTmdb::movieWithLogos([
+        ['file_path' => '/logo-en.png', 'iso_639_1' => 'en', 'vote_average' => 6.7],
+    ]));
+    FakeTmdb::injectConfig();
+
+    $map = [
+        Seeder::IMG_POSTER_FIELD => LinkRecord::TYPE_POSTER,
+        Seeder::IMG_BACKDROP_FIELD => LinkRecord::TYPE_BACKDROP,
+        Seeder::IMG_LOGO_FIELD => LinkRecord::TYPE_LOGO,
+    ];
+    Plugin::$plugin->getSettings()->imageMap = $map;
+
+    FakeImages::inject(
+        new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()),
+        new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()),
+        new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()),
+    );
+
+    $result = (new ImportService())->import(II_TMDB_ID);
+
+    expect($result->status)->toBe(ImportResult::STATUS_CREATED);
+    expect($result->warnings)->toBe([]);
+
+    $assetIds = [];
+    foreach ($map as $handle => $type) {
+        $asset = ii_relatedAsset((int)$result->elementId, $handle);
+        expect($asset->filename)->toBe('tmdb-' . II_TMDB_ID . '-' . $type . '.png');
+
+        $link = LinkRecord::find()
+            ->where(['tmdbId' => II_TMDB_ID, 'type' => $type])->one();
+        expect($link)->not->toBeNull();
+        expect((int)$link->elementId)->toBe((int)$asset->id);
+
+        $assetIds[] = (int)$asset->id;
+    }
+
+    // Three distinct assets, not one asset related three times.
+    expect(array_unique($assetIds))->toHaveCount(3);
+});
