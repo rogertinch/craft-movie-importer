@@ -1,13 +1,12 @@
 <?php
 
-use GuzzleHttp\Psr7\Response;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\tests\Integration\Support\FakeImages;
 use tinch\movieimporter\tests\Integration\Support\FakeTmdb;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
 
 it('serves canned bytes through the real ImageDownloader', function () {
-    FakeImages::inject(new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()));
+    FakeImages::inject(FakeImages::pngResponse());
 
     $downloaded = Plugin::$plugin->getImageDownloader()->download('https://img.test/w500/poster.jpg');
 

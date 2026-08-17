@@ -76,6 +76,17 @@ final class FakeImages
     }
 
     /**
+     * A canned 200 PNG response built from png(). Every image-import test that
+     * wants a successful download injects exactly this response shape;
+     * centralising it here is what keeps a change to it a one-line edit
+     * instead of a repo-wide find/replace.
+     */
+    public static function pngResponse(): Response
+    {
+        return new Response(200, ['Content-Type' => 'image/png'], self::png());
+    }
+
+    /**
      * Asset FILES do not roll back with the per-test DB transaction — only the
      * element rows do. Call this in beforeEach AS WELL AS afterEach:
      * ImportService sets avoidFilenameConflicts, so a single file left behind by

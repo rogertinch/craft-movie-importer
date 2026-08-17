@@ -2,7 +2,6 @@
 
 use craft\elements\Asset;
 use craft\elements\Entry;
-use GuzzleHttp\Psr7\Response;
 use tinch\movieimporter\models\ImportResult;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\records\LinkRecord;
@@ -63,7 +62,7 @@ function ii_relatedAsset(int $entryId, string $fieldHandle): Asset
 
 it('downloads the poster into the field’s own upload folder and relates it', function () {
     Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
-    FakeImages::inject(new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()));
+    FakeImages::inject(FakeImages::pngResponse());
 
     $result = (new ImportService())->import(II_TMDB_ID);
 
@@ -83,7 +82,7 @@ it('takes the file extension from the Content-Type, not the URL', function () {
     // Asserting ".png" is what discriminates: serving image/jpeg would pass
     // whether the code read the header or the path, and prove nothing.
     Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
-    FakeImages::inject(new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()));
+    FakeImages::inject(FakeImages::pngResponse());
 
     $result = (new ImportService())->import(II_TMDB_ID);
 
@@ -93,7 +92,7 @@ it('takes the file extension from the Content-Type, not the URL', function () {
 
 it('writes a poster link row distinct from the movie link row', function () {
     Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
-    FakeImages::inject(new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()));
+    FakeImages::inject(FakeImages::pngResponse());
 
     $result = (new ImportService())->import(II_TMDB_ID);
     $asset = ii_relatedAsset((int)$result->elementId, Seeder::IMG_POSTER_FIELD);
@@ -111,7 +110,7 @@ it('writes a poster link row distinct from the movie link row', function () {
 
 it('reuses the existing asset on re-import instead of downloading again', function () {
     Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
-    FakeImages::inject(new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()));
+    FakeImages::inject(FakeImages::pngResponse());
 
     $first = (new ImportService())->import(II_TMDB_ID);
     $firstAssetId = (int)ii_relatedAsset((int)$first->elementId, Seeder::IMG_POSTER_FIELD)->id;
@@ -141,7 +140,7 @@ it('reuses the existing asset on re-import instead of downloading again', functi
 
 it('re-downloads after the asset is hard-deleted, via the links FK cascade', function () {
     Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
-    FakeImages::inject(new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()));
+    FakeImages::inject(FakeImages::pngResponse());
 
     $first = (new ImportService())->import(II_TMDB_ID);
     $firstAssetId = (int)ii_relatedAsset((int)$first->elementId, Seeder::IMG_POSTER_FIELD)->id;
@@ -156,7 +155,7 @@ it('re-downloads after the asset is hard-deleted, via the links FK cascade', fun
 
     FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
     FakeTmdb::injectConfig();
-    FakeImages::inject(new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()));
+    FakeImages::inject(FakeImages::pngResponse());
 
     $second = (new ImportService())->import(II_TMDB_ID);
 
@@ -206,12 +205,12 @@ it('imports poster, backdrop and logo in one pass with independent link rows', f
         Seeder::IMG_BACKDROP_FIELD => LinkRecord::TYPE_BACKDROP,
         Seeder::IMG_LOGO_FIELD => LinkRecord::TYPE_LOGO,
     ];
-    Plugin::$plugin->getSettings()->imageMap = $map;
+    $settings->imageMap = $map;
 
     FakeImages::inject(
-        new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()),
-        new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()),
-        new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()),
+        FakeImages::pngResponse(),
+        FakeImages::pngResponse(),
+        FakeImages::pngResponse(),
     );
 
     $result = (new ImportService())->import(II_TMDB_ID);
@@ -266,7 +265,7 @@ it('warns and cleans up the temp file when the field has no upload location', fu
     // resolveDynamicPathToFolderId() throws InvalidFsException. SeederTest pins
     // that, so this test cannot start passing because the field changed.
     Plugin::$plugin->getSettings()->imageMap = [Seeder::ASSETS_FIELD => 'poster'];
-    FakeImages::inject(new Response(200, ['Content-Type' => 'image/png'], FakeImages::png()));
+    FakeImages::inject(FakeImages::pngResponse());
 
     $before = glob(sys_get_temp_dir() . '/tmdb-img-*') ?: [];
 
