@@ -132,20 +132,22 @@ it('renders each image size select from the live TMDB configuration', function (
 });
 
 it('offers Logo as an image mapping target', function () {
-    // Resolve a real entry type so this exercises the LIVE per-field
-    // <select>, which is what the test name claims. Found 2026-08-17 while
-    // adding Task 10's people-import tests: without doing this explicitly,
-    // the assertion passed only via a leftover imageMap value carried in
-    // from whichever earlier file/test last touched the shared Settings
-    // singleton, round-tripped through the hidden-input preservation path
+    // Resolve a real entry type AND clear imageMap so this exercises the
+    // LIVE per-field <select>, which is what the test name claims, rather
+    // than the hidden-input round-trip path
     // ('round-trips a saved logo mapping while no entry type resolves'
-    // below) rather than the live select — a false positive that broke the
-    // moment a later file (PeopleImportTest) started resetting imageMap to
-    // [] as part of its own isolation, the same way this file's other tests
-    // already do.
+    // below). Found 2026-08-17 while adding Task 10's people-import tests:
+    // resolving the entry type alone was not enough — the testsite's real
+    // persisted project config carries movieMap => ['movieLogo' => 'logo']
+    // (movieLogo is not on mitest_movie), so settings.twig:234-239 still
+    // emits `value="logo"` via the hidden input even with a resolved entry
+    // type. Without imageMap = [] here, the assertion passes even against a
+    // mutated Plugin.php that removes Logo from imageTypeOptions() entirely
+    // — MEASURED: it kept passing in isolation until this line was added.
     $settings = Plugin::$plugin->getSettings();
     $settings->defaultSectionId = Seeder::moviesSectionId();
     $settings->defaultEntryTypeHandle = Seeder::MOVIES_TYPE;
+    $settings->imageMap = []; // don't let the hidden-input round-trip satisfy this
 
     expect(sr_renderSettings())->toContain('value="logo"');
 });

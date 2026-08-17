@@ -107,6 +107,28 @@ it('relates each role slot to its own mapped field', function () {
     expect($writers)->toBe(['MI Uhls', 'MI Palahniuk']);
 });
 
+it('relates the same role to every field mapped to it', function () {
+    // PeopleMap's docblock: "Two fields may share a role; that is harmless
+    // and deliberately not guarded against." Kept in its own test, separate
+    // from the three-disjoint-roles routing test above, so that test's
+    // pairwise-swap mutation probes stay untouched by a shared-role fixture.
+    Plugin::$plugin->getSettings()->peopleMap = [
+        Seeder::PEOPLE_CAST_FIELD => 'cast',
+        Seeder::PEOPLE_WRITERS_FIELD => 'cast',
+    ];
+    FakeTmdb::inject(pi_movieWithCredits());
+
+    $result = (new ImportService())->import(PI_TMDB_ID);
+
+    expect($result->isSuccess())->toBeTrue();
+
+    $cast = pi_titlesOn($result->elementId, Seeder::PEOPLE_CAST_FIELD);
+    $writers = pi_titlesOn($result->elementId, Seeder::PEOPLE_WRITERS_FIELD);
+
+    expect($cast)->toBe(['MI Norton', 'MI Pitt']);
+    expect($writers)->toBe(['MI Norton', 'MI Pitt']);
+});
+
 it('does nothing when people are not configured', function () {
     // peopleMap stays empty (pi_configure()'s default) even though
     // peopleSectionId/peopleEntryTypeHandle are set — applyPeople() is a
@@ -170,6 +192,36 @@ it('union-merges rather than replacing, so a hand-added person survives', functi
     $titles = pi_titlesOn($second->elementId, Seeder::PEOPLE_CAST_FIELD);
     sort($titles);
     expect($titles)->toBe(['MI Hand-Added Cameo', 'MI Norton', 'MI Pitt']);
+});
+
+it('does nothing when peopleSectionId is not configured', function () {
+    // A non-empty peopleMap and a set peopleEntryTypeHandle, but no section —
+    // applyPeople() must no-op on this leg alone, same as the empty-map case
+    // above. Without this leg, PersonRelationService would emit "the
+    // configured people section no longer exists" on every install that
+    // simply never configured people.
+    Plugin::$plugin->getSettings()->peopleSectionId = null;
+    Plugin::$plugin->getSettings()->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+    FakeTmdb::inject(pi_movieWithCredits());
+
+    $result = (new ImportService())->import(PI_TMDB_ID);
+
+    expect($result->isSuccess())->toBeTrue();
+    expect($result->warnings)->toBe([]);
+    expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->count())->toBe(0);
+});
+
+it('does nothing when peopleEntryTypeHandle is not configured', function () {
+    // Same shape, the other leg: a section is set but no entry type.
+    Plugin::$plugin->getSettings()->peopleEntryTypeHandle = null;
+    Plugin::$plugin->getSettings()->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+    FakeTmdb::inject(pi_movieWithCredits());
+
+    $result = (new ImportService())->import(PI_TMDB_ID);
+
+    expect($result->isSuccess())->toBeTrue();
+    expect($result->warnings)->toBe([]);
+    expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->count())->toBe(0);
 });
 
 it('never fails the import when people cannot resolve', function () {
