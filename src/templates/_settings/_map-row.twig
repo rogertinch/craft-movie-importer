@@ -15,6 +15,15 @@
     </td>
 
     <td data-title="{{ "Receives"|t('movie-importer') }}">
+        {# Every branch names its <select> with aria-label: name and handle sit
+           in the row's FIRST <td>, a sibling of this one, so a bare
+           forms.select here has no <label for> associating it with either —
+           a screen reader would otherwise hear an unlabelled combobox on
+           every single row of a screen whose entire purpose is these
+           controls. Craft's forms/select.twig merges inputAttributes
+           recursively and honours aria.label directly (falling back to
+           aria-labelledby only when aria.label is absent), so this is enough
+           on its own — no separate labelledby wiring needed. #}
         {% if locked %}
             {# Disabled rather than absent: every row carries a control in this
                column, so the table reads as one shape. #}
@@ -22,18 +31,21 @@
                 options: [{ label: lockedLabel, value: '' }],
                 value: '',
                 disabled: true,
+                inputAttributes: { aria: { label: name } },
             }) }}
         {% elseif mapKey %}
             {{ forms.select({
                 name: mapKey ~ '[' ~ handle ~ ']',
                 options: options,
                 value: value,
+                inputAttributes: { aria: { label: name } },
             }) }}
         {% else %}
             {{ forms.select({
                 options: [{ label: '—', value: '' }],
                 value: '',
                 disabled: true,
+                inputAttributes: { aria: { label: name } },
             }) }}
             <span class="light mi-map-reason">{{ reason }}</span>
         {% endif %}

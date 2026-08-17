@@ -129,11 +129,15 @@
    - A field DELETED from the layout → no row → preserved, exactly as today.
      Re-adding the field brings its mapping back rather than silently losing it.
 
-   The legacy genreFieldHandle and peopleMap are deliberately NOT round-tripped.
-   Settings::resolveRelationMap() has already folded them into the relationMap
-   values the rows above post, so re-posting them would write the same mapping
-   twice under two vocabularies. Not posting them is what retires them from
-   project config on this save. #}
+   The legacy genreFieldHandle and peopleMap are deliberately NOT posted under
+   their own names — Settings::resolveRelationMap() has already folded them
+   into the relationMap vocabulary, so re-posting them would write the same
+   mapping twice under two names. But they ARE round-tripped, under the
+   CURRENT relationMap[handle] name, via Settings::relationRoles() below: that
+   is the only way a legacy install's mapping survives a save made while no
+   entry type resolves, because genreFields()/peopleRoles() (and therefore the
+   fold) otherwise reach this screen only through the table's ROWS, and there
+   are none in that state. #}
 {% set rowHandles = [] %}
 {% for table in mappingTables %}
     {% for row in table.rows %}
@@ -153,10 +157,14 @@
         <input type="hidden" name="imageMap[{{ handle }}]" value="{{ type }}">
     {% endif %}
 {% endfor %}
-{# relationMap is read RAW here, not through genreFields()/peopleRoles(): this
-   loop preserves what is stored, and a legacy install's folded values are
-   already posted by the rows themselves. #}
-{% for handle, role in settings.relationMap %}
+{# Read through Settings::relationRoles() (the resolved fold), NOT the raw
+   relationMap property: for a legacy install relationMap is empty and the raw
+   property would round-trip nothing at all, silently discarding
+   genreFieldHandle/peopleMap the moment they retire from project config on
+   this same save. relationRoles() returns relationMap unchanged whenever it
+   is already non-empty, so a current-format install's round-trip is
+   byte-identical to reading the raw property. #}
+{% for handle, role in settings.relationRoles() %}
     {% if handle not in rowHandles %}
         <input type="hidden" name="relationMap[{{ handle }}]" value="{{ role }}">
     {% endif %}

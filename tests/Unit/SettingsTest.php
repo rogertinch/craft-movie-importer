@@ -200,6 +200,30 @@ it('supports more than one field mapped to genres', function () {
     expect($settings->peopleRoles())->toBe(['movieCast' => 'cast']);
 });
 
+it('exposes the resolved relation map through relationRoles(), folding legacy keys', function () {
+    // The settings screen round-trips a legacy install's mapping under the
+    // CURRENT relationMap[handle] name via this accessor when no entry type
+    // resolves and no row exists to post it — see settings.twig's rowHandles
+    // loop. relationRoles() has to combine both legacy vocabularies the way
+    // genreFields()/peopleRoles() individually do.
+    $settings = new Settings();
+    $settings->genreFieldHandle = 'movieGenres';
+    $settings->peopleMap = ['movieCast' => 'cast'];
+
+    expect($settings->relationRoles())->toBe([
+        'movieGenres' => Settings::ROLE_GENRE,
+        'movieCast' => 'cast',
+    ]);
+});
+
+it('returns relationMap unchanged from relationRoles() once it is populated', function () {
+    $settings = new Settings();
+    $settings->relationMap = ['newGenres' => Settings::ROLE_GENRE];
+    $settings->genreFieldHandle = 'legacyGenres'; // ignored once relationMap is set
+
+    expect($settings->relationRoles())->toBe(['newGenres' => Settings::ROLE_GENRE]);
+});
+
 it('keeps the genre role out of the credit-role vocabulary', function () {
     // peopleRoles() feeds PeopleMap::fromArray(), which validates against
     // PeopleMap::roles(). If 'genre' were ever a valid credit role the two

@@ -214,6 +214,24 @@ class Settings extends Model
     }
 
     /**
+     * The resolved relationMap: whatever is saved under the current key, or a
+     * legacy genreFieldHandle/peopleMap folded forward when relationMap is
+     * still empty. Public so the settings screen can round-trip a legacy
+     * install's mapping under the CURRENT key when no entry type resolves and
+     * no row exists to post it — genreFields()/peopleRoles() only reach the
+     * table's rows, which render nothing in that state, so without this
+     * accessor the round-trip loop had to read the raw (and, for a legacy
+     * install, empty) relationMap property and the entire mapping was deleted
+     * on the very save meant to fix a renamed or deleted entry type.
+     *
+     * @return array<string, string> handle => role
+     */
+    public function relationRoles(): array
+    {
+        return $this->resolveRelationMap();
+    }
+
+    /**
      * Field handles that receive the movie's genres. A list rather than a
      * single handle because relationMap, unlike the scalar genreFieldHandle it
      * replaces, can carry more than one.

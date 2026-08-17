@@ -222,6 +222,28 @@ function sr_configurePeople(): void
     $settings->personImageFieldHandle = Seeder::HEADSHOT_FIELD;
 }
 
+/**
+ * The movie entry type alone, resolvable — the state every Task-4 mapping-
+ * table test below needs so `mappingTables` actually renders rows.
+ *
+ * Without this, those tests only passed because an EARLIER test in file
+ * order — sr_configurePeople(), which also points defaultSectionId /
+ * defaultEntryTypeHandle at the seeded movie type — left them on the shared
+ * Plugin::$plugin->getSettings() singleton. The beforeEach above resets the
+ * genre/people GROUPS but never the movie destination, so any of the tests
+ * below run alone (`--filter`), or under a reordered/randomised suite where
+ * no people test happens to run first, saw `mappingTables === []`: no rows,
+ * no table markup, and the round-trip test's negative assertion inverted
+ * (with no rows, EVERY handle round-trips, including one that should now
+ * have a live control instead).
+ */
+function sr_configureMovie(): void
+{
+    $settings = Plugin::$plugin->getSettings();
+    $settings->defaultSectionId = Seeder::moviesSectionId();
+    $settings->defaultEntryTypeHandle = Seeder::MOVIES_TYPE;
+}
+
 it('renders a relation select for every entries field on the movie type', function () {
     // Task 4 folded the per-field People selects into the same relationMap
     // rows every relation field posts to — peopleMap[...] no longer exists on
@@ -404,6 +426,8 @@ it('renders every people label with a straight-quoted translation category', fun
 // builder's own coverage in MappingOptionsBuilderTest.
 
 it('renders the mapping as a collapsible data table', function () {
+    sr_configureMovie();
+
     expect(sr_renderSettings())->toContain('class="mi-mapping data fullwidth collapsible"');
 });
 
@@ -411,6 +435,7 @@ it('gives every mapping cell a data-title so the collapsed table keeps its label
     // table.collapsed hides <thead>; without data-title the narrow layout has
     // no column labels at all. A render test is the only thing that can catch
     // a cell that quietly loses it.
+    sr_configureMovie();
     $html = sr_renderSettings();
 
     preg_match_all('/<td\b([^>]*)>/', $html, $matches);
@@ -422,14 +447,19 @@ it('gives every mapping cell a data-title so the collapsed table keeps its label
 });
 
 it('renders a locked native Title row', function () {
+    sr_configureMovie();
+
     expect(sr_renderSettings())->toContain('Movie title (always)');
 });
 
 it('renders a row for a field that can receive nothing, with the reason', function () {
+    sr_configureMovie();
+
     expect(sr_renderSettings())->toContain('can’t receive TMDB values');
 });
 
 it('posts a relation row to relationMap, not to the legacy keys', function () {
+    sr_configureMovie();
     $html = sr_renderSettings();
 
     expect($html)->toContain('relationMap[');
@@ -442,6 +472,7 @@ it('round-trips a saved mapping whose field is no longer on the entry type', fun
     // a mapping with no control in the form is deleted by the next save. A
     // field removed from the layout must survive that, or removing and
     // re-adding a field silently loses its mapping.
+    sr_configureMovie();
     $settings = Plugin::$plugin->getSettings();
     $settings->movieMap = ['mitest_deleted_field' => 'overview'];
 
@@ -464,8 +495,91 @@ it('does NOT round-trip a stale mapping onto a field that still has a row', func
     // on markup). mitest_poster (Seeder::ASSETS_FIELD) is used instead: it's
     // an Assets field, so it HAS a row but that row posts to imageMap[...],
     // making a movieMap entry on it genuinely stale.
+    //
+    // This is the test that most needed sr_configureMovie(): without a
+    // resolved entry type, mitest_poster has NO row at all, rowHandles is
+    // empty, and the stale movieMap entry round-trips through the hidden-input
+    // fallback instead of dropping — inverting this assertion.
+    sr_configureMovie();
     $settings = Plugin::$plugin->getSettings();
     $settings->movieMap = [Seeder::ASSETS_FIELD => 'tagline'];
 
     expect(sr_renderSettings())->not->toContain('name="movieMap[' . Seeder::ASSETS_FIELD . ']"');
+});
+
+it('round-trips a legacy install\'s genreFieldHandle/peopleMap under the CURRENT relationMap key when no entry type resolves', function () {
+    // The critical case this test exists for: genreFieldHandle and peopleMap
+    // are the PRE-Task-4 vocabulary. Settings::resolveRelationMap() folds them
+    // forward, but genreFields()/peopleRoles() — the only things that used to
+    // consume that fold — are read exclusively by the table's ROWS. With no
+    // entry type resolved there are no rows at all, so before this fix the
+    // round-trip loop below read the raw (and, for a legacy install, EMPTY)
+    // relationMap property: nothing posted for either legacy setting, and
+    // Plugins::savePluginSettings() rebuilds project config from posted keys
+    // only — so the very save meant to fix a renamed/deleted entry type
+    // deleted the admin's entire genre + people mapping.
+    //
+    // Deliberately sets genreFieldHandle/peopleMap directly, NOT relationMap —
+    // relationMap is the one vocabulary that cannot detect this break, because
+    // resolveRelationMap() short-circuits to it unchanged the moment it is
+    // non-empty.
+    $settings = Plugin::$plugin->getSettings();
+    $settings->defaultSectionId = Seeder::moviesSectionId();
+    $settings->defaultEntryTypeHandle = 'mitest_no_such_type'; // → mappingTables is empty
+    $settings->relationMap = [];
+    $settings->genreFieldHandle = Seeder::GENRES_FIELD;
+    $settings->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+
+    $html = sr_renderSettings();
+
+    expect($html)->toContain(
+        '<input type="hidden" name="relationMap[' . Seeder::GENRES_FIELD . ']" value="' . Settings::ROLE_GENRE . '">',
+    );
+    expect($html)->toContain(
+        '<input type="hidden" name="relationMap[' . Seeder::PEOPLE_CAST_FIELD . ']" value="cast">',
+    );
+});
+
+// ---------------------------------------------------------------------------
+// Accessible names on the mapping selects
+// ---------------------------------------------------------------------------
+//
+// The old regions used forms.selectField({ label: field.name, ... }), which
+// emits a real <label for>. _map-row.twig uses bare forms.select inside a
+// <td>, with the field name in a SIBLING <td> — nothing associates the two
+// without an explicit aria-label, so a screen-reader user would otherwise
+// hear an unlabelled combobox on every row of a screen whose entire purpose
+// is these controls.
+
+it('gives a mapped select an aria-label naming its field', function () {
+    sr_configureMovie();
+    $html = sr_renderSettings();
+
+    expect(preg_match(
+        '/<select\b[^>]*name="movieMap\[' . preg_quote(Seeder::TEXT_FIELD, '/') . '\]"[^>]*>/',
+        $html,
+        $matches,
+    ))->toBe(1);
+
+    // Seeder::TEXT_FIELD's own name, per Seeder::run(): self::ensureField(
+    // PlainText::class, self::TEXT_FIELD, 'Mitest Tagline').
+    expect($matches[0])->toContain('aria-label="Mitest Tagline"');
+});
+
+it('gives the locked native Title select an aria-label too', function () {
+    sr_configureMovie();
+    $html = sr_renderSettings();
+
+    // The Title row's <select> carries no name attribute (it never posts), so
+    // it can't be found by name like the mapped-field case above. It is the
+    // only row on the whole screen offering the "Movie title (always)" option,
+    // so locate the select that owns that option instead.
+    $optionPos = strpos($html, 'Movie title (always)');
+    expect($optionPos)->not->toBeFalse();
+
+    $selectStart = strrpos(substr($html, 0, $optionPos), '<select');
+    expect($selectStart)->not->toBeFalse();
+
+    $selectOpeningTag = substr($html, $selectStart, $optionPos - $selectStart);
+    expect($selectOpeningTag)->toContain('aria-label="Title"');
 });
