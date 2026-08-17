@@ -70,8 +70,8 @@
    control live and left the rest quietly lying, which is worse. Say it rather
    than leave it to be inferred.
 
-   role="status" is not decoration here. When this appears, three regions below
-   go inert at the same moment — so for a screen-reader or keyboard user most of
+   role="status" is not decoration here. When this appears, the mapping table
+   below goes inert at the same moment — so for a screen-reader or keyboard user most of
    the form leaves the tab order with no stated reason, which reads as a broken
    page rather than a consequence. A live region has to be in the DOM at load to
    be one, hence emitting it empty and writing the text in on transition; that
@@ -95,145 +95,70 @@
 
 <h2>{{ "Field mapping"|t('movie-importer') }}</h2>
 
-{# The positioning claim, stated on the screen that exists to express it — and
-   the never-destroy guarantee in the same breath, because "leave it blank" is
-   the question this screen actually raises. Genre mapping had a paragraph and
-   the two core sections had nothing. #}
 <p class="light mi-measure">{{ "Each row below is one of your fields — choose which TMDB value fills it. A mapped field is refreshed from TMDB on every import, overwriting what is there; a field left on “—” is never touched."|t('movie-importer') }}</p>
-
-{# Resolve the saved entry type (if any) up front so the same variable drives
-   both the explanatory copy below and the mapping loop — the two used to be
-   decided by separate conditionals that could disagree. #}
-{% set targetType = null %}
-{% if selectedSection and settings.defaultEntryTypeHandle %}
-    {% for entryType in selectedSection.getEntryTypes() %}
-        {% if entryType.handle == settings.defaultEntryTypeHandle %}
-            {% set targetType = entryType %}
-        {% endif %}
-    {% endfor %}
-{% endif %}
 
 {% if not selectedSection %}
     <p class="light">{{ "Select a section to configure field mapping."|t('movie-importer') }}</p>
 {% elseif not settings.defaultEntryTypeHandle %}
     <p class="light">{{ "Select an entry type to configure field mapping."|t('movie-importer') }}</p>
-{% elseif not targetType %}
+{% elseif mappingTables is empty %}
     <p class="light">{{ "The saved entry type no longer exists in this section. Choose an entry type above to configure field mapping."|t('movie-importer') }}</p>
 {% endif %}
 
-{# A movie always has a title, and the import assigns it to the entry title.
-   But Entry::updateTitle() nulls the title on save when the entry type has
-   neither a title field nor a title format, so importing into such a type
-   yields silently untitled entries. Warn here — where the entry type is
-   chosen — rather than only in the queue log after the fact. #}
-{% if targetType and not policy.storesTitle(targetType) %}
-    {# .readable, or Craft's note styling never lands — see the stale note above. #}
-    <div class="readable">
-        <blockquote class="note warning">
-            {{ "The “{name}” entry type has no title field or title format, so imported movies will have no title. Add a Title field to this entry type (or set a title format) so the movie title can be saved."|t('movie-importer', { name: targetType.name }) }}
-        </blockquote>
-    </div>
-{% endif %}
-
-{% set pathOptions = [{ label: '—', value: '' }] %}
-{% for path, label in mappablePaths %}
-    {% set pathOptions = pathOptions|merge([{ label: label|t('movie-importer'), value: path }]) %}
+{% for table in mappingTables %}
+    {% include 'movie-importer/_settings/_map-table' with table only %}
 {% endfor %}
 
-{# Fields able to accept a plain scalar value. Relational fields (Assets,
-   Categories, Entries, Tags, Users, Link) and container fields (Matrix,
-   Addresses) throw or silently misbehave when handed a string via
-   setFieldValue() — see ImportService::applyFields(). #}
-{% set renderedHandles = [] %}
-{% set excludedHandles = [] %}
-{% if targetType %}
-    {% for field in targetType.getFieldLayout().getCustomFields() %}
-        {% if not policy.isScalarMappable(field) %}
-            {# A previously saved mapping onto a field type like this is
-               exactly the broken state this filter exists to prevent. It
-               must NOT be preserved by the hidden-input fallback below —
-               that would keep the bad mapping alive forever with no control
-               left in the UI to clear it. Letting it drop here is what
-               actually lets the editor recover: re-map (or leave blank) the
-               next time this field type is visible, i.e. never, so it's
-               simply gone from settings.movieMap after this save. #}
-            {% set excludedHandles = excludedHandles|merge([field.handle]) %}
-        {% else %}
-            {{ forms.selectField({
-                label: field.name,
-                instructions: field.handle,
-                name: 'movieMap[' ~ field.handle ~ ']',
-                options: pathOptions,
-                value: settings.movieMap[field.handle] ?? '',
-            }) }}
-            {% set renderedHandles = renderedHandles|merge([field.handle]) %}
+{# savePluginSettings() rebuilds the settings node in project config from the
+   keys actually present in the posted form (Plugins.php:743 —
+   toArray(array_keys($settings))), so any saved mapping with no control in the
+   form is deleted by the next save unless it round-trips as a hidden input.
+
+   The rule is "round-trip a saved handle that has NO ROW", and it preserves
+   both halves of the rule the four old regions followed:
+
+   - No entry type resolves → no rows at all → every saved mapping is
+     preserved, because nothing on this screen can judge it. This is the state
+     an admin opens the screen to fix (renamed or deleted entry type), and the
+     save that fixes it must not cost them their mapping.
+   - A field whose TYPE changed so it can no longer receive what it is mapped
+     to → it still HAS a row (unmappable rows are rendered now, with a reason),
+     so it is NOT round-tripped and the stale mapping drops. That is what lets
+     an admin recover: the alternative keeps a bad mapping alive forever with
+     no control in the UI to clear it.
+   - A field DELETED from the layout → no row → preserved, exactly as today.
+     Re-adding the field brings its mapping back rather than silently losing it.
+
+   The legacy genreFieldHandle and peopleMap are deliberately NOT round-tripped.
+   Settings::resolveRelationMap() has already folded them into the relationMap
+   values the rows above post, so re-posting them would write the same mapping
+   twice under two vocabularies. Not posting them is what retires them from
+   project config on this save. #}
+{% set rowHandles = [] %}
+{% for table in mappingTables %}
+    {% for row in table.rows %}
+        {% if row.handle %}
+            {% set rowHandles = rowHandles|merge([row.handle]) %}
         {% endif %}
     {% endfor %}
-{% endif %}
+{% endfor %}
 
-{# savePluginSettings() replaces the whole settings node in project config
-   using only the attribute keys actually present in the posted form. Any
-   saved mapping whose select isn't rendered above (section/entry type not
-   picked, or entry type deleted — the three cases where targetType is null,
-   so excludedHandles stays empty and every existing handle is preserved)
-   still needs to round-trip as a hidden input, or saving here would
-   silently delete it. Handles excluded above by field type are the one
-   deliberate exception: see the comment there. #}
 {% for handle, path in settings.movieMap %}
-    {% if handle not in renderedHandles and handle not in excludedHandles %}
+    {% if handle not in rowHandles %}
         <input type="hidden" name="movieMap[{{ handle }}]" value="{{ path }}">
     {% endif %}
 {% endfor %}
-
-</div>
-
-<hr>
-
-<div data-mi-entry-type-region>
-
-<h2>{{ "Image mapping"|t('movie-importer') }}</h2>
-
-<p class="light mi-measure">{{ "Each row below is one of your Assets fields — choose which image it receives. Each image downloads once into that field’s own upload location and is reused on re-import."|t('movie-importer') }}</p>
-
-{# imageTypeOptions is passed in from Plugin::settingsHtml(); its values come
-   from ImageMap, the single source of truth for the poster/backdrop/logo
-   strings. #}
-{% set imageOptions = [{ label: '—', value: '' }]|merge(imageTypeOptions) %}
-
-{% set renderedImageHandles = [] %}
-{% set excludedImageHandles = [] %}
-{% if targetType %}
-    {% for field in targetType.getFieldLayout().getCustomFields() %}
-        {% if policy.isImageMappable(field) %}
-            {{ forms.selectField({
-                label: field.name,
-                instructions: field.handle,
-                name: 'imageMap[' ~ field.handle ~ ']',
-                options: imageOptions,
-                value: settings.imageMap[field.handle] ?? '',
-            }) }}
-            {% set renderedImageHandles = renderedImageHandles|merge([field.handle]) %}
-        {% else %}
-            {# A previously saved mapping onto a field type like this is
-               exactly the broken state this filter exists to prevent. It
-               must NOT be preserved by the hidden-input fallback below —
-               that would keep the bad mapping alive forever with no control
-               left in the UI to clear it. Letting it drop here is what
-               actually lets the editor recover: re-map (or leave blank) the
-               next time this field type is visible, i.e. never, so it's
-               simply gone from settings.imageMap after this save. #}
-            {% set excludedImageHandles = excludedImageHandles|merge([field.handle]) %}
-        {% endif %}
-    {% endfor %}
-
-    {% if renderedImageHandles is empty %}
-        <p class="light">{{ "This entry type has no Assets fields. Add one to import posters, backdrops or logos."|t('movie-importer') }}</p>
-    {% endif %}
-{% endif %}
-
 {% for handle, type in settings.imageMap %}
-    {% if handle not in renderedImageHandles and handle not in excludedImageHandles %}
+    {% if handle not in rowHandles %}
         <input type="hidden" name="imageMap[{{ handle }}]" value="{{ type }}">
+    {% endif %}
+{% endfor %}
+{# relationMap is read RAW here, not through genreFields()/peopleRoles(): this
+   loop preserves what is stored, and a legacy install's folded values are
+   already posted by the rows themselves. #}
+{% for handle, role in settings.relationMap %}
+    {% if handle not in rowHandles %}
+        <input type="hidden" name="relationMap[{{ handle }}]" value="{{ role }}">
     {% endif %}
 {% endfor %}
 
@@ -273,9 +198,9 @@
 
 <hr>
 
-<h2>{{ "Genre mapping"|t('movie-importer') }}</h2>
+<h2>{{ "Related entry destinations"|t('movie-importer') }}</h2>
 
-<p class="light mi-measure">{{ "Import a movie’s genres as related entries. Genres are found-or-created in the section below and related to the movie through an Entries field on its entry type. Genres you don’t configure are simply skipped."|t('movie-importer') }}</p>
+<p class="light mi-measure">{{ "Where genre and person entries are created when a field above is mapped to a relation. These are ignored until at least one field receives genres or credits."|t('movie-importer') }}</p>
 
 {# Where genre entries are created. Same section list as the destination select
    above, with this screen's other "not set" marker. #}
@@ -307,77 +232,6 @@
     options: genreTypeOptions,
     value: settings.genreEntryTypeHandle,
 }) }}
-
-{# The Entries field on the MOVIE entry type (targetType) holding the relation.
-   This one control (and the two notes after it) reads off targetType, unlike
-   the genre section/entry type above it, so only it joins the stale region. #}
-<div data-mi-entry-type-region>
-
-{% set genreFieldOptions = [{ label: '—', value: '' }] %}
-{% set genreFieldRendered = false %}
-{% if targetType %}
-    {% for field in targetType.getFieldLayout().getCustomFields() %}
-        {% if policy.isEntriesRelation(field) %}
-            {% set genreFieldOptions = genreFieldOptions|merge([{ label: field.name ~ ' (' ~ field.handle ~ ')', value: field.handle }]) %}
-            {% set genreFieldRendered = true %}
-        {% endif %}
-    {% endfor %}
-{% endif %}
-
-{{ forms.selectField({
-    label: "Genre field"|t('movie-importer'),
-    instructions: "Which of your Entries fields holds the relation"|t('movie-importer'),
-    id: 'genreFieldHandle',
-    name: 'genreFieldHandle',
-    options: genreFieldOptions,
-    value: settings.genreFieldHandle,
-    disabled: not targetType,
-}) }}
-
-{# A disabled <select> does not post (Craft's own _includes/forms/select.twig
-   puts `disabled` straight on the element), and savePluginSettings() rebuilds
-   the settings node from the keys actually present in the form — so without
-   this, any save made while the entry type is unresolved silently wipes a
-   configured genre field. That is precisely the state an admin opens this
-   screen to fix: the movie entry type was renamed or deleted, targetType is
-   null, and saving the correction costs them a second setting they never
-   touched.
-
-   This is the same round-trip movieMap and imageMap already get above, and it
-   follows the same rule deliberately: preserve while targetType is unknown,
-   because nothing here can judge the mapping; drop when targetType IS known and
-   the field simply isn't genre-mappable, because then the select is on screen
-   and the editor can clear it. Craft namespaces the whole settings render, so
-   this posts as settings[genreFieldHandle] exactly like the selects do. #}
-{% if not targetType and settings.genreFieldHandle %}
-    <input type="hidden" name="genreFieldHandle" value="{{ settings.genreFieldHandle }}">
-{% endif %}
-
-{% if targetType and not genreFieldRendered %}
-    <p class="light">{{ "This entry type has no Entries fields. Add one to relate genres."|t('movie-importer') }}</p>
-{% endif %}
-
-{# Warn if the chosen Entries field can’t relate to the genre section — the
-   relation would silently fail to save on import. #}
-{% if targetType and genreSection and settings.genreFieldHandle %}
-    {% set genreField = targetType.getFieldLayout().getFieldByHandle(settings.genreFieldHandle) %}
-    {% if genreField and policy.isEntriesRelation(genreField) and not policy.canRelateToSection(genreField, genreSection) %}
-        {# .readable, or Craft's note styling never lands — see the stale note above. #}
-        <div class="readable">
-            <blockquote class="note warning">
-                {{ "The “{field}” field can’t relate entries from the “{section}” section, so imported genres won’t be saved. Add that section to the field’s sources, or choose a different field or section."|t('movie-importer', { field: genreField.name, section: genreSection.name }) }}
-            </blockquote>
-        </div>
-    {% endif %}
-{% endif %}
-
-</div>
-
-<hr>
-
-<h2>{{ "People mapping"|t('movie-importer') }}</h2>
-
-<p class="light mi-measure">{{ "Each row below is one of your Entries fields — choose which credits it receives. People are found-or-created in the section below, one role per field, so a cast field and a director field are two separate mappings. Roles you don’t configure are simply skipped."|t('movie-importer') }}</p>
 
 {# .readable, or Craft's note styling never lands — see the stale note above.
    .note.tip rather than a bare .note: Craft styles .note:not(.tip):not(.warning)
@@ -411,8 +265,9 @@
 
 {# peopleType is the SAVED people entry type, resolved in the same loop that
    builds the options so the two cannot disagree. It is the second entry type
-   this screen reads a field layout from — everything else renders from
-   targetType, the movie type. #}
+   this screen reads a field layout from — the mapping table above renders
+   from the movie entry type, resolved server-side by
+   Plugin::resolveTargetEntryType(). #}
 {% set peopleTypeOptions = [{ label: '—', value: '' }] %}
 {% set peopleType = null %}
 {% if peopleSection %}
@@ -431,71 +286,6 @@
     options: peopleTypeOptions,
     value: settings.peopleEntryTypeHandle,
 }) }}
-
-{# The Entries fields on the MOVIE entry type (targetType) that hold the
-   relations, one role each. Only these read off targetType, so — exactly as in
-   the genre region — only they join the stale region; the people section and
-   entry type above feed PersonRelationService directly and would be pointlessly
-   frozen by a change to the movie entry type. The headshot select below is
-   likewise outside it: it is driven by the PEOPLE entry type, and its own
-   cascade keeps it current. #}
-<div data-mi-entry-type-region>
-
-{% set roleOptionsWithBlank = [{ label: '—', value: '' }]|merge(roleOptions) %}
-
-{% set renderedPeopleHandles = [] %}
-{% set excludedPeopleHandles = [] %}
-{% if targetType %}
-    {% for field in targetType.getFieldLayout().getCustomFields() %}
-        {% if policy.isEntriesRelation(field) %}
-            {{ forms.selectField({
-                label: field.name,
-                instructions: field.handle,
-                name: 'peopleMap[' ~ field.handle ~ ']',
-                options: roleOptionsWithBlank,
-                value: settings.peopleMap[field.handle] ?? '',
-            }) }}
-            {% set renderedPeopleHandles = renderedPeopleHandles|merge([field.handle]) %}
-        {% else %}
-            {# Not preserved by the round-trip below, for the reason spelled out
-               in the field-mapping region: keeping a mapping alive with no
-               control left in the UI to clear it is the broken state this
-               filter exists to prevent. #}
-            {% set excludedPeopleHandles = excludedPeopleHandles|merge([field.handle]) %}
-        {% endif %}
-    {% endfor %}
-
-    {% if renderedPeopleHandles is empty %}
-        <p class="light">{{ "This entry type has no Entries fields. Add one to relate cast or crew."|t('movie-importer') }}</p>
-    {% endif %}
-{% endif %}
-
-{% for handle, role in settings.peopleMap %}
-    {% if handle not in renderedPeopleHandles and handle not in excludedPeopleHandles %}
-        <input type="hidden" name="peopleMap[{{ handle }}]" value="{{ role }}">
-    {% endif %}
-{% endfor %}
-
-{# Warn if a mapped Entries field can’t relate to the people section — the
-   relation would silently fail to save on import, exactly the genre warning
-   above. One warning per unrelatable field, because unlike the single genre
-   field a movie entry type can map several role fields at once (cast,
-   director, writers…), each independently able to be mis-scoped. #}
-{% if targetType and peopleSection %}
-    {% for handle, role in settings.peopleMap %}
-        {% set peopleRoleField = targetType.getFieldLayout().getFieldByHandle(handle) %}
-        {% if role and peopleRoleField and policy.isEntriesRelation(peopleRoleField) and not policy.canRelateToSection(peopleRoleField, peopleSection) %}
-            {# .readable, or Craft's note styling never lands — see the stale note above. #}
-            <div class="readable">
-                <blockquote class="note warning">
-                    {{ "The “{field}” field can’t relate entries from the “{section}” section, so people credited to it won’t be saved on import. Add that section to the field’s sources, or choose a different field or section."|t('movie-importer', { field: peopleRoleField.name, section: peopleSection.name }) }}
-                </blockquote>
-            </div>
-        {% endif %}
-    {% endfor %}
-{% endif %}
-
-</div>
 
 {{ forms.textField({
     label: "People per role"|t('movie-importer'),
@@ -535,13 +325,14 @@
     disabled: not peopleType,
 }) }}
 
-{# Same round-trip, and the same rule, as genreFieldHandle above: a disabled
-   <select> does not post and savePluginSettings() rebuilds the settings node
-   from the posted keys, so without this the save that FIXES a renamed person
-   entry type is the save that silently wipes the headshot mapping. Preserve
-   while the people entry type is unknown, because nothing here can judge the
-   mapping; drop once it IS known and the field simply isn't an Assets field,
-   because then the select is on screen and the editor can clear it. #}
+{# Same round-trip, and the same rule, as movieMap/imageMap/relationMap in the
+   table above: a disabled <select> does not post and savePluginSettings()
+   rebuilds the settings node from the posted keys, so without this the save
+   that FIXES a renamed person entry type is the save that silently wipes the
+   headshot mapping. Preserve while the people entry type is unknown, because
+   nothing here can judge the mapping; drop once it IS known and the field
+   simply isn't an Assets field, because then the select is on screen and the
+   editor can clear it. #}
 {% if not peopleType and settings.personImageFieldHandle %}
     <input type="hidden" name="personImageFieldHandle" value="{{ settings.personImageFieldHandle }}">
 {% endif %}
@@ -627,6 +418,21 @@
 {% css %}
 .mi-measure {
     max-width: 68ch;
+}
+.mi-mapping td {
+    vertical-align: top;
+}
+.mi-mapping .mi-map-name {
+    display: block;
+    font-weight: 500;
+}
+.mi-mapping .mi-map-handle {
+    color: var(--medium-text-color);
+    font-size: 12px;
+}
+.mi-mapping .mi-map-reason {
+    display: block;
+    margin-block-start: 4px;
 }
 {% endcss %}
 

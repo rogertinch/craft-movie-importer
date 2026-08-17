@@ -71,9 +71,10 @@ return [
     'Headshot size' => 'Headshot size',
 
     // Role optgroup labels, and the labels for PeopleMap::roles(). Translated in
-    // Plugin::roleOptions() rather than the template, because PeopleMap and
-    // Credit are Craft-free and can't call Craft::t() themselves — the same
-    // arrangement as the mappablePaths labels above. Only the LABELS are
+    // MappingOptionsBuilder::creditRoleOptions() rather than the template,
+    // because PeopleMap and Credit are Craft-free and can't call Craft::t()
+    // themselves — the same arrangement as the mappablePaths labels above.
+    // Only the LABELS are
     // translated; the option values stay TMDB's own job and department strings,
     // which Credit::matchesRole() compares verbatim.
     'Cast' => 'Cast',

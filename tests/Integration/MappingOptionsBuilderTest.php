@@ -7,6 +7,7 @@ use craft\fields\PlainText;
 use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\MappingOptionsBuilder;
+use tinch\movieimporter\tests\Integration\Support\Seeder;
 
 /** Flattens a Craft options array to just its selectable values. */
 function mob_values(array $options): array
@@ -91,4 +92,108 @@ it('routes an Entries field to relationMap', function () {
 
 it('routes an unmappable field nowhere', function () {
     expect((new MappingOptionsBuilder())->mapKeyForField(new Matrix()))->toBeNull();
+});
+
+// --- tablesForEntryType(): the whole mapping screen as data -----------------
+
+it('puts a locked native Title row in the first table', function () {
+    $entryType = Seeder::movieEntryType();
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType($entryType, new Settings());
+
+    $first = $tables[0]['rows'][0];
+
+    expect($first['name'])->toBe('Title');
+    expect($first['locked'])->toBeTrue();
+    expect($first['mapKey'])->toBeNull();
+    expect($first['lockedLabel'])->not->toBeNull();
+});
+
+it('emits one table per field-layout tab, after the native table', function () {
+    $entryType = Seeder::movieEntryType();
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType($entryType, new Settings());
+    $tabNames = array_map(
+        static fn($tab) => $tab->name,
+        $entryType->getFieldLayout()->getTabs(),
+    );
+
+    expect(count($tables))->toBe(count($tabNames) + 1);
+    expect(array_column(array_slice($tables, 1), 'heading'))->toBe($tabNames);
+});
+
+it('emits a row for every custom field, including unmappable ones', function () {
+    $entryType = Seeder::movieEntryType();
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType($entryType, new Settings());
+
+    $handles = [];
+    foreach (array_slice($tables, 1) as $table) {
+        foreach ($table['rows'] as $row) {
+            $handles[] = $row['handle'];
+        }
+    }
+
+    $expected = array_map(
+        static fn($f) => $f->handle,
+        $entryType->getFieldLayout()->getCustomFields(),
+    );
+
+    expect($handles)->toBe($expected);
+});
+
+it('carries a reason and no options on an unmappable row', function () {
+    $entryType = Seeder::movieEntryType();
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType($entryType, new Settings());
+
+    $unmappable = null;
+    foreach (array_slice($tables, 1) as $table) {
+        foreach ($table['rows'] as $row) {
+            if ($row['mapKey'] === null && !$row['locked']) {
+                $unmappable = $row;
+                break 2;
+            }
+        }
+    }
+
+    expect($unmappable)->not->toBeNull('the seeded movie entry type needs at least one unmappable field');
+    expect($unmappable['options'])->toBe([]);
+    expect($unmappable['reason'])->toContain('can’t receive TMDB values');
+});
+
+it('carries the currently saved value on a mapped row', function () {
+    // The brief named a 'mitest_overview' field that does not exist in the
+    // seeded schema (verified: absent from Seeder.php). mitest_tagline
+    // (Seeder::TEXT_FIELD) is the real scalar-mappable field on the seeded
+    // movie entry type, so it stands in here.
+    $settings = new Settings();
+    $settings->movieMap = [Seeder::TEXT_FIELD => 'overview'];
+
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType(Seeder::movieEntryType(), $settings);
+
+    $value = null;
+    foreach (array_slice($tables, 1) as $table) {
+        foreach ($table['rows'] as $row) {
+            if ($row['handle'] === Seeder::TEXT_FIELD) {
+                $value = $row['value'];
+            }
+        }
+    }
+
+    expect($value)->toBe('overview');
+});
+
+it('reads a relation row’s value through the legacy fold', function () {
+    $settings = new Settings();
+    $settings->genreFieldHandle = 'mitest_genres';
+
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType(Seeder::movieEntryType(), $settings);
+
+    $value = null;
+    foreach (array_slice($tables, 1) as $table) {
+        foreach ($table['rows'] as $row) {
+            if ($row['handle'] === 'mitest_genres') {
+                $value = $row['value'];
+            }
+        }
+    }
+
+    expect($value)->toBe(Settings::ROLE_GENRE);
 });

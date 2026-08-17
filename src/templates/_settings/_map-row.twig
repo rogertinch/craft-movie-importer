@@ -1,0 +1,54 @@
+{% import "_includes/forms" as forms %}
+
+{# One field's mapping row, built from MappingOptionsBuilder::tablesForEntryType().
+
+   Every <td> carries data-title because Craft's responsive-table JS adds
+   `.collapsed` when the table outgrows its container, and `table.collapsed`
+   hides <thead> entirely — column identity is then carried solely by
+   [data-title]::before. Feed Me's own mapping table omits it and loses its
+   labels the moment it collapses. #}
+
+<tr>
+    <td data-title="{{ "Field"|t('movie-importer') }}">
+        <span class="mi-map-name">{{ name }}</span>
+        {% if handle %}<code class="mi-map-handle">{{ handle }}</code>{% endif %}
+    </td>
+
+    <td data-title="{{ "Receives"|t('movie-importer') }}">
+        {% if locked %}
+            {# Disabled rather than absent: every row carries a control in this
+               column, so the table reads as one shape. #}
+            {{ forms.select({
+                options: [{ label: lockedLabel, value: '' }],
+                value: '',
+                disabled: true,
+            }) }}
+        {% elseif mapKey %}
+            {{ forms.select({
+                name: mapKey ~ '[' ~ handle ~ ']',
+                options: options,
+                value: value,
+            }) }}
+        {% else %}
+            {{ forms.select({
+                options: [{ label: '—', value: '' }],
+                value: '',
+                disabled: true,
+            }) }}
+            <span class="light mi-map-reason">{{ reason }}</span>
+        {% endif %}
+    </td>
+</tr>
+
+{% if warning %}
+    <tr class="mi-map-warning">
+        <td colspan="2" data-title="{{ "Warning"|t('movie-importer') }}">
+            {# .readable, or Craft's note styling never lands — its note
+               selectors are scoped to `.readable blockquote.note`, and a plugin
+               settings render is outside that scope. #}
+            <div class="readable">
+                <blockquote class="note warning">{{ warning }}</blockquote>
+            </div>
+        </td>
+    </tr>
+{% endif %}

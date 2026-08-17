@@ -11,6 +11,7 @@ use craft\fieldlayoutelements\entries\EntryTitleField;
 use craft\fields\Assets;
 use craft\fields\Entries;
 use craft\fields\PlainText;
+use craft\fields\Addresses;
 use craft\fs\Local;
 use craft\helpers\StringHelper;
 use craft\models\EntryType;
@@ -47,6 +48,16 @@ final class Seeder
     public const PEOPLE_DIRECTOR_FIELD = 'mitest_people_director';
     public const PEOPLE_WRITERS_FIELD = 'mitest_people_writers';
     public const HEADSHOT_FIELD = 'mitest_headshot';
+
+    /**
+     * An Addresses field: relational-ish but not an Entries relation, and not
+     * scalar-mappable (it's an ElementContainerFieldInterface, same as
+     * Matrix). Exists purely as a fixture for the "carries a reason and no
+     * options on an unmappable row" case — the seeded schema otherwise has no
+     * field that is neither scalar-mappable, Assets, nor an Entries relation.
+     * Addresses over Matrix: it needs no nested entry type configured to save.
+     */
+    public const UNMAPPABLE_FIELD = 'mitest_unmappable';
 
     public const MOVIES_SECTION = 'mitest_movies';
     public const GENRES_SECTION = 'mitest_genres_section';
@@ -107,9 +118,11 @@ final class Seeder
             'defaultUploadLocationSource' => $uploadSource,
         ]);
 
+        $unmappable = self::ensureField(Addresses::class, self::UNMAPPABLE_FIELD, 'Mitest Unmappable');
+
         self::ensureFieldsOnType(self::MOVIES_TYPE, [
             $textField, $assetsField, $genresField, $genresStar, $genresOther, $genresAlt,
-            $imgPoster, $imgBackdrop, $imgLogo,
+            $imgPoster, $imgBackdrop, $imgLogo, $unmappable,
         ]);
 
         // Headshot: an Assets field on the PERSON type, sharing the same
@@ -148,6 +161,11 @@ final class Seeder
     public static function moviesEntryTypeHandle(): string
     {
         return self::MOVIES_TYPE;
+    }
+
+    public static function movieEntryType(): EntryType
+    {
+        return Craft::$app->getEntries()->getEntryTypeByHandle(self::MOVIES_TYPE);
     }
 
     public static function genresEntryTypeHandle(): string

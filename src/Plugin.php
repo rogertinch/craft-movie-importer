@@ -6,13 +6,13 @@ use Craft;
 use craft\base\Model;
 use craft\base\Plugin as BasePlugin;
 use craft\events\RegisterUrlRulesEvent;
+use craft\models\EntryType;
 use craft\web\UrlManager;
 use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\ImportMappingPolicy;
 use tinch\movieimporter\services\ImportService;
 use tinch\movieimporter\services\MappingOptionsBuilder;
-use tinch\movieimporter\tmdb\dto\MovieDetail;
 use tinch\movieimporter\tmdb\ImageDownloader;
 use tinch\movieimporter\tmdb\TmdbClient;
 use tinch\movieimporter\tmdb\TmdbConfig;
@@ -138,22 +138,47 @@ class Plugin extends BasePlugin
             // Keep the fallbacks assigned above.
         }
 
+        $settings = $this->getSettings();
+        $builder = new MappingOptionsBuilder();
+
+        // Null whenever the section or entry type is unset or has been deleted —
+        // the three states the template already renders explanatory copy for.
+        $targetType = $this->resolveTargetEntryType($settings);
+
         return Craft::$app->getView()->renderTemplate('movie-importer/settings', [
-            'settings' => $this->getSettings(),
-            'mappablePaths' => MovieDetail::mappablePaths(),
+            'settings' => $settings,
             'policy' => new ImportMappingPolicy(),
             'imageSizes' => $imageSizes,
-            // Values come from ImageMap (the single source shared with the
-            // import and LinkRecord); only the labels live here.
-            'imageTypeOptions' => [
-                ['label' => Craft::t('movie-importer', 'Poster'), 'value' => ImageMap::TYPE_POSTER],
-                ['label' => Craft::t('movie-importer', 'Backdrop'), 'value' => ImageMap::TYPE_BACKDROP],
-                ['label' => Craft::t('movie-importer', 'Logo'), 'value' => ImageMap::TYPE_LOGO],
-            ],
-            // settings.twig still reads this directly until Task 4 rewrites
-            // the People-mapping call site onto MappingOptionsBuilder's table
-            // builder; see creditRoleOptions()'s own docblock.
-            'roleOptions' => (new MappingOptionsBuilder())->creditRoleOptions(),
+            'mappingTables' => $targetType !== null
+                ? $builder->tablesForEntryType($targetType, $settings)
+                : [],
         ]);
+    }
+
+    /**
+     * The SAVED movie entry type, or null when the section or entry type is
+     * unset or no longer exists. Resolved here rather than in Twig so the
+     * template and the table builder cannot disagree about which entry type
+     * they describe.
+     */
+    private function resolveTargetEntryType(Settings $settings): ?EntryType
+    {
+        if ($settings->defaultSectionId === null || !$settings->defaultEntryTypeHandle) {
+            return null;
+        }
+
+        $section = Craft::$app->getEntries()->getSectionById($settings->defaultSectionId);
+
+        if ($section === null) {
+            return null;
+        }
+
+        foreach ($section->getEntryTypes() as $entryType) {
+            if ($entryType->handle === $settings->defaultEntryTypeHandle) {
+                return $entryType;
+            }
+        }
+
+        return null;
     }
 }

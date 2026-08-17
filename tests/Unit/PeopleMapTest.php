@@ -60,8 +60,9 @@ it('reports emptiness', function () {
 });
 
 it('has an English translation entry for every role label PeopleMap and the optgroups advertise', function () {
-    // PeopleMap and Credit are deliberately Craft-free, so Plugin::roleOptions()
-    // translates each role label at the settings-render boundary with a DYNAMIC
+    // PeopleMap and Credit are deliberately Craft-free, so
+    // MappingOptionsBuilder::creditRoleOptions() translates each role label at
+    // the settings-render boundary with a DYNAMIC
     // Craft::t('movie-importer', substr($role, ...)) key built straight off
     // JOBS/DEPARTMENTS. Craft's |t (and Craft::t()) falls back to the source
     // string on a miss, so a missing entry renders perfectly on an English site

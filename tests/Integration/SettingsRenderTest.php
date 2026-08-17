@@ -3,6 +3,7 @@
 use Craft;
 use craft\helpers\Html;
 use tinch\movieimporter\models\PeopleMap;
+use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
 use tinch\movieimporter\tests\Integration\Support\SettingsReset;
@@ -58,42 +59,17 @@ it('renders the settings template without error', function () {
 // Mapping-direction copy
 // ---------------------------------------------------------------------------
 //
-// Field mapping, Image mapping and People mapping all read "your field ->
-// TMDB value": each region loops the entry type's own fields and offers TMDB
-// values as the dropdown. Genre mapping is the one region that runs the other
-// way — a single literal "Genre field" select whose options are the
-// developer's own field handles, i.e. "TMDB -> your field". Nothing on
-// screen said so until this fix, and it was invisible whenever a field's
-// name happened to match its mapped value. These pin the one-line direction
-// statement each region now carries, matching how THAT region's rows
-// actually read — see settings.twig's Field/Image/People mapping intro
-// paragraphs and the Genre field select's `instructions`.
+// Task 4 unified Field/Image/Genre/People mapping into one table, one row per
+// field, so the direction ambiguity this section used to guard against —
+// three regions reading "your field -> TMDB value" while Genre mapping alone
+// ran "TMDB -> your field" — no longer exists: every row in the table now
+// reads the same direction. Only the still-true field-mapping statement
+// survives; the image/people direction statements and the inverted Genre
+// field select's `instructions` described markup this rewrite removed.
 
 it('states the field-mapping direction: your field, choose the TMDB value', function () {
     expect(sr_renderSettings())->toContain(
         'Each row below is one of your fields — choose which TMDB value fills it.',
-    );
-});
-
-it('states the image-mapping direction: your Assets field, choose the image', function () {
-    expect(sr_renderSettings())->toContain(
-        'Each row below is one of your Assets fields — choose which image it receives.',
-    );
-});
-
-it('states the people-mapping direction: your Entries field, choose the credits', function () {
-    expect(sr_renderSettings())->toContain(
-        'Each row below is one of your Entries fields — choose which credits it receives.',
-    );
-});
-
-it('labels the inverted Genre field select with which of your fields holds the relation', function () {
-    // Genre mapping is a single scalar setting (genreFieldHandle), not a
-    // per-field map, so its region can't be flipped to match the other
-    // three — it stays "Genre field" -> your field handles. This asserts the
-    // `instructions` slot that now names the direction explicitly instead.
-    expect(sr_renderSettings())->toContain(
-        'Which of your Entries fields holds the relation',
     );
 });
 
@@ -127,54 +103,15 @@ it('registers a typesBySection map keyed by real section ids, not array_merge-re
     expect($map)->toHaveKey('s' . $moviesId);
 });
 
-// ---------------------------------------------------------------------------
-// genreFieldHandle round-trip
-// ---------------------------------------------------------------------------
-//
-// The Genre field <select> renders `disabled` whenever no entry type resolves,
-// and a disabled control does not post (Craft's _includes/forms/select.twig
-// puts the attribute straight on the element). savePluginSettings() rebuilds
-// the settings node from the keys present in the form, so without a hidden
-// input the saved handle is silently dropped by any save made in that state —
-// which is exactly the state an admin is in when they open this screen to fix a
-// renamed or deleted entry type. movieMap and imageMap already round-trip; this
-// pins the same guarantee for the one scalar that needed it.
-
-it('round-trips a saved genreFieldHandle while no entry type resolves', function () {
-    $settings = Plugin::$plugin->getSettings();
-    $settings->defaultSectionId = Seeder::moviesSectionId();
-    $settings->defaultEntryTypeHandle = null;       // → targetType is null
-    $settings->genreFieldHandle = Seeder::GENRES_FIELD;
-
-    $html = sr_renderSettings();
-
-    expect($html)->toContain('name="genreFieldHandle"');
-    expect($html)->toMatch(
-        '/<input\s+type="hidden"\s+name="genreFieldHandle"\s+value="' . preg_quote(Seeder::GENRES_FIELD, '/') . '"/',
-    );
-});
-
-it('does not round-trip genreFieldHandle once the entry type resolves', function () {
-    $settings = Plugin::$plugin->getSettings();
-    $settings->defaultSectionId = Seeder::moviesSectionId();
-    $settings->defaultEntryTypeHandle = Seeder::MOVIES_TYPE;   // → targetType resolves
-    $settings->genreFieldHandle = Seeder::GENRES_FIELD;
-
-    $html = sr_renderSettings();
-
-    // The select is live and posts for itself; a hidden input alongside it would
-    // post the handle twice.
-    expect($html)->not->toContain('<input type="hidden" name="genreFieldHandle"');
-});
-
-it('emits no genreFieldHandle round-trip when nothing is saved to preserve', function () {
-    $settings = Plugin::$plugin->getSettings();
-    $settings->defaultSectionId = Seeder::moviesSectionId();
-    $settings->defaultEntryTypeHandle = null;
-    $settings->genreFieldHandle = null;
-
-    expect(sr_renderSettings())->not->toContain('<input type="hidden" name="genreFieldHandle"');
-});
+// The genreFieldHandle <select> and its dedicated round-trip are gone: Task 4
+// folded genre mapping into the same relationMap[handle] rows every other
+// relation field posts to, and the legacy key is deliberately NOT
+// round-tripped (see settings.twig's comment on the rowHandles loop) —
+// re-posting it would write the same mapping twice under two vocabularies.
+// The equivalent guarantee for the CURRENT vocabulary is pinned below by
+// 'round-trips a saved mapping whose field is no longer on the entry type'
+// and the new relationMap round-trip test in the Task 4 section at the
+// bottom of this file.
 
 it('renders each image size select from the live TMDB configuration', function () {
     // Characterisation test for the settingsHtml() size wiring. The beforeEach
@@ -285,22 +222,27 @@ function sr_configurePeople(): void
     $settings->personImageFieldHandle = Seeder::HEADSHOT_FIELD;
 }
 
-it('renders a role select for every entries field on the movie type', function () {
+it('renders a relation select for every entries field on the movie type', function () {
+    // Task 4 folded the per-field People selects into the same relationMap
+    // rows every relation field posts to — peopleMap[...] no longer exists on
+    // this screen at all, so this is relationMap[...] now.
     sr_configurePeople();
     $html = sr_renderSettings();
 
     // One <select> per Entries field on the MOVIE entry type…
-    expect($html)->toContain('name="peopleMap[' . Seeder::PEOPLE_CAST_FIELD . ']"')
-        ->and($html)->toContain('name="peopleMap[' . Seeder::PEOPLE_DIRECTOR_FIELD . ']"')
-        ->and($html)->toContain('name="peopleMap[' . Seeder::PEOPLE_WRITERS_FIELD . ']"')
+    expect($html)->toContain('name="relationMap[' . Seeder::PEOPLE_CAST_FIELD . ']"')
+        ->and($html)->toContain('name="relationMap[' . Seeder::PEOPLE_DIRECTOR_FIELD . ']"')
+        ->and($html)->toContain('name="relationMap[' . Seeder::PEOPLE_WRITERS_FIELD . ']"')
         // …and none for a field that can't hold an entry relation. Both of
         // these are on mitest_movie, so their absence is the policy filter
         // working rather than the field simply not existing.
-        ->and($html)->not->toContain('name="peopleMap[' . Seeder::TEXT_FIELD . ']"')
-        ->and($html)->not->toContain('name="peopleMap[' . Seeder::IMG_POSTER_FIELD . ']"');
+        ->and($html)->not->toContain('name="relationMap[' . Seeder::TEXT_FIELD . ']"')
+        ->and($html)->not->toContain('name="relationMap[' . Seeder::IMG_POSTER_FIELD . ']"');
 
-    // Three optgroups, in the order PeopleMap::roles() lists them.
-    expect($html)->toContain('<optgroup label="Cast">')
+    // Four optgroups, in the order relationOptions() lists them — Genres is
+    // new here: the same Entries-relation row now offers both vocabularies.
+    expect($html)->toContain('<optgroup label="Genres">')
+        ->and($html)->toContain('<optgroup label="Cast">')
         ->and($html)->toContain('<optgroup label="By job">')
         ->and($html)->toContain('<optgroup label="By department">');
 
@@ -312,6 +254,9 @@ it('renders a role select for every entries field on the movie type', function (
     foreach (PeopleMap::roles() as $role) {
         expect($html)->toContain('value="' . Html::encode($role) . '"');
     }
+
+    // And the genre role itself, from the same vocabulary.
+    expect($html)->toContain('value="' . Settings::ROLE_GENRE . '"');
 });
 
 it('offers the headshot field from the PEOPLE entry type, not the movie type', function () {
@@ -353,14 +298,17 @@ it('does not round-trip personImageFieldHandle once the people entry type resolv
     expect(sr_renderSettings())->not->toContain('<input type="hidden" name="personImageFieldHandle"');
 });
 
-it('round-trips a saved people role mapping while no movie entry type resolves', function () {
+it('round-trips a saved relationMap mapping while no movie entry type resolves', function () {
+    // Same rule as movieMap/imageMap above, for the CURRENT vocabulary. The
+    // legacy peopleMap this test used to name is no longer round-tripped at
+    // all (see the comment above the deleted genreFieldHandle section).
     $settings = Plugin::$plugin->getSettings();
     $settings->defaultSectionId = Seeder::moviesSectionId();
-    $settings->defaultEntryTypeHandle = 'mitest_no_such_type';   // → targetType is null
-    $settings->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+    $settings->defaultEntryTypeHandle = 'mitest_no_such_type';   // → mappingTables is empty
+    $settings->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
 
     expect(sr_renderSettings())
-        ->toContain('<input type="hidden" name="peopleMap[' . Seeder::PEOPLE_CAST_FIELD . ']" value="cast">');
+        ->toContain('<input type="hidden" name="relationMap[' . Seeder::PEOPLE_CAST_FIELD . ']" value="cast">');
 });
 
 it('emits an Assets-field map keyed by entry type handle so the headshot select can cascade', function () {
@@ -404,70 +352,13 @@ it('renders the profile size select from the live TMDB configuration', function 
         ->and($html)->not->toContain('value="w45"');
 });
 
-it('warns when a mapped people field can’t relate entries from the people section', function () {
-    // Mirrors the genre region's canRelateToSection warning: an Entries field
-    // whose sources exclude the configured section silently fails to save its
-    // relation on import. mitest_genres is on mitest_movie (so it's offered as
-    // a people-role field too) but its sources are scoped to the GENRES section
-    // only (Seeder::run()), so mapping it to a role while peopleSectionId points
-    // at the PEOPLE section reproduces the mismatch without a dedicated field.
-    sr_configurePeople();
-    $settings = Plugin::$plugin->getSettings();
-    $settings->peopleMap = [Seeder::GENRES_FIELD => 'cast'];
-
-    $html = sr_renderSettings();
-
-    $genresFieldName = Seeder::field(Seeder::GENRES_FIELD)->name;
-    $peopleSectionName = Craft::$app->getEntries()->getSectionByHandle(Seeder::PEOPLE_SECTION)->name;
-
-    expect($html)->toContain('can’t relate entries from the')
-        ->and($html)->toContain($genresFieldName)
-        ->and($html)->toContain($peopleSectionName);
-});
-
-it('does not warn when every mapped people field can relate to the people section', function () {
-    // Control for the test above: PEOPLE_CAST_FIELD is scoped to the people
-    // section itself (Seeder::run()), so mapping it produces no warning.
-    sr_configurePeople();
-    $settings = Plugin::$plugin->getSettings();
-    $settings->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
-
-    // The genre region's canRelateToSection warning shares the exact same
-    // "can’t relate entries from the …" wording (settings.twig lines 367 and
-    // 490), so under a shuffled run order this control could pass or fail on a
-    // warning the GENRE region emitted, which proves nothing about the people
-    // region this test names. This file's beforeEach now resets genre settings
-    // for every test (closing the same leak this comment used to describe), so
-    // an explicit reset here would be a no-op — nothing between beforeEach and
-    // this line sets a genre setting. Kept as a scoped assertion instead:
-
-    // Scope the assertion to the people section's own name, so a genre-region
-    // warning (which would name the genre section instead) can never satisfy
-    // or defeat this check.
-    $peopleSectionName = Craft::$app->getEntries()->getSectionByHandle(Seeder::PEOPLE_SECTION)->name;
-    expect(sr_renderSettings())->not->toContain('can’t relate entries from the “' . $peopleSectionName . '”');
-});
-
-it('does not warn about a people field whose role was left blank, even if mis-scoped', function () {
-    // Same reproduction as the warning test above — mitest_genres is a valid
-    // Entries-relation field on the movie type but its sources are scoped to
-    // the GENRES section only, so mapping it to a role while peopleSectionId
-    // points at the PEOPLE section is a genuine mis-scope. The difference is
-    // the role: '' is exactly what the role <select>'s blank option ('—')
-    // posts for a field the developer chose not to map. settings.twig's
-    // warning loop read settings.peopleMap raw and only checked the FIELD,
-    // never the role, so an intentionally-unmapped field rendered the same
-    // "can't relate" warning as a genuinely mapped, mis-scoped one — five
-    // warnings for two real mappings, measured live in the CP.
-    sr_configurePeople();
-    $settings = Plugin::$plugin->getSettings();
-    $settings->peopleMap = [Seeder::GENRES_FIELD => ''];
-
-    $html = sr_renderSettings();
-
-    $peopleSectionName = Craft::$app->getEntries()->getSectionByHandle(Seeder::PEOPLE_SECTION)->name;
-    expect($html)->not->toContain('can’t relate entries from the “' . $peopleSectionName . '”');
-});
+// The three canRelateToSection warning tests that used to live here (genre
+// and people fields whose sources exclude the configured section) are gone:
+// Task 4's rewritten mapping region carries no warning logic at all — every
+// row's 'warning' key is hard-null (MappingOptionsBuilder::fieldRow()) until
+// Task 5 wires per-row warnings through it. Re-add equivalent coverage there,
+// against the new row-level warning rendering in _map-row.twig, rather than
+// against the old per-region <blockquote> markup these tests pinned.
 
 it('renders every people label with a straight-quoted translation category', function () {
     // Region-specific smoke check. TemplateTranslationCategoryTest covers this
@@ -478,9 +369,13 @@ it('renders every people label with a straight-quoted translation category', fun
     // identifier, so the argument lexes as an expression, the category resolves
     // to 0, and Craft::t() falls back to the source string — the page renders
     // perfectly in English and the sentence is untranslatable everywhere else.
+    //
+    // Anchor updated for Task 4: "People mapping" no longer exists as its own
+    // heading — genre and people destination controls now share one "Related
+    // entry destinations" heading, so the scanned region covers both.
     $source = file_get_contents(dirname(__DIR__, 2) . '/src/templates/settings.twig');
 
-    $start = strpos($source, '"People mapping"');
+    $start = strpos($source, '"Related entry destinations"');
     expect($start)->not->toBeFalse();
 
     $region = substr($source, $start);
@@ -497,4 +392,80 @@ it('renders every people label with a straight-quoted translation category', fun
     }
 
     expect($offenders)->toBe([]);
+});
+
+// ---------------------------------------------------------------------------
+// The unified mapping table (Task 4)
+// ---------------------------------------------------------------------------
+//
+// settings.twig now renders one table per field-layout tab, preceded by a
+// native-attributes table, built by MappingOptionsBuilder::tablesForEntryType().
+// These render tests cover the template-level contract on top of the
+// builder's own coverage in MappingOptionsBuilderTest.
+
+it('renders the mapping as a collapsible data table', function () {
+    expect(sr_renderSettings())->toContain('class="mi-mapping data fullwidth collapsible"');
+});
+
+it('gives every mapping cell a data-title so the collapsed table keeps its labels', function () {
+    // table.collapsed hides <thead>; without data-title the narrow layout has
+    // no column labels at all. A render test is the only thing that can catch
+    // a cell that quietly loses it.
+    $html = sr_renderSettings();
+
+    preg_match_all('/<td\b([^>]*)>/', $html, $matches);
+
+    expect($matches[1])->not->toBeEmpty();
+    foreach ($matches[1] as $attrs) {
+        expect($attrs)->toContain('data-title=');
+    }
+});
+
+it('renders a locked native Title row', function () {
+    expect(sr_renderSettings())->toContain('Movie title (always)');
+});
+
+it('renders a row for a field that can receive nothing, with the reason', function () {
+    expect(sr_renderSettings())->toContain('can’t receive TMDB values');
+});
+
+it('posts a relation row to relationMap, not to the legacy keys', function () {
+    $html = sr_renderSettings();
+
+    expect($html)->toContain('relationMap[');
+    expect($html)->not->toContain('name="peopleMap[');
+    expect($html)->not->toContain('genreFieldHandle');
+});
+
+it('round-trips a saved mapping whose field is no longer on the entry type', function () {
+    // savePluginSettings() rebuilds the settings node from posted keys only, so
+    // a mapping with no control in the form is deleted by the next save. A
+    // field removed from the layout must survive that, or removing and
+    // re-adding a field silently loses its mapping.
+    $settings = Plugin::$plugin->getSettings();
+    $settings->movieMap = ['mitest_deleted_field' => 'overview'];
+
+    expect(sr_renderSettings())->toContain(
+        '<input type="hidden" name="movieMap[mitest_deleted_field]" value="overview">',
+    );
+});
+
+it('does NOT round-trip a stale mapping onto a field that still has a row', function () {
+    // The opposite half of the same rule: a field whose type changed so it can
+    // no longer receive its mapped value still HAS a row, so its mapping must
+    // drop rather than being kept alive with no control able to clear it.
+    //
+    // The brief this test came from assumed mitest_tagline (Seeder::TEXT_FIELD)
+    // was an Entries field on the testsite — verified FALSE (see
+    // tests/Integration/Support/Seeder.php: it's PlainText, and genuinely
+    // scalar-mappable). Mapping movieMap onto it is therefore a VALID mapping,
+    // not a stale one, so it would round-trip through its own live <select>
+    // and this assertion would pass for the wrong reason (or fail, depending
+    // on markup). mitest_poster (Seeder::ASSETS_FIELD) is used instead: it's
+    // an Assets field, so it HAS a row but that row posts to imageMap[...],
+    // making a movieMap entry on it genuinely stale.
+    $settings = Plugin::$plugin->getSettings();
+    $settings->movieMap = [Seeder::ASSETS_FIELD => 'tagline'];
+
+    expect(sr_renderSettings())->not->toContain('name="movieMap[' . Seeder::ASSETS_FIELD . ']"');
 });

@@ -1,0 +1,21 @@
+{% if heading %}<h2>{{ heading }}</h2>{% endif %}
+
+{# `collapsible` is Craft's own responsive-table hook: Craft.cp collects
+   `table.collapsible` at init and adds `.collapsed` when the table outgrows
+   its CONTAINER — not the viewport, which is the right instrument and the same
+   lesson the search results' named container query records. Note the collection
+   happens once at init, so a table injected later would never collapse; this
+   screen is server-rendered, so that is fine. #}
+<table class="mi-mapping data fullwidth collapsible">
+    <thead>
+        <tr>
+            <th scope="col">{{ "Field"|t('movie-importer') }}</th>
+            <th scope="col">{{ "Receives"|t('movie-importer') }}</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in rows %}
+            {% include 'movie-importer/_settings/_map-row' with row only %}
+        {% endfor %}
+    </tbody>
+</table>

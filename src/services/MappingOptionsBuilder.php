@@ -4,6 +4,7 @@ namespace tinch\movieimporter\services;
 
 use Craft;
 use craft\base\FieldInterface;
+use craft\models\EntryType;
 use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\PeopleMap;
 use tinch\movieimporter\models\Settings;
@@ -58,6 +59,105 @@ final class MappingOptionsBuilder
         }
 
         return null;
+    }
+
+    /**
+     * The whole mapping screen as data: one table per field-layout tab,
+     * preceded by a table for the entry's native attributes.
+     *
+     * Built here rather than in Twig so the loop, the per-field routing and the
+     * saved-value lookup are testable without rendering a template — the layer
+     * that has no static analysis at all.
+     *
+     * @return list<array{heading: ?string, rows: list<array<string, mixed>>}>
+     */
+    public function tablesForEntryType(EntryType $entryType, Settings $settings): array
+    {
+        $tables = [[
+            'heading' => null,
+            'rows' => [$this->titleRow()],
+        ]];
+
+        foreach ($entryType->getFieldLayout()->getTabs() as $tab) {
+            $rows = [];
+
+            foreach ($tab->getElements() as $element) {
+                if (!$element instanceof \craft\fieldlayoutelements\CustomField) {
+                    continue;
+                }
+
+                $field = $element->getField();
+
+                if ($field !== null) {
+                    $rows[] = $this->fieldRow($field, $settings);
+                }
+            }
+
+            if ($rows !== []) {
+                $tables[] = ['heading' => $tab->name, 'rows' => $rows];
+            }
+        }
+
+        return $tables;
+    }
+
+    /**
+     * The entry's own title, which the import always assigns and which has
+     * never been configurable. Rendered rather than omitted because an
+     * invisible behaviour is one nobody can reason about — and it gives the
+     * "this entry type stores no title" warning a row to attach to.
+     *
+     * @return array<string, mixed>
+     */
+    private function titleRow(): array
+    {
+        return [
+            'name' => Craft::t('movie-importer', 'Title'),
+            'handle' => '',
+            'mapKey' => null,
+            'options' => [],
+            'value' => '',
+            'reason' => null,
+            'locked' => true,
+            'lockedLabel' => Craft::t('movie-importer', 'Movie title (always)'),
+            'warning' => null,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function fieldRow(FieldInterface $field, Settings $settings): array
+    {
+        $mapKey = $this->mapKeyForField($field);
+
+        return [
+            'name' => $field->name,
+            'handle' => $field->handle,
+            'mapKey' => $mapKey,
+            'options' => $mapKey === null ? [] : $this->optionsForField($field),
+            'value' => $this->savedValue($field->handle, $mapKey, $settings),
+            'reason' => $mapKey === null ? $this->unmappableReason($field) : null,
+            'locked' => false,
+            'lockedLabel' => null,
+            'warning' => null,
+        ];
+    }
+
+    /**
+     * The saved value for a handle, read from whichever map its field type
+     * posts to. relationMap is read through genreFields()/peopleRoles() rather
+     * than raw, so a legacy install's folded mapping renders as the current
+     * selection instead of an empty select.
+     */
+    private function savedValue(string $handle, ?string $mapKey, Settings $settings): string
+    {
+        return match ($mapKey) {
+            self::MAP_MOVIE => (string)($settings->movieMap[$handle] ?? ''),
+            self::MAP_IMAGE => (string)($settings->imageMap[$handle] ?? ''),
+            self::MAP_RELATION => in_array($handle, $settings->genreFields(), true)
+                ? Settings::ROLE_GENRE
+                : (string)($settings->peopleRoles()[$handle] ?? ''),
+            default => '',
+        };
     }
 
     /**
@@ -158,15 +258,13 @@ final class MappingOptionsBuilder
      * because those are compared verbatim against TMDB's job and department
      * names by Credit::matchesRole().
      *
-     * Public (not merely a relationOptions() implementation detail): settings.twig
-     * still consumes the bare People-mapping vocabulary directly, as
-     * `roleOptions`, until Task 4 rewrites that call site onto
-     * tablesForEntryType(). Until then this is the direct replacement for the
-     * deleted Plugin::roleOptions() — same shape, same values.
+     * Private: relationOptions() is the only caller now that Task 4 rewrote
+     * settings.twig onto tablesForEntryType() — the interim `roleOptions`
+     * bridge Task 3 wired through Plugin::settingsHtml() is gone.
      *
      * @return list<array<string, string>>
      */
-    public function creditRoleOptions(): array
+    private function creditRoleOptions(): array
     {
         $cast = [];
         $jobs = [];
