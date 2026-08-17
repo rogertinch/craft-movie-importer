@@ -30,4 +30,64 @@ return [
     'TMDB vote count' => 'TMDB vote count',
     'IMDb ID' => 'IMDb ID',
     'TMDB ID' => 'TMDB ID',
+
+    // ---------------------------------------------------------------------
+    // People mapping
+    // ---------------------------------------------------------------------
+    'People mapping' => 'People mapping',
+    'Import a movie’s cast and crew as related entries. People are found-or-created in the section below and related to the movie through Entries fields on its entry type — one role per field, so a cast field and a director field are two separate mappings. Roles you don’t configure are simply skipped.'
+        => 'Import a movie’s cast and crew as related entries. People are found-or-created in the section below and related to the movie through Entries fields on its entry type — one role per field, so a cast field and a director field are two separate mappings. Roles you don’t configure are simply skipped.',
+    'A person is matched by their TMDB person id, never by name. An entry this plugin has not imported is never adopted, so if someone with the same name already exists a second entry is created rather than reusing it — two different people really can share a name, and a wrong match would quietly follow that person onto every film imported afterwards.'
+        => 'A person is matched by their TMDB person id, never by name. An entry this plugin has not imported is never adopted, so if someone with the same name already exists a second entry is created rather than reusing it — two different people really can share a name, and a wrong match would quietly follow that person onto every film imported afterwards.',
+    'People section' => 'People section',
+    'Person entry type' => 'Person entry type',
+    'This entry type has no Entries fields. Add one to relate cast or crew.'
+        => 'This entry type has no Entries fields. Add one to relate cast or crew.',
+    'People per role' => 'People per role',
+    'How many people each field receives. Applied per role, after duplicates are removed — a film’s crew runs to hundreds of credits, so this is what keeps an import to the names worth showing.'
+        => 'How many people each field receives. Applied per role, after duplicates are removed — a film’s crew runs to hundreds of credits, so this is what keeps an import to the names worth showing.',
+    'Headshot field' => 'Headshot field',
+    'The Assets field on the person entry type that receives their TMDB headshot. Leave on “—” to import people without photos.'
+        => 'The Assets field on the person entry type that receives their TMDB headshot. Leave on “—” to import people without photos.',
+    'This entry type has no Assets fields. Add one to import headshots.'
+        => 'This entry type has no Assets fields. Add one to import headshots.',
+    'Headshot size' => 'Headshot size',
+
+    // Role optgroup labels, and the labels for PeopleMap::roles(). Translated in
+    // Plugin::roleOptions() rather than the template, because PeopleMap and
+    // Credit are Craft-free and can't call Craft::t() themselves — the same
+    // arrangement as the mappablePaths labels above. Only the LABELS are
+    // translated; the option values stay TMDB's own job and department strings,
+    // which Credit::matchesRole() compares verbatim.
+    'Cast' => 'Cast',
+    'By job' => 'By job',
+    'By department' => 'By department',
+
+    // PeopleMap::JOBS
+    'Director' => 'Director',
+    'Screenplay' => 'Screenplay',
+    'Writer' => 'Writer',
+    'Story' => 'Story',
+    'Novel' => 'Novel',
+    'Producer' => 'Producer',
+    'Executive Producer' => 'Executive Producer',
+    'Director of Photography' => 'Director of Photography',
+    'Editor' => 'Editor',
+    'Original Music Composer' => 'Original Music Composer',
+    'Production Designer' => 'Production Designer',
+    'Costume Designer' => 'Costume Designer',
+    'Casting' => 'Casting',
+
+    // PeopleMap::DEPARTMENTS
+    'Directing' => 'Directing',
+    'Writing' => 'Writing',
+    'Production' => 'Production',
+    'Camera' => 'Camera',
+    'Editing' => 'Editing',
+    'Sound' => 'Sound',
+    'Art' => 'Art',
+    'Costume & Make-Up' => 'Costume & Make-Up',
+    'Visual Effects' => 'Visual Effects',
+    'Lighting' => 'Lighting',
+    'Crew' => 'Crew',
 ];

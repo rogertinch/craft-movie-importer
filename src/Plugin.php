@@ -8,9 +8,11 @@ use craft\base\Plugin as BasePlugin;
 use craft\events\RegisterUrlRulesEvent;
 use craft\web\UrlManager;
 use tinch\movieimporter\models\ImageMap;
+use tinch\movieimporter\models\PeopleMap;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\ImportMappingPolicy;
 use tinch\movieimporter\services\ImportService;
+use tinch\movieimporter\tmdb\dto\Credit;
 use tinch\movieimporter\tmdb\dto\MovieDetail;
 use tinch\movieimporter\tmdb\ImageDownloader;
 use tinch\movieimporter\tmdb\TmdbClient;
@@ -112,9 +114,17 @@ class Plugin extends BasePlugin
         // "{$group}_sizes" from, which is what lets one list drive both. A
         // future image type whose TMDB configuration key differs from its
         // mapping value would break that silently.
+        // 'profile' is deliberately NOT an ImageMap type. A headshot is written
+        // to the PERSON entry by PersonRelationService, never to the movie via
+        // applyImages(), so it has no place in the poster/backdrop/logo mapping
+        // vocabulary — but its size names come from the same /configuration
+        // payload under TMDB's own group name, so it rides the same lookup
+        // rather than growing a second one.
+        $sizeGroups = [...ImageMap::types(), 'profile'];
+
         $imageSizes = [];
-        foreach (ImageMap::types() as $type) {
-            $imageSizes[$type] = TmdbConfig::fallbackSizes($type);
+        foreach ($sizeGroups as $group) {
+            $imageSizes[$group] = TmdbConfig::fallbackSizes($group);
         }
 
         // One try around the whole loop, not one per type: TmdbConfig::config()
@@ -122,8 +132,8 @@ class Plugin extends BasePlugin
         // HTTP request per image type where this fires one in total — on the
         // screen whose whole point is to stay usable when TMDB is unreachable.
         try {
-            foreach (ImageMap::types() as $type) {
-                $imageSizes[$type] = $this->getTmdbConfig()->sizes($type) ?: $imageSizes[$type];
+            foreach ($sizeGroups as $group) {
+                $imageSizes[$group] = $this->getTmdbConfig()->sizes($group) ?: $imageSizes[$group];
             }
         } catch (\Throwable) {
             // Keep the fallbacks assigned above.
@@ -141,6 +151,58 @@ class Plugin extends BasePlugin
                 ['label' => Craft::t('movie-importer', 'Backdrop'), 'value' => ImageMap::TYPE_BACKDROP],
                 ['label' => Craft::t('movie-importer', 'Logo'), 'value' => ImageMap::TYPE_LOGO],
             ],
+            'roleOptions' => self::roleOptions(),
         ]);
+    }
+
+    /**
+     * The credit-role vocabulary the People region's per-field <select> offers,
+     * in Craft's optgroup-flavoured options shape (an entry carrying `optgroup`
+     * opens a group — see _includes/forms/select.twig).
+     *
+     * Built by walking PeopleMap::roles() rather than PeopleMap::JOBS and
+     * ::DEPARTMENTS directly, for the same reason imageTypeOptions takes its
+     * values from ImageMap: roles() is the list PeopleMap::fromArray()
+     * validates against, so deriving the UI from it makes "offered" and
+     * "accepted" the same set by construction. A role offered here but rejected
+     * there would be silently dropped on save; a role accepted there but never
+     * offered would be unreachable.
+     *
+     * Only the labels live here. The values stay Credit's own prefixed strings,
+     * because those are compared verbatim against TMDB's job and department
+     * names by Credit::matchesRole().
+     *
+     * @return list<array<string, string>>
+     */
+    private static function roleOptions(): array
+    {
+        $cast = [];
+        $jobs = [];
+        $departments = [];
+
+        foreach (PeopleMap::roles() as $role) {
+            if ($role === Credit::ROLE_CAST) {
+                $cast[] = ['label' => Craft::t('movie-importer', 'Cast'), 'value' => $role];
+            } elseif (str_starts_with($role, Credit::JOB_PREFIX)) {
+                $jobs[] = [
+                    'label' => Craft::t('movie-importer', substr($role, strlen(Credit::JOB_PREFIX))),
+                    'value' => $role,
+                ];
+            } elseif (str_starts_with($role, Credit::DEPT_PREFIX)) {
+                $departments[] = [
+                    'label' => Craft::t('movie-importer', substr($role, strlen(Credit::DEPT_PREFIX))),
+                    'value' => $role,
+                ];
+            }
+        }
+
+        return [
+            ['optgroup' => Craft::t('movie-importer', 'Cast')],
+            ...$cast,
+            ['optgroup' => Craft::t('movie-importer', 'By job')],
+            ...$jobs,
+            ['optgroup' => Craft::t('movie-importer', 'By department')],
+            ...$departments,
+        ];
     }
 }

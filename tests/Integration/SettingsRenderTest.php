@@ -1,6 +1,8 @@
 <?php
 
 use Craft;
+use craft\helpers\Html;
+use tinch\movieimporter\models\PeopleMap;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
 
@@ -22,6 +24,13 @@ beforeEach(function () {
             'poster_sizes' => ['w92', 'w500', 'original'],
             'backdrop_sizes' => ['w300', 'w1280', 'original'],
             'logo_sizes' => ['w154', 'w500', 'original'],
+            // Deliberately NOT w45/w185 — those are profile *fallback* sizes,
+            // and two tests above assert their absence to prove the live lookup
+            // ran rather than the fallback. Priming the profile group with
+            // h632 keeps that discriminator intact now that a fourth size
+            // select renders, and makes the same live-vs-fallback distinction
+            // available to the profile test itself.
+            'profile_sizes' => ['h632', 'original'],
         ],
     ], 3600);
 });
@@ -187,4 +196,184 @@ it('round-trips a saved logo mapping while no entry type resolves', function () 
 
     expect(sr_renderSettings())
         ->toContain('<input type="hidden" name="imageMap[movieLogo]" value="logo">');
+});
+
+// ---------------------------------------------------------------------------
+// The People region
+// ---------------------------------------------------------------------------
+//
+// Structurally the Genres region's sibling, with one novelty: the headshot
+// field <select> is populated from the PEOPLE entry type's field layout, not
+// the movie's. Every other region on this screen renders from the saved MOVIE
+// entry type, so these are the first assertions that can tell the two layouts
+// apart — which is exactly what the second and last tests below do.
+
+/**
+ * The fully-configured state: a resolvable movie entry type (so the per-field
+ * role selects render) AND a resolvable people entry type (so the headshot
+ * select renders live rather than through its hidden-input fallback).
+ *
+ * peopleMap is cleared for the same reason 'offers Logo as an image mapping
+ * target' clears imageMap: the testsite's persisted project config can carry a
+ * saved mapping whose handle isn't on mitest_movie, and the hidden-input
+ * round-trip would then satisfy an assertion the live <select> is supposed to.
+ */
+function sr_configurePeople(): void
+{
+    $settings = Plugin::$plugin->getSettings();
+    $settings->defaultSectionId = Seeder::moviesSectionId();
+    $settings->defaultEntryTypeHandle = Seeder::MOVIES_TYPE;
+    $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->peopleEntryTypeHandle = Seeder::PEOPLE_TYPE;
+    $settings->peopleMap = [];
+    $settings->personImageFieldHandle = Seeder::HEADSHOT_FIELD;
+}
+
+it('renders a role select for every entries field on the movie type', function () {
+    sr_configurePeople();
+    $html = sr_renderSettings();
+
+    // One <select> per Entries field on the MOVIE entry type…
+    expect($html)->toContain('name="peopleMap[' . Seeder::PEOPLE_CAST_FIELD . ']"')
+        ->and($html)->toContain('name="peopleMap[' . Seeder::PEOPLE_DIRECTOR_FIELD . ']"')
+        ->and($html)->toContain('name="peopleMap[' . Seeder::PEOPLE_WRITERS_FIELD . ']"')
+        // …and none for a field that can't hold an entry relation. Both of
+        // these are on mitest_movie, so their absence is the policy filter
+        // working rather than the field simply not existing.
+        ->and($html)->not->toContain('name="peopleMap[' . Seeder::TEXT_FIELD . ']"')
+        ->and($html)->not->toContain('name="peopleMap[' . Seeder::IMG_POSTER_FIELD . ']"');
+
+    // Three optgroups, in the order PeopleMap::roles() lists them.
+    expect($html)->toContain('<optgroup label="Cast">')
+        ->and($html)->toContain('<optgroup label="By job">')
+        ->and($html)->toContain('<optgroup label="By department">');
+
+    // Every role PeopleMap::fromArray() validates against must actually be
+    // offerable — a role the UI can't express is a role no import can use, and
+    // a role the UI offers that fromArray() rejects is silently dropped on
+    // save. Asserting the whole list rather than a sample is what keeps the
+    // two sides from drifting.
+    foreach (PeopleMap::roles() as $role) {
+        expect($html)->toContain('value="' . Html::encode($role) . '"');
+    }
+});
+
+it('offers the headshot field from the PEOPLE entry type, not the movie type', function () {
+    sr_configurePeople();
+    $html = sr_renderSettings();
+
+    // mitest_headshot is on mitest_person only; mitest_img_poster is an Assets
+    // field on mitest_movie only. Rendering the select from the movie layout
+    // would invert both assertions, which is the whole point of the pair.
+    expect($html)->toContain('name="personImageFieldHandle"')
+        ->and($html)->toContain('value="' . Seeder::HEADSHOT_FIELD . '"')
+        ->and($html)->not->toContain('value="' . Seeder::IMG_POSTER_FIELD . '"');
+});
+
+it('preserves personImageFieldHandle through a hidden input when the people entry type is unresolved', function () {
+    // Same rule as genreFieldHandle, movieMap and imageMap: the select renders
+    // `disabled` while nothing resolves, a disabled control does not post, and
+    // savePluginSettings() rebuilds the settings node from the posted keys — so
+    // without this, the save that FIXES a renamed people entry type is the save
+    // that wipes the headshot mapping.
+    $settings = Plugin::$plugin->getSettings();
+    $settings->defaultSectionId = Seeder::moviesSectionId();
+    $settings->defaultEntryTypeHandle = Seeder::MOVIES_TYPE;
+    $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->peopleEntryTypeHandle = 'mitest_no_such_person_type';
+    $settings->personImageFieldHandle = Seeder::HEADSHOT_FIELD;
+
+    expect(sr_renderSettings())->toMatch(
+        '/<input\s+type="hidden"\s+name="personImageFieldHandle"\s+value="' .
+        preg_quote(Seeder::HEADSHOT_FIELD, '/') . '"/',
+    );
+});
+
+it('does not round-trip personImageFieldHandle once the people entry type resolves', function () {
+    // The select is live and posts for itself; a hidden input alongside it
+    // would post the handle twice, and the stale one is last in the markup.
+    sr_configurePeople();
+
+    expect(sr_renderSettings())->not->toContain('<input type="hidden" name="personImageFieldHandle"');
+});
+
+it('round-trips a saved people role mapping while no movie entry type resolves', function () {
+    $settings = Plugin::$plugin->getSettings();
+    $settings->defaultSectionId = Seeder::moviesSectionId();
+    $settings->defaultEntryTypeHandle = 'mitest_no_such_type';   // → targetType is null
+    $settings->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+
+    expect(sr_renderSettings())
+        ->toContain('<input type="hidden" name="peopleMap[' . Seeder::PEOPLE_CAST_FIELD . ']" value="cast">');
+});
+
+it('emits an Assets-field map keyed by entry type handle so the headshot select can cascade', function () {
+    // The screen renders every other region from the SAVED movie entry type,
+    // server-side. The headshot select is driven by a SECOND layout — the
+    // people entry type's — which the editor can change without saving, so the
+    // cascade needs that layout client-side. This pins the map the extended
+    // cascade reads; nothing in either suite executes the script itself.
+    sr_configurePeople();
+    sr_renderSettings();
+
+    $body = Craft::$app->getView()->getBodyHtml();
+
+    expect(preg_match('/assetFieldsByType\s*=\s*(\{.*?\});/s', $body, $mm))->toBe(1);
+    $map = json_decode($mm[1], true);
+    expect($map)->toBeArray();
+
+    // Keyed per entry type and NOT merged: the people type offers its own
+    // headshot field and none of the movie type's Assets fields, which is the
+    // same two-layout distinction the server-rendered select is asserted on.
+    expect($map)->toHaveKey('t' . Seeder::PEOPLE_TYPE)
+        ->and($map)->toHaveKey('t' . Seeder::MOVIES_TYPE);
+
+    $peopleHandles = array_column($map['t' . Seeder::PEOPLE_TYPE], 'value');
+    $movieHandles = array_column($map['t' . Seeder::MOVIES_TYPE], 'value');
+
+    expect($peopleHandles)->toContain(Seeder::HEADSHOT_FIELD)
+        ->and($peopleHandles)->not->toContain(Seeder::IMG_POSTER_FIELD)
+        ->and($movieHandles)->toContain(Seeder::IMG_POSTER_FIELD)
+        ->and($movieHandles)->not->toContain(Seeder::HEADSHOT_FIELD);
+});
+
+it('renders the profile size select from the live TMDB configuration', function () {
+    // Same load-bearing negative as the poster/backdrop/logo characterisations:
+    // h632 is primed, w45 is in TmdbConfig::fallbackSizes('profile') and in no
+    // primed list, so its absence is what proves the live lookup ran.
+    $html = sr_renderSettings();
+
+    expect($html)->toContain('name="profileSize"')
+        ->and($html)->toContain('value="h632"')
+        ->and($html)->not->toContain('value="w45"');
+});
+
+it('renders every people label with a straight-quoted translation category', function () {
+    // Region-specific smoke check. TemplateTranslationCategoryTest covers this
+    // repo-wide and is the real guard; this one fails inside the People
+    // region's own test file, where someone editing the region will see it.
+    //
+    // A smart quote here is NOT a syntax error: U+2018 legally starts a Twig
+    // identifier, so the argument lexes as an expression, the category resolves
+    // to 0, and Craft::t() falls back to the source string — the page renders
+    // perfectly in English and the sentence is untranslatable everywhere else.
+    $source = file_get_contents(dirname(__DIR__, 2) . '/src/templates/settings.twig');
+
+    $start = strpos($source, '"People mapping"');
+    expect($start)->not->toBeFalse();
+
+    $region = substr($source, $start);
+
+    $count = preg_match_all('/\|\s*(?:t|translate)\s*\(/u', $region, $calls, PREG_OFFSET_CAPTURE);
+    expect($count)->toBeGreaterThan(5);
+
+    $offenders = [];
+    foreach ($calls[0] as [$call, $offset]) {
+        $tail = substr($region, $offset + strlen($call));
+        if (preg_match('/^\s*([\'"])movie-importer\1/u', $tail) !== 1) {
+            $offenders[] = trim(substr($tail, 0, 40));
+        }
+    }
+
+    expect($offenders)->toBe([]);
 });
