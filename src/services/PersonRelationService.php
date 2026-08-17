@@ -263,6 +263,15 @@ class PersonRelationService extends Component
      * is not cheap and a film can have up to peopleLimit (max 100) credited
      * people.
      *
+     * TMDB owns the mapped headshot field on every resolve: saveHeadshotRelation()
+     * REPLACES whatever the field holds, silently and with no warning, including an
+     * asset an editor chose by hand, and — on a field without maxRelations => 1 —
+     * every other asset already related to it. This runs whenever ANY film crediting
+     * that person is imported, not only when re-importing the film the editor is
+     * looking at. Consistent with ImportService::applyImages() and the plugin's
+     * "TMDB owns mapped fields" rule, but easy to miss since this fires from a
+     * different film than the one being reviewed.
+     *
      * @param list<string> $warnings passed by reference
      */
     private function applyHeadshot(

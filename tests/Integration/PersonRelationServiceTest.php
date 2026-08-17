@@ -142,6 +142,31 @@ function pr_movie(): MovieDetail
     ]);
 }
 
+/**
+ * pr_movie() with a profile_path on every credit, for the headshot-download
+ * tests below. A movie id of its own (991906) — the other pr_movie*() ids in
+ * this file (991900-991905) are all already spoken for, and while a movie id
+ * collision wouldn't corrupt anything here (people are deduped by PERSON id,
+ * not movie id), a fresh one keeps this fixture legible on its own.
+ */
+function pr_movie_with_profiles(): MovieDetail
+{
+    return MovieDetail::fromArray([
+        'id' => 991906,
+        'title' => 'Fight Club',
+        'credits' => [
+            'cast' => [
+                ['id' => PR_NORTON, 'name' => 'MI Norton', 'order' => 0, 'profile_path' => '/norton.png'],
+                ['id' => PR_PITT, 'name' => 'MI Pitt', 'order' => 1, 'profile_path' => '/pitt.png'],
+            ],
+            'crew' => [
+                ['id' => PR_FINCHER, 'name' => 'MI Fincher', 'job' => 'Director',
+                 'department' => 'Directing', 'profile_path' => '/fincher.png'],
+            ],
+        ],
+    ]);
+}
+
 function pr_personCount(string $title): int
 {
     return Entry::find()
@@ -510,4 +535,93 @@ it('re-downloads the headshot after the asset is hard-deleted, even though the p
 
     $secondAssetId = (int)pr_relatedAsset($secondId, Seeder::HEADSHOT_FIELD)->id;
     expect($secondAssetId)->not->toBe($firstAssetId);
+});
+
+it('downloads a headshot into the person entry’s own Assets field', function () {
+    FakeTmdb::injectConfig();
+    FakeImages::inject(FakeImages::pngResponse());
+
+    $s = pr_settingsWithHeadshot();
+
+    $res = (new PersonRelationService())->resolve(
+        pr_movie_with_profiles(),
+        [Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director'],
+        $s,
+        pr_site(),
+    );
+
+    expect($res->warnings)->toBe([]);
+
+    $entry = Entry::find()->id($res->idsByHandle[Seeder::PEOPLE_DIRECTOR_FIELD][0])->status(null)->one();
+    $asset = pr_relatedAsset((int)$entry->id, Seeder::HEADSHOT_FIELD);
+
+    expect($asset->filename)->toBe('tmdb-' . PR_FINCHER . '-profile.png');
+
+    $link = LinkRecord::forTmdbId(PR_FINCHER, LinkRecord::TYPE_PROFILE, pr_site()->id);
+    expect($link)->not->toBeNull();
+    expect((int)$link->elementId)->toBe((int)$asset->id);
+});
+
+it('requests the headshot at the configured profile size', function () {
+    // The asset filename is built from the type ('profile') and the links row
+    // from the person id — neither carries the SIZE. The requested URL is the
+    // only place profileSize is observable at all; asserting the file exists
+    // would pass at any size. Mirrors the lesson CLAUDE.md records for
+    // poster/backdrop/logo: assert on FakeImages::requestedUrls(), not on the
+    // saved asset.
+    FakeTmdb::injectConfig();
+    FakeImages::inject(FakeImages::pngResponse());
+
+    $s = pr_settingsWithHeadshot();
+    $s->profileSize = 'h632';
+
+    (new PersonRelationService())->resolve(
+        pr_movie_with_profiles(),
+        [Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director'],
+        $s,
+        pr_site(),
+    );
+
+    expect(implode(' ', FakeImages::requestedUrls()))->toContain('/h632/');
+});
+
+it('skips a null profile path SILENTLY', function () {
+    // Measured against the live API 2026-08-17: 20 of Fight Club's 76 cast
+    // have no profile_path. A warning here would be routine noise with no
+    // reader, exactly as decided for a missing logo (see CLAUDE.md).
+    // pr_movie() (unlike pr_movie_with_profiles()) carries no profile_path on
+    // any credit, so this exercises applyHeadshot()'s early return, not merely
+    // "the field is unmapped".
+    FakeTmdb::injectConfig();
+    FakeImages::inject(); // empty queue: a download attempt would throw
+
+    $s = pr_settingsWithHeadshot();
+
+    $res = (new PersonRelationService())->resolve(
+        pr_movie(),
+        [Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director'],
+        $s,
+        pr_site(),
+    );
+
+    expect($res->warnings)->toBe([]);
+    expect($res->idsByHandle[Seeder::PEOPLE_DIRECTOR_FIELD])->toHaveCount(1);
+
+    $entry = Entry::find()->id($res->idsByHandle[Seeder::PEOPLE_DIRECTOR_FIELD][0])->status(null)->one();
+    expect($entry->getFieldValue(Seeder::HEADSHOT_FIELD)->ids())->toBe([]);
+});
+
+it('warns when the mapped headshot field is not an Assets field', function () {
+    $s = pr_settingsWithHeadshot();
+    $s->personImageFieldHandle = 'mitest_not_a_field';
+
+    $res = (new PersonRelationService())->resolve(
+        pr_movie_with_profiles(),
+        [Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director'],
+        $s,
+        pr_site(),
+    );
+
+    expect(implode(' ', $res->warnings))->toContain('mitest_not_a_field');
+    expect($res->idsByHandle[Seeder::PEOPLE_DIRECTOR_FIELD])->toHaveCount(1);
 });

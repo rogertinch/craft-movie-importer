@@ -85,6 +85,13 @@ final class FakeTmdb
                 // logo URL would resolve either way — but the test would then
                 // agree with itself for the wrong reason.
                 'logo_sizes' => ['w300', 'w500', 'original'],
+                // Verified against TMDB's live /configuration, 2026-08-17.
+                // Without this group, imageUrl() rewrites any requested
+                // profile size to 'original' (missing group -> empty
+                // $available), and a test asserting the configured
+                // profileSize appears in the URL would fail for the wrong
+                // reason.
+                'profile_sizes' => ['w45', 'w185', 'h632', 'original'],
             ],
         ];
         (new \ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, new TmdbConfig($client, $cache));
