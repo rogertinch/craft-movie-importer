@@ -2,6 +2,19 @@
 
 ## 1.3.0 - Unreleased
 
+### Changed
+- The settings screen now maps every field in one place — one row per field on the movie
+  entry type, grouped into a table per field tab, mirroring the entry's own edit screen —
+  instead of four separate mapping sections. Fields the plugin can’t import into are listed
+  too, with the reason, rather than being omitted silently.
+- Genre and cast/crew mapping are now a single setting. Existing configurations are carried
+  over automatically on first load and rewritten on the next save; no action is needed.
+- More than one field can now receive a movie’s genres.
+
+### Fixed
+- Mapping warnings now appear beside the field they’re about, instead of above the whole
+  screen.
+
 ### Added
 - Import a movie’s cast and crew as related People entries. Map an Entries field on the movie
   entry type to a credit role — Cast, a specific crew job (Director, Screenplay, Producer, and

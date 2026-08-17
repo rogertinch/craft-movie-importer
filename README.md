@@ -7,7 +7,8 @@ fields you map on the settings screen.
 ## Features
 
 - Search TMDB in the Craft control panel and import a movie as an entry.
-- Map TMDB fields to your entry type’s fields, with the mapping stored per section/entry type.
+- Map every field on your entry type — text values, images, genres and cast/crew credits — in
+  a single settings table, stored per section/entry type.
 - Imports run through the queue, so large imports never block a web request.
 - Re-importing the same movie updates the existing entry in place (no duplicates).
 - The poster, backdrop and logo download into Craft Assets and relate to the entry.
@@ -35,21 +36,25 @@ php craft plugin/install movie-importer
 2. Go to Settings → Plugins → Movie Importer
 3. Set the API key to `$TMDB_API_KEY`
 4. Choose the destination section and entry type
-5. Map TMDB fields to your custom fields
-6. Optionally map the poster, backdrop and logo to Assets fields, and pick their image sizes
-7. Optionally map genres: pick a Genres section and entry type, and the Entries field on your
-   movie entry type that holds the relation
-8. Optionally map cast and crew: pick a People section and entry type, then map one or more
-   Entries fields on your movie entry type to the roles you want, and optionally an Assets field
-   on the person entry type for headshots
-9. Open **Movie Importer** in the control panel’s main navigation to search TMDB and import a movie
+5. In the mapping table that appears, choose what each field receives — a TMDB value, an
+   image, your movie’s genres, or a cast/crew credit — or leave it on “—”. Fields the plugin
+   can’t map into show the reason instead of a choice.
+6. If you mapped an Assets field to an image, pick its size (poster, backdrop, logo)
+7. If you mapped any field to genres or a credit role, set the Genres and/or People section and
+   entry type — where those entries get created — plus, for credits, how many people each field
+   receives and, optionally, a headshot field and size
+8. Open **Movie Importer** in the control panel’s main navigation to search TMDB and import a movie
 
 Imported entries are created disabled so an editor can review before publishing. Only
 users with permission to save entries in the destination section can search or import.
 
-The destination entry type should have a title field (or a title format) — a movie's TMDB
-title is written to the entry title, and the settings screen warns you if the chosen entry
-type can't store one.
+Once you choose a section and entry type, the settings screen lists every field on it in a
+mapping table, grouped the same way as the entry's own edit screen. The entry's title is
+always the first row — it isn't something you map, since Movie Importer always writes the
+movie's title there — so the destination entry type should have a title field (or a title
+format); the table's title row warns you if it doesn't. Fields whose type Movie Importer can't
+map into (Matrix, Categories, and so on) are listed too, with the reason, rather than being
+left off.
 
 Text (scalar) values map to your text fields. The mappable TMDB values are title, original
 title, tagline, overview, status, release date, runtime, original language, budget, revenue,
@@ -63,10 +68,10 @@ Two things worth knowing about those values:
   or revenue as `0`, which would read as “$0” rather than “unknown”, so those are treated as
   absent — leaving whatever you entered by hand untouched.
 
-The poster, backdrop and logo images map separately to **Assets** fields; each image downloads
-once into that field’s own upload location and is re-fetched automatically if the asset is
-later deleted. Other relational field types (Entries, Categories, Matrix, …) aren’t part of the
-mapping yet.
+The poster, backdrop and logo images map to **Assets** fields; each image downloads once into
+that field’s own upload location and is re-fetched automatically if the asset is later
+deleted. Other relational field types (Categories, Matrix, …) aren’t part of the mapping,
+aside from the Entries fields covered next.
 
 One more thing worth knowing about the logo:
 
@@ -77,17 +82,19 @@ One more thing worth knowing about the logo:
   or pick a specific logo. Films with no logo on TMDB at all are common for obscure or
   low-popularity titles; when that happens the field is left empty and nothing is reported.
 
-Cast and crew map separately to **Entries** fields on the movie entry type, one field per role.
-A role is `Cast`, a specific crew job (Director, Screenplay, Writer, Story, Novel, Producer,
-Executive Producer, Director of Photography, Editor, Original Music Composer, Production
-Designer, Costume Designer or Casting), or a whole crew department (Directing, Writing,
-Production, Camera, Editing, Sound, Art, Costume & Make-Up, Visual Effects, Lighting or Crew).
-Both job and department are offered because neither alone is reliable: on a sample of six films,
-mapping the job `Writer` matched nobody on Fight Club, The Godfather or Parasite — their writing
-credits used job titles like Novel, Screenplay and Story instead — while mapping the whole
-`Directing` department on Fight Club pulled in five people, including two assistant directors and
-a script supervisor, alongside the director. Use whichever axis actually matches the credit
-you're after.
+Genres and cast/crew both map through **Entries** fields on the movie entry type, using the
+same row in the mapping table: each Entries field is set to receive one thing — your movie’s
+genres, the whole cast, a specific crew job, or a whole crew department — and more than one
+field can be set to receive genres, if you want. A crew role is a specific job (Director,
+Screenplay, Writer, Story, Novel, Producer, Executive Producer, Director of Photography,
+Editor, Original Music Composer, Production Designer, Costume Designer or Casting), or a whole
+department (Directing, Writing, Production, Camera, Editing, Sound, Art, Costume & Make-Up,
+Visual Effects, Lighting or Crew). Both job and department are offered because neither alone
+is reliable: on a sample of six films, mapping the job `Writer` matched nobody on Fight Club,
+The Godfather or Parasite — their writing credits used job titles like Novel, Screenplay and
+Story instead — while mapping the whole `Directing` department on Fight Club pulled in five
+people, including two assistant directors and a script supervisor, alongside the director. Use
+whichever axis actually matches the credit you're after.
 
 Credited people are found-or-created in a People section and entry type you choose, and related
 through the field mapped to their role. **A person is identified by their TMDB person id, never
