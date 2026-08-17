@@ -80,6 +80,12 @@ final class FakeImages
      * wants a successful download injects exactly this response shape;
      * centralising it here is what keeps a change to it a one-line edit
      * instead of a repo-wide find/replace.
+     *
+     * The `image/png` content type is load-bearing, not incidental: the
+     * fixture's poster_path ends ".jpg", and ImageImportTest's extension test
+     * asserts the stored asset is ".png" precisely because the header and the
+     * URL disagree. Serving image/jpeg here would make that test pass whether
+     * ImageDownloader read the header or the path — i.e. prove nothing.
      */
     public static function pngResponse(): Response
     {
