@@ -176,6 +176,20 @@ it('imports poster, backdrop and logo in one pass with independent link rows', f
     ]));
     FakeTmdb::injectConfig();
 
+    // ii_configure()'s posterSize/logoSize share 'w500', which is fine for
+    // every other test in this file but would hide a poster<->logo path
+    // swap here: with equal sizes, exchanging posterPath and logoPath()
+    // between $specs[TYPE_POSTER] and $specs[TYPE_LOGO] reproduces the exact
+    // same two URLs, just attached to the wrong type. Pin all three sizes to
+    // mutually distinct, group-valid values (each still a real size FakeTmdb's
+    // injectConfig() serves for that image type) so ANY pairwise path swap —
+    // poster<->backdrop, poster<->logo, or backdrop<->logo — changes the size
+    // half of the URL too and can't be masked this way.
+    $settings = Plugin::$plugin->getSettings();
+    $settings->posterSize = 'w92';
+    $settings->backdropSize = 'w300';
+    $settings->logoSize = 'original';
+
     $map = [
         Seeder::IMG_POSTER_FIELD => LinkRecord::TYPE_POSTER,
         Seeder::IMG_BACKDROP_FIELD => LinkRecord::TYPE_BACKDROP,
@@ -212,19 +226,22 @@ it('imports poster, backdrop and logo in one pass with independent link rows', f
 
     // The asset filename and links row are both keyed by $type alone, so
     // neither can tell posterPath/posterSize apart from backdropPath/
-    // backdropSize if ImportService's $specs table paired the wrong path
-    // with the wrong size (or the wrong type altogether) — the requested
-    // URL is the only place that assignment is observable at all. Assert
-    // as a SET, not a sequence: request order follows ImageMap::fromArray()
-    // ->toArray()'s iteration, which is an implementation detail this test
-    // does not mean to pin. Pairing each type's own path with its own size
-    // is what discriminates a poster<->backdrop swap of either kind — poster
-    // and logo happen to share w500, but a swapped poster/backdrop path
-    // still carries the other's size, so the combined URL never matches.
+    // backdropSize (or logoPath/logoSize) if ImportService's $specs table
+    // paired the wrong path with the wrong size (or the wrong type
+    // altogether) — the requested URL is the only place that assignment is
+    // observable at all. Assert as a SET, not a sequence: request order
+    // follows ImageMap::fromArray()->toArray()'s iteration, which is an
+    // implementation detail this test does not mean to pin; set comparison
+    // is the right semantics for "these three requests happened". The three
+    // sizes set above are deliberately pairwise distinct, so pairing each
+    // type's own path with its own size is what discriminates ANY swap
+    // between two of the three types — exchanging two paths always changes
+    // at least one URL's size segment too, so the combined set can never
+    // land back on this same set for the wrong reason.
     expect(FakeImages::requestedUrls())->toEqualCanonicalizing([
-        'https://img.test/w500/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg', // poster: posterPath + posterSize
+        'https://img.test/w92/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg', // poster: posterPath + posterSize
         'https://img.test/w300/hZkgoQYus5vegHoetLkCJzb17zJ.jpg', // backdrop: backdropPath + backdropSize
-        'https://img.test/w500/logo-en.png', // logo: logoPath() + logoSize
+        'https://img.test/original/logo-en.png', // logo: logoPath() + logoSize
     ]);
 });
 
