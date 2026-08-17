@@ -47,6 +47,13 @@ it('offers both a Writer job and a Writing department', function () {
     expect(PeopleMap::roles())->toContain('dept:Writing');
 });
 
+it('pins the measured job and department list sizes', function () {
+    // Chosen from live TMDB measurement across six films; a silent trim would
+    // leave a real configuration unreachable with every other test still green.
+    expect(PeopleMap::JOBS)->toHaveCount(13);
+    expect(PeopleMap::DEPARTMENTS)->toHaveCount(11);
+});
+
 it('reports emptiness', function () {
     expect(PeopleMap::fromArray([])->isEmpty())->toBeTrue();
     expect(PeopleMap::fromArray(['movieCast' => 'cast'])->isEmpty())->toBeFalse();
