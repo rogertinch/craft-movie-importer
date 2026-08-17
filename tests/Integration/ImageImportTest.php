@@ -167,6 +167,52 @@ it('re-downloads after the asset is hard-deleted, via the links FK cascade', fun
         ->toBe($secondAssetId);
 });
 
+it('re-downloads after the asset is soft-deleted, reusing (not duplicating) the links row', function () {
+    // Craft soft-deletes by default: the elements row survives (so the links
+    // row's elementId FK does NOT cascade), but Asset::find()->status(null)
+    // excludes trashed elements — so $existing !== null while $asset === null
+    // in AssetImportService::relate(), and the re-download must UPDATE the
+    // surviving links row rather than INSERT a second one. The hard-delete
+    // test above exercises the cascade path instead, so this path was
+    // previously untouched by either suite.
+    Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+    FakeImages::inject(FakeImages::pngResponse());
+
+    $first = (new ImportService())->import(II_TMDB_ID);
+    $firstAssetId = (int)ii_relatedAsset((int)$first->elementId, Seeder::IMG_POSTER_FIELD)->id;
+    $firstLink = LinkRecord::find()
+        ->where(['tmdbId' => II_TMDB_ID, 'type' => LinkRecord::TYPE_POSTER])->one();
+    expect($firstLink)->not->toBeNull();
+    $firstLinkId = (int)$firstLink->id;
+
+    // Soft delete, not hard: $hardDelete defaults to false.
+    Craft::$app->getElements()->deleteElement(
+        Asset::find()->id($firstAssetId)->status(null)->one()
+    );
+
+    // Premise: the links row must survive the soft delete (no FK cascade)
+    // for this to be the scenario under test at all.
+    $survivingLink = LinkRecord::find()
+        ->where(['tmdbId' => II_TMDB_ID, 'type' => LinkRecord::TYPE_POSTER])->one();
+    expect($survivingLink)->not->toBeNull();
+    expect((int)$survivingLink->id)->toBe($firstLinkId);
+
+    FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
+    FakeTmdb::injectConfig();
+    FakeImages::inject(FakeImages::pngResponse());
+
+    $second = (new ImportService())->import(II_TMDB_ID);
+
+    expect($second->warnings)->toBe([]);
+    $secondAssetId = (int)ii_relatedAsset((int)$second->elementId, Seeder::IMG_POSTER_FIELD)->id;
+    expect($secondAssetId)->not->toBe($firstAssetId);
+
+    $posterLinks = LinkRecord::find()
+        ->where(['tmdbId' => II_TMDB_ID, 'type' => LinkRecord::TYPE_POSTER])->all();
+    expect($posterLinks)->toHaveCount(1);
+    expect((int)$posterLinks[0]->elementId)->toBe($secondAssetId);
+});
+
 it('imports poster, backdrop and logo in one pass with independent link rows', function () {
     // movie-550.json carries NO images key, so logoPath() returns null and the
     // logo would be silently skipped — the body has to be built with a logo.
@@ -280,7 +326,7 @@ it('warns and cleans up the temp file when the field has no upload location', fu
         ->toBeFalse();
 
     // The download SUCCEEDED before the folder lookup failed, so a temp file
-    // existed. downloadAndCreateAsset()'s finally block must have unlinked it —
+    // existed. AssetImportService::downloadAndCreate()'s finally block must have unlinked it —
     // real logic that nothing else in either suite executes.
     expect(glob(sys_get_temp_dir() . '/tmdb-img-*') ?: [])->toBe($before);
 });
