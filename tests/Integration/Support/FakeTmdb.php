@@ -55,6 +55,22 @@ final class FakeTmdb
     }
 
     /**
+     * The movie-550 fixture with its credits replaced by the given cast/crew
+     * rows. The fixture carries no credits key at all, so a test that needs
+     * cast or crew has to supply it, mirroring movieWithGenres()/movieWithLogos().
+     *
+     * @param list<array<string,mixed>> $cast raw TMDB cast rows
+     * @param list<array<string,mixed>> $crew raw TMDB crew rows
+     */
+    public static function movieWithCredits(array $cast, array $crew): string
+    {
+        $movie = json_decode(self::fixture('movie-550.json'), true);
+        $movie['credits'] = ['cast' => $cast, 'crew' => $crew];
+
+        return json_encode($movie);
+    }
+
+    /**
      * Point getTmdb()->search() at a transport failure so it raises the client's
      * TmdbException (ConnectException extends Guzzle's TransferException, which
      * TmdbClient catches and translates).
@@ -85,6 +101,13 @@ final class FakeTmdb
                 // logo URL would resolve either way — but the test would then
                 // agree with itself for the wrong reason.
                 'logo_sizes' => ['w300', 'w500', 'original'],
+                // Verified against TMDB's live /configuration, 2026-08-17.
+                // Without this group, imageUrl() rewrites any requested
+                // profile size to 'original' (missing group -> empty
+                // $available), and a test asserting the configured
+                // profileSize appears in the URL would fail for the wrong
+                // reason.
+                'profile_sizes' => ['w45', 'w185', 'h632', 'original'],
             ],
         ];
         (new \ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, new TmdbConfig($client, $cache));

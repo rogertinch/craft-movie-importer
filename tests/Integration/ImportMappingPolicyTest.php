@@ -8,23 +8,26 @@ beforeEach(function () {
     $this->genresSection = Craft::$app->getEntries()->getSectionById(Seeder::genresSectionId());
 });
 
-it('treats a plain text field as scalar-mappable but not image/genre', function () {
+// The three axes are asserted together per field type, so each test pins both
+// what its field IS eligible for and what it is not — which is what makes a
+// policy method quietly widening to accept the wrong field type a failure.
+it('treats a plain text field as scalar-mappable but not image/entries', function () {
     $text = Seeder::field(Seeder::TEXT_FIELD);
     expect($this->policy->isScalarMappable($text))->toBeTrue();
     expect($this->policy->isImageMappable($text))->toBeFalse();
-    expect($this->policy->isGenreMappable($text))->toBeFalse();
+    expect($this->policy->isEntriesRelation($text))->toBeFalse();
 });
 
-it('treats an Assets field as image-mappable but not scalar/genre', function () {
+it('treats an Assets field as image-mappable but not scalar/entries', function () {
     $assets = Seeder::field(Seeder::ASSETS_FIELD);
     expect($this->policy->isImageMappable($assets))->toBeTrue();
     expect($this->policy->isScalarMappable($assets))->toBeFalse();
-    expect($this->policy->isGenreMappable($assets))->toBeFalse();
+    expect($this->policy->isEntriesRelation($assets))->toBeFalse();
 });
 
-it('treats an Entries field as genre-mappable but not scalar/image', function () {
+it('treats an Entries field as an entries relation but not scalar/image', function () {
     $entries = Seeder::field(Seeder::GENRES_FIELD);
-    expect($this->policy->isGenreMappable($entries))->toBeTrue();
+    expect($this->policy->isEntriesRelation($entries))->toBeTrue();
     expect($this->policy->isScalarMappable($entries))->toBeFalse();
     expect($this->policy->isImageMappable($entries))->toBeFalse();
 });

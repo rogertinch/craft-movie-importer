@@ -86,3 +86,27 @@ it('defaults logoSize to the largest sized option TMDB offers for logos', functi
     // selectable in the settings UI.
     expect((new Settings())->logoSize)->toBe('w500');
 });
+
+it('defaults the people settings to unconfigured', function () {
+    $s = new Settings();
+
+    expect($s->peopleSectionId)->toBeNull();
+    expect($s->peopleEntryTypeHandle)->toBeNull();
+    expect($s->peopleMap)->toBe([]);
+    expect($s->personImageFieldHandle)->toBeNull();
+    expect($s->peopleLimit)->toBe(10);
+    expect($s->profileSize)->toBe('w185');
+});
+
+it('validates with the people settings populated', function () {
+    $s = new Settings();
+    $s->apiKey = '$TMDB_API_KEY';
+    $s->peopleSectionId = 3;
+    $s->peopleEntryTypeHandle = 'person';
+    $s->peopleMap = ['movieCast' => 'cast'];
+    $s->peopleLimit = 25;
+    $s->personImageFieldHandle = 'headshot';
+    $s->profileSize = 'w185';
+
+    expect($s->validate())->toBeTrue();
+});

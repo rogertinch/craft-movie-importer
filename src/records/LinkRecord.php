@@ -18,6 +18,7 @@ class LinkRecord extends ActiveRecord
 {
     public const TYPE_MOVIE = 'movie';
     public const TYPE_PERSON = 'person';
+    public const TYPE_PROFILE = 'profile';
     public const TYPE_GENRE = 'genre';
 
     // The image link types are the same values ImageMap validates against;
@@ -35,7 +36,8 @@ class LinkRecord extends ActiveRecord
      * The link for one TMDB id, if this site already has it — the single-row
      * form of the identity the batch method below resolves. Both exist so the
      * `tmdbId + type + siteId` triple is written once rather than re-encoded at
-     * each call site; `ImportService` and `StatusController` share this.
+     * each call site, which is why every reader goes through here rather than
+     * through a per-service wrapper of its own.
      */
     public static function forTmdbId(int $tmdbId, string $type, int $siteId): ?self
     {
@@ -51,8 +53,8 @@ class LinkRecord extends ActiveRecord
      * Record that a TMDB id now resolves to a Craft element, creating the link
      * or updating the one passed in. The write half of the identity the two
      * readers above resolve, kept beside them so the `tmdbId + type + siteId`
-     * triple is written in one place; ImportService (movies, posters,
-     * backdrops) and GenreRelationService (genres) both go through it.
+     * triple is written in one place — every type goes through here, whichever
+     * service owns it.
      *
      * lastImported is assigned a DateTime rather than a formatted string:
      * craft\db\ActiveRecord routes attributes through Db::prepareValueForDb(),

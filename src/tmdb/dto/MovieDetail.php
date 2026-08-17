@@ -28,6 +28,8 @@ final class MovieDetail
         public readonly ?string $status,
         public readonly ?string $homepage,
         public readonly ?string $originalLanguage,
+        /** @var list<Credit> */
+        public readonly array $credits,
     ) {
     }
 
@@ -56,6 +58,7 @@ final class MovieDetail
             status: self::nullify($data['status'] ?? null),
             homepage: self::nullify($data['homepage'] ?? null),
             originalLanguage: self::nullify($data['original_language'] ?? null),
+            credits: self::creditsFrom($data),
         );
     }
 
@@ -97,6 +100,72 @@ final class MovieDetail
         }
 
         return $logos;
+    }
+
+    /**
+     * Credits arrive because getMovie() sends append_to_response=credits.
+     * Credits with no person id or no name are dropped here so creditsForRole()
+     * never has to guard against them, mirroring logosFrom().
+     *
+     * @return list<Credit>
+     */
+    private static function creditsFrom(array $data): array
+    {
+        $credits = [];
+
+        foreach (['cast', 'crew'] as $kind) {
+            foreach ($data['credits'][$kind] ?? [] as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+
+                $credit = $kind === 'cast' ? Credit::cast($row) : Credit::crew($row);
+
+                if ($credit->personId !== 0 && $credit->name !== '') {
+                    $credits[] = $credit;
+                }
+            }
+        }
+
+        return $credits;
+    }
+
+    /**
+     * The credits to import into one role slot, in TMDB's own order.
+     *
+     * Deduplicated by person id and only then limited: the same person id
+     * appears up to twice within a single department (measured 2026-08-17), so
+     * limiting first could return fewer distinct people than asked for.
+     *
+     * Cast is not re-sorted — TMDB emits it in ascending billing order already,
+     * the same property phase 6 relied on for logos. Crew carries no order
+     * field at all, so a crew slot is payload order by necessity.
+     *
+     * @return list<Credit>
+     */
+    public function creditsForRole(string $role, int $limit): array
+    {
+        if ($limit < 1) {
+            return [];
+        }
+
+        $seen = [];
+        $out = [];
+
+        foreach ($this->credits as $credit) {
+            if (!$credit->matchesRole($role) || isset($seen[$credit->personId])) {
+                continue;
+            }
+
+            $seen[$credit->personId] = true;
+            $out[] = $credit;
+
+            if (count($out) === $limit) {
+                break;
+            }
+        }
+
+        return $out;
     }
 
     /**

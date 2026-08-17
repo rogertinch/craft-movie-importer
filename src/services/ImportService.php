@@ -4,9 +4,7 @@ namespace tinch\movieimporter\services;
 
 use Craft;
 use craft\base\FieldInterface;
-use craft\elements\Asset;
 use craft\elements\Entry;
-use craft\fields\Assets;
 use craft\models\FieldLayout;
 use craft\models\Section;
 use craft\models\Site;
@@ -14,6 +12,7 @@ use Throwable;
 use tinch\movieimporter\models\FieldMap;
 use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\ImportResult;
+use tinch\movieimporter\models\PeopleMap;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\records\LinkRecord;
@@ -75,7 +74,7 @@ final class ImportService extends Component
         }
 
         $siteId = $primarySite->id;
-        $link = $this->findLink($tmdbId, $siteId);
+        $link = LinkRecord::forTmdbId($tmdbId, LinkRecord::TYPE_MOVIE, $siteId);
 
         // status(null) is load-bearing: new entries are created disabled, and
         // ElementQuery defaults to enabled-only. Without it the update path
@@ -107,6 +106,11 @@ final class ImportService extends Component
             $this->applyGenres($entry, $movie, $siteId, $settings, $policy),
         );
 
+        $warnings = array_merge(
+            $warnings,
+            $this->applyPeople($entry, $movie, $primarySite, $settings, $policy),
+        );
+
         // TMDB owns the title on every import, matching how mapped fields
         // already behave: a non-null TMDB value overwrites local edits.
         $entry->title = $movie->title;
@@ -130,7 +134,7 @@ final class ImportService extends Component
             );
         }
 
-        if (!$this->writeLink($tmdbId, (int)$entry->id, $siteId, $link)) {
+        if (!LinkRecord::write($tmdbId, (int)$entry->id, LinkRecord::TYPE_MOVIE, $siteId, $link)) {
             return ImportResult::failed(
                 "Saved entry {$entry->id} but could not record its TMDB link. " .
                 'Re-importing this movie would create a duplicate.',
@@ -231,21 +235,6 @@ final class ImportService extends Component
         return null;
     }
 
-    private function findLink(int $tmdbId, int $siteId, string $type = LinkRecord::TYPE_MOVIE): ?LinkRecord
-    {
-        return LinkRecord::forTmdbId($tmdbId, $type, $siteId);
-    }
-
-    private function writeLink(
-        int $tmdbId,
-        int $elementId,
-        int $siteId,
-        ?LinkRecord $existing,
-        string $type = LinkRecord::TYPE_MOVIE,
-    ): bool {
-        return LinkRecord::write($tmdbId, $elementId, $type, $siteId, $existing);
-    }
-
     /**
      * Downloads mapped poster/backdrop/logo images and relates them to the
      * entry. Images are downloaded once: a links row (type poster/backdrop/logo)
@@ -280,6 +269,8 @@ final class ImportService extends Component
             ],
         ];
 
+        $assets = new AssetImportService();
+
         // ImageMap filters the raw settings to known types (poster/backdrop/logo),
         // so $specs[$type] below is always defined — no stale-type guard needed.
         // That invariant is why a new image type must be added to BOTH ImageMap::types()
@@ -302,98 +293,13 @@ final class ImportService extends Component
                 continue;
             }
 
-            // Dedup: reuse an existing asset if its links row and element survive.
-            $existing = $this->findLink($tmdbId, $siteId, $type);
-            if ($existing !== null) {
-                $asset = Asset::find()->id($existing->elementId)->siteId($siteId)->status(null)->one();
-                if ($asset !== null) {
-                    $entry->setFieldValue($handle, [$asset->id]);
-                    continue;
-                }
+            $assetId = $assets->relate($entry, $field, $tmdbId, $type, $spec['path'], $spec['size'], $siteId, $warnings);
+            if ($assetId !== null) {
+                $entry->setFieldValue($handle, [$assetId]);
             }
-
-            $assetId = $this->downloadAndCreateAsset($entry, $field, $tmdbId, $type, $spec['path'], $spec['size'], $warnings);
-            if ($assetId === null) {
-                continue; // a warning was already recorded
-            }
-
-            if (!$this->writeLink($tmdbId, $assetId, $siteId, $existing, $type)) {
-                $warnings[] = "Saved the {$type} asset but could not record its link; re-import may duplicate it.";
-            }
-            $entry->setFieldValue($handle, [$assetId]);
         }
 
         return $warnings;
-    }
-
-    /**
-     * Downloads one image and creates a Craft asset in the field's own upload
-     * folder. Returns the new asset id, or null after recording a warning.
-     *
-     * @param list<string> $warnings passed by reference
-     */
-    private function downloadAndCreateAsset(
-        Entry $entry,
-        Assets $field,
-        int $tmdbId,
-        string $type,
-        string $path,
-        string $size,
-        array &$warnings,
-    ): ?int {
-        try {
-            $url = Plugin::$plugin->getTmdbConfig()->imageUrl($path, $size, $type);
-        } catch (Throwable $e) {
-            $warnings[] = "Could not resolve the {$type} image URL: {$e->getMessage()}";
-            return null;
-        }
-        if ($url === null) {
-            return null;
-        }
-
-        try {
-            $downloaded = Plugin::$plugin->getImageDownloader()->download($url);
-        } catch (Throwable $e) {
-            $warnings[] = "Could not download the {$type} image: {$e->getMessage()}";
-            return null;
-        }
-
-        // A temp file now exists on disk. On success Craft moves it into the
-        // volume (and unlinks it); on any failure below it must be cleaned up,
-        // so the single `finally` owns that rather than every early return.
-        $assetId = null;
-        try {
-            try {
-                $folderId = $field->resolveDynamicPathToFolderId($entry);
-            } catch (Throwable) {
-                $warnings[] = "Skipped the {$type} image: “{$field->handle}” has no resolvable upload location.";
-                return null;
-            }
-
-            $asset = new Asset();
-            $asset->tempFilePath = $downloaded->path;
-            $asset->filename = "tmdb-{$tmdbId}-{$type}.{$downloaded->extension}";
-            $asset->newFolderId = $folderId;
-            $asset->avoidFilenameConflicts = true;
-            $asset->setScenario(Asset::SCENARIO_CREATE);
-
-            try {
-                $saved = Craft::$app->getElements()->saveElement($asset);
-            } catch (Throwable $e) {
-                $warnings[] = "Could not save the {$type} asset: {$e->getMessage()}";
-                return null;
-            }
-            if (!$saved) {
-                $warnings[] = "Could not save the {$type} asset: " . implode('; ', $this->flattenErrors($asset->getErrors()));
-                return null;
-            }
-
-            return $assetId = (int)$asset->id;
-        } finally {
-            if ($assetId === null) {
-                @unlink($downloaded->path);
-            }
-        }
     }
 
     /**
@@ -422,7 +328,7 @@ final class ImportService extends Component
         $field = $this->resolveMappableField(
             $entry->getFieldLayout(),
             $settings->genreFieldHandle,
-            $policy->isGenreMappable(...),
+            $policy->isEntriesRelation(...),
             'genre relation',
             'related entries',
             $warnings,
@@ -442,9 +348,82 @@ final class ImportService extends Component
         // getFieldValue() on a relational field returns an ElementQuery (empty
         // on a new entry, the persisted relations on an update); ids() is the
         // same read applyImages()'s setFieldValue([...]) pattern complements.
-        $existingIds = array_map('intval', $entry->getFieldValue($settings->genreFieldHandle)->ids());
+        // status(null) is load-bearing: ElementQuery::normalizeValue() (called
+        // by getFieldValue() on a relational field) defaults to enabled-only,
+        // so without it a genre an editor hand-related but disabled is invisible
+        // here and setFieldValue() below silently deletes the relation.
+        $existingIds = array_map('intval', $entry->getFieldValue($settings->genreFieldHandle)->status(null)->ids());
         $merged = array_values(array_unique([...$existingIds, ...$resolution->ids]));
         $entry->setFieldValue($settings->genreFieldHandle, $merged);
+
+        return $warnings;
+    }
+
+    /**
+     * Relates the movie's credited people as find-or-create entries on the
+     * mapped Entries fields, one role slot per field. Optional: does nothing
+     * unless the section, entry type and a non-empty map are all configured.
+     * Union-merges with each field's current relations so a person an editor
+     * added by hand is never removed on re-import. Every problem is a warning;
+     * people never fail the import.
+     *
+     * @return list<string>
+     */
+    private function applyPeople(
+        Entry $entry,
+        MovieDetail $movie,
+        Site $site,
+        Settings $settings,
+        ImportMappingPolicy $policy,
+    ): array {
+        $map = PeopleMap::fromArray($settings->peopleMap);
+
+        if ($map->isEmpty()
+            || $settings->peopleSectionId === null
+            || $settings->peopleEntryTypeHandle === null) {
+            return []; // people not configured — nothing to do
+        }
+
+        $warnings = [];
+        $fieldLayout = $entry->getFieldLayout();
+        $eligible = [];
+
+        // Filter to fields that exist and accept entries BEFORE resolving, so a
+        // stale mapping never creates person entries for a field that will then
+        // be skipped.
+        foreach ($map->toArray() as $handle => $role) {
+            $field = $this->resolveMappableField(
+                $fieldLayout,
+                $handle,
+                $policy->isEntriesRelation(...),
+                'people relation',
+                'related entries',
+                $warnings,
+            );
+
+            if ($field !== null) {
+                $eligible[$handle] = $role;
+            }
+        }
+
+        if ($eligible === []) {
+            return $warnings;
+        }
+
+        $resolution = (new PersonRelationService())->resolve($movie, $eligible, $settings, $site);
+        $warnings = array_merge($warnings, $resolution->warnings);
+
+        foreach ($resolution->idsByHandle as $handle => $ids) {
+            if ($ids === []) {
+                continue;
+            }
+
+            // Union merge, as for genres: keep whatever's already related.
+            // status(null) is load-bearing here too — see the comment at the
+            // genre call site.
+            $existingIds = array_map('intval', $entry->getFieldValue($handle)->status(null)->ids());
+            $entry->setFieldValue($handle, array_values(array_unique([...$existingIds, ...$ids])));
+        }
 
         return $warnings;
     }

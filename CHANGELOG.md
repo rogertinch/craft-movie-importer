@@ -1,5 +1,31 @@
 # Release Notes for Movie Importer
 
+## 1.3.0 - Unreleased
+
+### Added
+- Import a movie’s cast and crew as related People entries. Map an Entries field on the movie
+  entry type to a credit role — Cast, a specific crew job (Director, Screenplay, Producer, and
+  others), or a whole crew department (Directing, Writing, Camera, and others) — and each field
+  is filled with the credited people, found-or-created in a People section you choose. Job and
+  department are both offered because neither alone is enough: not every film's writers hold the
+  job title “Writer”, and a whole department pulls in roles you likely don't want (assistant
+  directors, script supervisors) alongside the ones you do.
+- A person's headshot downloads into a mapped Assets field on the person entry type, at a
+  configurable size, the same way posters and backdrops do. A person with no headshot on TMDB is
+  simply skipped.
+- People are identified by their TMDB person id, not by name, so an existing same-titled entry is
+  never reused — two different people can share a name (TMDB lists more than one “Chris Evans”).
+  If an unlinked entry with the same name already exists, a second entry is created and a warning
+  names the collision so it's easy to find and merge by hand.
+- A new `peopleLimit` setting caps how many people each mapped field relates (default 10) — a
+  film's full crew list can run into the hundreds.
+- Settings: a warning appears when a mapped People field's sources don't include the People
+  section, since the relation would otherwise fail to save without telling you.
+
+### Improved
+- Re-importing a film adds the people TMDB credits without removing anyone you added to a mapped
+  field by hand.
+
 ## 1.2.0 - 2026-08-16
 
 ### Added

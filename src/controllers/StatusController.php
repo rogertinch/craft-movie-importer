@@ -193,7 +193,7 @@ class StatusController extends BaseController
     /**
      * linkedEntries(), degraded: a transient failure (a DB hiccup) must not
      * 500 the whole batch when the queue path can still answer for every row
-     * in it. Mirrors the findLink() this endpoint replaced, which caught
+     * in it. Mirrors the per-row link lookup this endpoint replaced, which caught
      * Throwable, logged via Craft::error(), and fell through to the queue the
      * same way, and matches SearchController::actionIndex()'s try/catch
      * around the same lookup.

@@ -4,6 +4,7 @@ use craft\db\Query;
 use craft\fields\Assets;
 use craft\fields\Entries;
 use craft\fields\PlainText;
+use tinch\movieimporter\services\ImportMappingPolicy;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
 
 it('creates the movies and genres sections', function () {
@@ -110,4 +111,44 @@ it('leaves the legacy poster field without an upload location', function () {
     // fixture for "no resolvable upload location". If it ever gains one, that
     // test starts passing for the wrong reason.
     expect(Seeder::field(Seeder::ASSETS_FIELD)->defaultUploadLocationSource)->toBeEmpty();
+});
+
+it('seeds a people section and entry type', function () {
+    expect(Seeder::peopleSectionId())->toBeGreaterThan(0);
+    expect(Seeder::peopleEntryTypeHandle())->toBe(Seeder::PEOPLE_TYPE);
+});
+
+it('seeds three entries fields on the movie type and a headshot field on the person type', function () {
+    foreach ([Seeder::PEOPLE_CAST_FIELD, Seeder::PEOPLE_DIRECTOR_FIELD, Seeder::PEOPLE_WRITERS_FIELD] as $handle) {
+        expect((new ImportMappingPolicy())->isEntriesRelation(Seeder::field($handle)))->toBeTrue();
+    }
+
+    expect((new ImportMappingPolicy())->isImageMappable(Seeder::field(Seeder::HEADSHOT_FIELD)))->toBeTrue();
+});
+
+it('scopes the three people fields\' sources to the people section, not genres', function () {
+    // isEntriesRelation() only proves a field is AN Entries-relation field; it
+    // says nothing about which section it can actually relate to. These three
+    // were seeded by mirroring GENRES_FIELD's source block, so pointing them
+    // back at the genres section by copy-paste would leave that test green
+    // while Import{Cast,Director,Writers} relations silently fail to save.
+    // canRelateToSection() is the policy the settings UI and ImportService
+    // both consult for exactly this.
+    $policy = new ImportMappingPolicy();
+    $peopleSection = Craft::$app->getEntries()->getSectionById(Seeder::peopleSectionId());
+    $genresSection = Craft::$app->getEntries()->getSectionById(Seeder::genresSectionId());
+
+    foreach ([Seeder::PEOPLE_CAST_FIELD, Seeder::PEOPLE_DIRECTOR_FIELD, Seeder::PEOPLE_WRITERS_FIELD] as $handle) {
+        $field = Seeder::field($handle);
+        expect($policy->canRelateToSection($field, $peopleSection))->toBeTrue();
+    }
+
+    // The discriminating half: at least one of the three must NOT be able to
+    // relate to the genres section. If a future edit re-pointed these fields
+    // at '*' this assertion would be impossible to fail (canRelateToSection()
+    // returns true for every section on a '*' field) — but Seeder.php seeds
+    // them with an explicit ["section:{$peopleUid}"] list, so this is a real
+    // negative check, not a tautology.
+    expect(Seeder::field(Seeder::PEOPLE_CAST_FIELD)->sources)->not->toBe('*');
+    expect($policy->canRelateToSection(Seeder::field(Seeder::PEOPLE_CAST_FIELD), $genresSection))->toBeFalse();
 });
