@@ -107,3 +107,10 @@ it('validates a logo size against logo_sizes', function () {
     // w780 is a poster size, not a logo size → falls back to original.
     expect($config->imageUrl('/l.png', 'w780', 'logo'))->toBe('https://img/t/p/original/l.png');
 });
+
+it('knows TMDB profile sizes as a fallback', function () {
+    // Verified against live /configuration on 2026-08-17. Profiles offer a much
+    // narrower set than posters — no w92, no w342, no w500.
+    expect(TmdbConfig::fallbackSizes('profile'))
+        ->toBe(['w45', 'w185', 'h632', 'original']);
+});

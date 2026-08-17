@@ -47,11 +47,41 @@ class Settings extends Model
      */
     public ?string $genreFieldHandle = null;
 
+    /**
+     * Section that imported people are created in as related entries.
+     */
+    public ?int $peopleSectionId = null;
+
+    /**
+     * Entry type handle used for new person entries.
+     */
+    public ?string $peopleEntryTypeHandle = null;
+
+    /**
+     * Craft Entries field handle on the movie entry type => credit role
+     * ('cast' | 'job:<Job>' | 'dept:<Department>').
+     */
+    public array $peopleMap = [];
+
+    /**
+     * Maximum people related per role slot, applied after dedup by person id.
+     * A film's crew runs to hundreds of entries (measured: 736 on Inception),
+     * so this is not optional.
+     */
+    public int $peopleLimit = 10;
+
+    /**
+     * Assets field on the PERSON entry type that receives the headshot.
+     */
+    public ?string $personImageFieldHandle = null;
+
     public string $posterSize = 'w780';
 
     public string $backdropSize = 'w1280';
 
     public string $logoSize = 'w500';
+
+    public string $profileSize = 'w185';
 
     public function getResolvedApiKey(): string
     {
@@ -66,10 +96,14 @@ class Settings extends Model
             [['apiKey'], 'validateApiKeyIsEnvReference'],
             [['defaultSectionId'], 'integer'],
             [['movieMap'], 'safe'],
-            [['posterSize', 'backdropSize', 'logoSize'], 'string'],
+            [['posterSize', 'backdropSize', 'logoSize', 'profileSize'], 'string'],
             [['imageMap'], 'safe'],
             [['genreSectionId'], 'integer'],
             [['genreEntryTypeHandle', 'genreFieldHandle'], 'string'],
+            [['peopleSectionId'], 'integer'],
+            [['peopleEntryTypeHandle', 'personImageFieldHandle'], 'string'],
+            [['peopleMap'], 'safe'],
+            [['peopleLimit'], 'integer', 'min' => 1, 'max' => 100],
         ];
     }
 
