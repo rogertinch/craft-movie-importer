@@ -14,8 +14,8 @@ fields you map on the settings screen.
 - A movie’s genres import as related entries in a section you choose — found-or-created and
   deduped, so the same genre is reused across movies and your hand-added genres are kept on re-import.
 - A movie’s cast and crew import as related People entries — map Entries fields on the movie
-  entry type to the roles you want (cast, a specific job, or a whole department), each with its
-  own headshot field and a configurable limit per role.
+  entry type to the roles you want (cast, a specific job, or a whole department), with a shared
+  headshot field and a configurable limit applied per role.
 - The TMDB API key is stored as an environment variable reference, never as a literal.
 
 ## Requirements

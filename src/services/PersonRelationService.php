@@ -308,7 +308,8 @@ class PersonRelationService extends Component
             return; // a warning was already recorded
         }
 
-        if ($entry->getFieldValue($settings->personImageFieldHandle)->ids() === [$assetId]) {
+        $existingIds = array_map('intval', $entry->getFieldValue($settings->personImageFieldHandle)->ids());
+        if ($existingIds === [$assetId]) {
             return; // already relates the resolved asset; nothing to save
         }
 

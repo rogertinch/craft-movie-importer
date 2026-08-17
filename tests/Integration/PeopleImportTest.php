@@ -6,6 +6,7 @@ use tinch\movieimporter\Plugin;
 use tinch\movieimporter\services\ImportService;
 use tinch\movieimporter\tests\Integration\Support\FakeTmdb;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
+use tinch\movieimporter\tests\Integration\Support\SettingsReset;
 
 // Synthetic ids, block 992xxx: distinct from ImportServiceTest's movie id
 // (990550), the genre tests' 990001-990004/990101-990102, and
@@ -32,9 +33,7 @@ function pi_configure(): void
     $s->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
     $s->movieMap = [];
     $s->imageMap = [];
-    $s->genreSectionId = null;
-    $s->genreEntryTypeHandle = null;
-    $s->genreFieldHandle = null;
+    SettingsReset::genres($s);
     $s->peopleSectionId = Seeder::peopleSectionId();
     $s->peopleEntryTypeHandle = Seeder::peopleEntryTypeHandle();
     $s->peopleLimit = 10;
@@ -192,6 +191,46 @@ it('union-merges rather than replacing, so a hand-added person survives', functi
     $titles = pi_titlesOn($second->elementId, Seeder::PEOPLE_CAST_FIELD);
     sort($titles);
     expect($titles)->toBe(['MI Hand-Added Cameo', 'MI Norton', 'MI Pitt']);
+});
+
+it('keeps a disabled hand-related person on re-import', function () {
+    // BaseRelationField::normalizeValue() (which getFieldValue() on a relational
+    // field goes through) defaults to enabled-only, so a DISABLED hand-related
+    // person is invisible to a plain ids() read — the exact gap applyPeople()'s
+    // status(null) call guards against. Without it, this test fails: the
+    // hand-added cameo is dropped on the second import.
+    Plugin::$plugin->getSettings()->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+    FakeTmdb::inject(pi_movieWithCredits());
+
+    $first = (new ImportService())->import(PI_TMDB_ID);
+    expect($first->isSuccess())->toBeTrue();
+    expect(pi_titlesOn($first->elementId, Seeder::PEOPLE_CAST_FIELD))->toBe(['MI Norton', 'MI Pitt']);
+
+    // Hand-add a DISABLED person entry to the cast field, bypassing
+    // ImportService entirely — this is what an editor relating a cameo they
+    // don't want live yet looks like.
+    $handAdded = new Entry();
+    $handAdded->sectionId = Seeder::peopleSectionId();
+    $handAdded->typeId = Craft::$app->getEntries()->getSectionById(Seeder::peopleSectionId())
+        ->getEntryTypes()[0]->id;
+    $handAdded->siteId = Craft::$app->getSites()->getPrimarySite()->id;
+    $handAdded->enabled = false;
+    $handAdded->title = 'MI Hand-Added Disabled Cameo';
+    expect(Craft::$app->getElements()->saveElement($handAdded))->toBeTrue();
+
+    $entry = Entry::find()->id($first->elementId)->status(null)->one();
+    $existingIds = $entry->getFieldValue(Seeder::PEOPLE_CAST_FIELD)->status(null)->ids();
+    $entry->setFieldValue(Seeder::PEOPLE_CAST_FIELD, [...$existingIds, $handAdded->id]);
+    expect(Craft::$app->getElements()->saveElement($entry))->toBeTrue();
+
+    FakeTmdb::inject(pi_movieWithCredits()); // queue a second response
+    $second = (new ImportService())->import(PI_TMDB_ID);
+    expect($second->isSuccess())->toBeTrue();
+    expect($second->elementId)->toBe($first->elementId);
+
+    $titles = pi_titlesOn($second->elementId, Seeder::PEOPLE_CAST_FIELD);
+    sort($titles);
+    expect($titles)->toBe(['MI Hand-Added Disabled Cameo', 'MI Norton', 'MI Pitt']);
 });
 
 it('does nothing when peopleSectionId is not configured', function () {

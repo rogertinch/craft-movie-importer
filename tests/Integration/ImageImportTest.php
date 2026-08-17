@@ -9,6 +9,7 @@ use tinch\movieimporter\services\ImportService;
 use tinch\movieimporter\tests\Integration\Support\FakeImages;
 use tinch\movieimporter\tests\Integration\Support\FakeTmdb;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
+use tinch\movieimporter\tests\Integration\Support\SettingsReset;
 
 // A DIFFERENT name and value from ImportServiceTest's IS_TMDB_ID: Pest loads
 // every test file into one process, so a duplicate file-level const collides.
@@ -27,9 +28,8 @@ function ii_configure(): void
     $s->posterSize = 'w500';
     $s->backdropSize = 'w300';
     $s->logoSize = 'w500';
-    $s->genreSectionId = null;
-    $s->genreEntryTypeHandle = null;
-    $s->genreFieldHandle = null;
+    SettingsReset::genres($s);
+    SettingsReset::people($s);
 }
 
 beforeEach(function () {

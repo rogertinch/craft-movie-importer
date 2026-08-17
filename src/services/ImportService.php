@@ -363,7 +363,11 @@ final class ImportService extends Component
         // getFieldValue() on a relational field returns an ElementQuery (empty
         // on a new entry, the persisted relations on an update); ids() is the
         // same read applyImages()'s setFieldValue([...]) pattern complements.
-        $existingIds = array_map('intval', $entry->getFieldValue($settings->genreFieldHandle)->ids());
+        // status(null) is load-bearing: ElementQuery::normalizeValue() (called
+        // by getFieldValue() on a relational field) defaults to enabled-only,
+        // so without it a genre an editor hand-related but disabled is invisible
+        // here and setFieldValue() below silently deletes the relation.
+        $existingIds = array_map('intval', $entry->getFieldValue($settings->genreFieldHandle)->status(null)->ids());
         $merged = array_values(array_unique([...$existingIds, ...$resolution->ids]));
         $entry->setFieldValue($settings->genreFieldHandle, $merged);
 
@@ -430,7 +434,9 @@ final class ImportService extends Component
             }
 
             // Union merge, as for genres: keep whatever's already related.
-            $existingIds = array_map('intval', $entry->getFieldValue($handle)->ids());
+            // status(null) is load-bearing here too — see the comment at the
+            // genre call site.
+            $existingIds = array_map('intval', $entry->getFieldValue($handle)->status(null)->ids());
             $entry->setFieldValue($handle, array_values(array_unique([...$existingIds, ...$ids])));
         }
 

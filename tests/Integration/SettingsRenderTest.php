@@ -5,6 +5,7 @@ use craft\helpers\Html;
 use tinch\movieimporter\models\PeopleMap;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
+use tinch\movieimporter\tests\Integration\Support\SettingsReset;
 
 function sr_renderSettings(): string
 {
@@ -376,7 +377,20 @@ it('does not warn when every mapped people field can relate to the people sectio
     $settings = Plugin::$plugin->getSettings();
     $settings->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
 
-    expect(sr_renderSettings())->not->toContain('can’t relate entries from the');
+    // The genre region's canRelateToSection warning shares the exact same
+    // "can’t relate entries from the …" wording (settings.twig lines 367 and
+    // 490), and nothing in this file resets genreSectionId/genreEntryTypeHandle/
+    // genreFieldHandle between tests — so under a shuffled run order this
+    // control could pass or fail on a warning the GENRE region emitted, which
+    // proves nothing about the people region this test names. Reset it
+    // explicitly rather than relying on execution order.
+    SettingsReset::genres($settings);
+
+    // Scope the assertion to the people section's own name, so a genre-region
+    // warning (which would name the genre section instead) can never satisfy
+    // or defeat this check.
+    $peopleSectionName = Craft::$app->getEntries()->getSectionByHandle(Seeder::PEOPLE_SECTION)->name;
+    expect(sr_renderSettings())->not->toContain('can’t relate entries from the “' . $peopleSectionName . '”');
 });
 
 it('renders every people label with a straight-quoted translation category', function () {

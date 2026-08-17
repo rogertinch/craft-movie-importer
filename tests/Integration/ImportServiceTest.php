@@ -7,6 +7,7 @@ use tinch\movieimporter\records\LinkRecord;
 use tinch\movieimporter\services\ImportService;
 use tinch\movieimporter\tests\Integration\Support\FakeTmdb;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
+use tinch\movieimporter\tests\Integration\Support\SettingsReset;
 
 // The movie-550.json fixture holds Fight Club's data (tagline "Mischief. Mayhem.
 // Soap."), but we import under a SYNTHETIC id: the links table is keyed on the
@@ -26,9 +27,8 @@ function is_configure(): void
     $s->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
     $s->movieMap = [Seeder::TEXT_FIELD => 'tagline'];   // scalar mapping
     $s->imageMap = [];                                   // no images -> no CDN
-    $s->genreSectionId = null;                           // genres off unless a test opts in
-    $s->genreEntryTypeHandle = null;
-    $s->genreFieldHandle = null;
+    SettingsReset::genres($s);                           // genres off unless a test opts in
+    SettingsReset::people($s);                           // people off unless a test opts in
 }
 
 beforeEach(function () {
@@ -105,6 +105,51 @@ it('imports genres end-to-end into the mapped section when configured', function
     expect(LinkRecord::find()->where([
         'tmdbId' => 990101, 'type' => LinkRecord::TYPE_GENRE,
     ])->exists())->toBeTrue();
+});
+
+it('keeps a disabled hand-related genre on re-import', function () {
+    // BaseRelationField::normalizeValue() (which getFieldValue() on a relational
+    // field goes through) defaults to enabled-only, so a DISABLED hand-related
+    // genre is invisible to a plain ids() read — the exact gap applyGenres()'s
+    // status(null) call guards against. Without it, this test fails: the
+    // hand-added genre is dropped on the second import.
+    $s = Plugin::$plugin->getSettings();
+    $s->genreSectionId = Seeder::genresSectionId();
+    $s->genreEntryTypeHandle = Seeder::genresEntryTypeHandle();
+    $s->genreFieldHandle = Seeder::GENRES_FIELD;
+    FakeTmdb::inject(FakeTmdb::movieWithGenres([990101 => 'Zgenre One']));
+
+    $first = (new ImportService())->import(IS_TMDB_ID);
+    expect($first->isSuccess())->toBeTrue();
+
+    // Hand-relate a DISABLED genre entry, bypassing ImportService entirely —
+    // this is what an editor relating a genre they don't want live yet looks
+    // like.
+    $handAdded = new Entry();
+    $handAdded->sectionId = Seeder::genresSectionId();
+    $handAdded->typeId = Craft::$app->getEntries()->getEntryTypeByHandle(Seeder::genresEntryTypeHandle())->id;
+    $handAdded->siteId = Craft::$app->getSites()->getPrimarySite()->id;
+    $handAdded->enabled = false;
+    $handAdded->title = 'IS Hand-Added Disabled Genre';
+    expect(Craft::$app->getElements()->saveElement($handAdded))->toBeTrue();
+
+    $entry = Entry::find()->id($first->elementId)->status(null)->one();
+    $existingIds = $entry->getFieldValue(Seeder::GENRES_FIELD)->status(null)->ids();
+    $entry->setFieldValue(Seeder::GENRES_FIELD, [...$existingIds, $handAdded->id]);
+    expect(Craft::$app->getElements()->saveElement($entry))->toBeTrue();
+
+    FakeTmdb::inject(FakeTmdb::movieWithGenres([990101 => 'Zgenre One'])); // queue a second response
+    $second = (new ImportService())->import(IS_TMDB_ID);
+    expect($second->isSuccess())->toBeTrue();
+    expect($second->elementId)->toBe($first->elementId);
+
+    $titles = array_map(
+        fn($e) => $e->title,
+        Entry::find()->id($second->elementId)->status(null)->one()
+            ->getFieldValue(Seeder::GENRES_FIELD)->status(null)->all(),
+    );
+    sort($titles);
+    expect($titles)->toBe(['IS Hand-Added Disabled Genre', 'Zgenre One']);
 });
 
 it('fails cleanly when no destination section is configured', function () {
