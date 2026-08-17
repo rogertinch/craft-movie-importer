@@ -12,6 +12,7 @@ use Throwable;
 use tinch\movieimporter\models\FieldMap;
 use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\ImportResult;
+use tinch\movieimporter\models\PeopleMap;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\records\LinkRecord;
@@ -103,6 +104,11 @@ final class ImportService extends Component
         $warnings = array_merge(
             $warnings,
             $this->applyGenres($entry, $movie, $siteId, $settings, $policy),
+        );
+
+        $warnings = array_merge(
+            $warnings,
+            $this->applyPeople($entry, $movie, $primarySite, $settings, $policy),
         );
 
         // TMDB owns the title on every import, matching how mapped fields
@@ -360,6 +366,73 @@ final class ImportService extends Component
         $existingIds = array_map('intval', $entry->getFieldValue($settings->genreFieldHandle)->ids());
         $merged = array_values(array_unique([...$existingIds, ...$resolution->ids]));
         $entry->setFieldValue($settings->genreFieldHandle, $merged);
+
+        return $warnings;
+    }
+
+    /**
+     * Relates the movie's credited people as find-or-create entries on the
+     * mapped Entries fields, one role slot per field. Optional: does nothing
+     * unless the section, entry type and a non-empty map are all configured.
+     * Union-merges with each field's current relations so a person an editor
+     * added by hand is never removed on re-import. Every problem is a warning;
+     * people never fail the import.
+     *
+     * @return list<string>
+     */
+    private function applyPeople(
+        Entry $entry,
+        MovieDetail $movie,
+        Site $site,
+        Settings $settings,
+        ImportMappingPolicy $policy,
+    ): array {
+        $map = PeopleMap::fromArray($settings->peopleMap);
+
+        if ($map->isEmpty()
+            || $settings->peopleSectionId === null
+            || $settings->peopleEntryTypeHandle === null) {
+            return []; // people not configured — nothing to do
+        }
+
+        $warnings = [];
+        $fieldLayout = $entry->getFieldLayout();
+        $eligible = [];
+
+        // Filter to fields that exist and accept entries BEFORE resolving, so a
+        // stale mapping never creates person entries for a field that will then
+        // be skipped.
+        foreach ($map->toArray() as $handle => $role) {
+            $field = $this->resolveMappableField(
+                $fieldLayout,
+                $handle,
+                $policy->isEntriesRelation(...),
+                'people relation',
+                'related entries',
+                $warnings,
+            );
+
+            if ($field !== null) {
+                $eligible[$handle] = $role;
+            }
+        }
+
+        if ($eligible === []) {
+            return $warnings;
+        }
+
+        $resolution = (new PersonRelationService())->resolve($movie, $eligible, $settings, $site);
+        $warnings = array_merge($warnings, $resolution->warnings);
+
+        foreach ($resolution->idsByHandle as $handle => $ids) {
+            if ($ids === []) {
+                continue;
+            }
+
+            // Union merge, as for genres: keep whatever's already related.
+            $existingIds = array_map('intval', $entry->getFieldValue($handle)->ids());
+            $entry->setFieldValue($handle, array_values(array_unique([...$existingIds, ...$ids])));
+        }
 
         return $warnings;
     }

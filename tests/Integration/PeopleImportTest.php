@@ -1,0 +1,185 @@
+<?php
+
+use craft\elements\Entry;
+use tinch\movieimporter\models\ImportResult;
+use tinch\movieimporter\Plugin;
+use tinch\movieimporter\services\ImportService;
+use tinch\movieimporter\tests\Integration\Support\FakeTmdb;
+use tinch\movieimporter\tests\Integration\Support\Seeder;
+
+// Synthetic ids, block 992xxx: distinct from ImportServiceTest's movie id
+// (990550), the genre tests' 990001-990004/990101-990102, and
+// PersonRelationServiceTest's 991xxx people ids — none of these tests' links
+// rows can collide with another file's, or with the ~33 real rows the
+// testsite committed during phase-4 live verification (which live outside the
+// per-test transaction).
+const PI_TMDB_ID = 992550;
+const PI_NORTON = 992001;
+const PI_PITT = 992002;
+const PI_FINCHER = 992003;
+const PI_UHLS = 992004;
+const PI_PALAHNIUK = 992005;
+
+function pi_configure(): void
+{
+    // Reset every relevant setting each test — the plugin's settings model is a
+    // singleton whose mutations aren't rolled back (they're in-memory, not DB).
+    // Mirrors ImportServiceTest's is_configure(), plus the people settings this
+    // file cares about.
+    $s = Plugin::$plugin->getSettings();
+    $s->apiKey = '$TMDB_API_KEY';
+    $s->defaultSectionId = Seeder::moviesSectionId();
+    $s->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
+    $s->movieMap = [];
+    $s->imageMap = [];
+    $s->genreSectionId = null;
+    $s->genreEntryTypeHandle = null;
+    $s->genreFieldHandle = null;
+    $s->peopleSectionId = Seeder::peopleSectionId();
+    $s->peopleEntryTypeHandle = Seeder::peopleEntryTypeHandle();
+    $s->peopleLimit = 10;
+    $s->personImageFieldHandle = null; // headshots are PersonRelationServiceTest's concern, not this file's
+    $s->peopleMap = [];
+}
+
+/**
+ * Deliberately disjoint person sets per role, the same discipline
+ * PersonRelationServiceTest's pr_movie() documents: cast {Norton, Pitt},
+ * job:Director {Fincher}, dept:Writing {Uhls, Palahniuk}. If two roles shared
+ * a person, a swapped role->handle routing could produce an identical
+ * observable result and a mutation probe would pass while broken — the exact
+ * trap that let a whole-entry backdrop<->logo swap survive three review
+ * rounds on the image work (see CLAUDE.md).
+ */
+function pi_movieWithCredits(): string
+{
+    return FakeTmdb::movieWithCredits(
+        cast: [
+            ['id' => PI_NORTON, 'name' => 'MI Norton', 'order' => 0],
+            ['id' => PI_PITT, 'name' => 'MI Pitt', 'order' => 1],
+        ],
+        crew: [
+            ['id' => PI_FINCHER, 'name' => 'MI Fincher', 'job' => 'Director', 'department' => 'Directing'],
+            ['id' => PI_UHLS, 'name' => 'MI Uhls', 'job' => 'Screenplay', 'department' => 'Writing'],
+            ['id' => PI_PALAHNIUK, 'name' => 'MI Palahniuk', 'job' => 'Novel', 'department' => 'Writing'],
+        ],
+    );
+}
+
+beforeEach(function () {
+    pi_configure();
+});
+
+/**
+ * Reads the titles related on one Entries field, in relation order — the
+ * per-handle assertion the mutation probes depend on. A union across handles
+ * would be identical under every permutation of the role->handle mapping and
+ * would prove nothing (see CLAUDE.md's mutation-probe rule).
+ *
+ * @return list<string>
+ */
+function pi_titlesOn(int $entryId, string $fieldHandle): array
+{
+    $entry = Entry::find()->id($entryId)->status(null)->one();
+    $related = $entry->getFieldValue($fieldHandle)->status(null)->all();
+
+    return array_map(fn(Entry $e) => $e->title, $related);
+}
+
+it('relates each role slot to its own mapped field', function () {
+    Plugin::$plugin->getSettings()->peopleMap = [
+        Seeder::PEOPLE_CAST_FIELD => 'cast',
+        Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director',
+        Seeder::PEOPLE_WRITERS_FIELD => 'dept:Writing',
+    ];
+    FakeTmdb::inject(pi_movieWithCredits());
+
+    $result = (new ImportService())->import(PI_TMDB_ID);
+
+    expect($result->isSuccess())->toBeTrue();
+
+    $cast = pi_titlesOn($result->elementId, Seeder::PEOPLE_CAST_FIELD);
+    $director = pi_titlesOn($result->elementId, Seeder::PEOPLE_DIRECTOR_FIELD);
+    $writers = pi_titlesOn($result->elementId, Seeder::PEOPLE_WRITERS_FIELD);
+
+    expect($cast)->toBe(['MI Norton', 'MI Pitt']);
+    expect($director)->toBe(['MI Fincher']);
+    expect($writers)->toBe(['MI Uhls', 'MI Palahniuk']);
+});
+
+it('does nothing when people are not configured', function () {
+    // peopleMap stays empty (pi_configure()'s default) even though
+    // peopleSectionId/peopleEntryTypeHandle are set — applyPeople() is a
+    // no-op unless all three are configured together.
+    FakeTmdb::inject(pi_movieWithCredits());
+
+    $result = (new ImportService())->import(PI_TMDB_ID);
+
+    expect($result->isSuccess())->toBeTrue();
+    expect($result->warnings)->toBe([]);
+    expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->count())->toBe(0);
+});
+
+it('warns when a mapped people field is not an entries field', function () {
+    // Map a role onto Seeder::TEXT_FIELD (a PlainText field) — simulates a
+    // field whose type changed after the map was saved. resolveMappableField
+    // must skip it with a warning rather than letting setFieldValue() throw,
+    // and the field must be filtered out BEFORE resolving, so no person entry
+    // gets created for a field that is then skipped.
+    Plugin::$plugin->getSettings()->peopleMap = [Seeder::TEXT_FIELD => 'job:Director'];
+    FakeTmdb::inject(pi_movieWithCredits());
+
+    $result = (new ImportService())->import(PI_TMDB_ID);
+
+    expect($result->isSuccess())->toBeTrue();
+    expect(implode(' ', $result->warnings))->toContain(Seeder::TEXT_FIELD);
+    expect(implode(' ', $result->warnings))->toContain('no longer accepts');
+    expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->count())->toBe(0);
+});
+
+it('union-merges rather than replacing, so a hand-added person survives', function () {
+    Plugin::$plugin->getSettings()->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+    FakeTmdb::inject(pi_movieWithCredits());
+
+    $first = (new ImportService())->import(PI_TMDB_ID);
+    expect($first->isSuccess())->toBeTrue();
+    expect(pi_titlesOn($first->elementId, Seeder::PEOPLE_CAST_FIELD))->toBe(['MI Norton', 'MI Pitt']);
+
+    // Hand-add an unrelated person entry to the cast field, bypassing
+    // ImportService entirely — this is what an editor adding a cameo by hand
+    // looks like.
+    $handAdded = new Entry();
+    $handAdded->sectionId = Seeder::peopleSectionId();
+    $handAdded->typeId = Craft::$app->getEntries()->getSectionById(Seeder::peopleSectionId())
+        ->getEntryTypes()[0]->id;
+    $handAdded->siteId = Craft::$app->getSites()->getPrimarySite()->id;
+    $handAdded->title = 'MI Hand-Added Cameo';
+    expect(Craft::$app->getElements()->saveElement($handAdded))->toBeTrue();
+
+    $entry = Entry::find()->id($first->elementId)->status(null)->one();
+    $existingIds = $entry->getFieldValue(Seeder::PEOPLE_CAST_FIELD)->ids();
+    $entry->setFieldValue(Seeder::PEOPLE_CAST_FIELD, [...$existingIds, $handAdded->id]);
+    expect(Craft::$app->getElements()->saveElement($entry))->toBeTrue();
+
+    FakeTmdb::inject(pi_movieWithCredits()); // queue a second response
+    $second = (new ImportService())->import(PI_TMDB_ID);
+
+    expect($second->isSuccess())->toBeTrue();
+    expect($second->elementId)->toBe($first->elementId);
+
+    $titles = pi_titlesOn($second->elementId, Seeder::PEOPLE_CAST_FIELD);
+    sort($titles);
+    expect($titles)->toBe(['MI Hand-Added Cameo', 'MI Norton', 'MI Pitt']);
+});
+
+it('never fails the import when people cannot resolve', function () {
+    Plugin::$plugin->getSettings()->peopleSectionId = 999999; // no such section
+    Plugin::$plugin->getSettings()->peopleMap = [Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director'];
+    FakeTmdb::inject(pi_movieWithCredits());
+
+    $result = (new ImportService())->import(PI_TMDB_ID);
+
+    expect($result->isSuccess())->toBeTrue();
+    expect($result->status)->not->toBe(ImportResult::STATUS_FAILED);
+    expect($result->warnings)->not->toBe([]);
+});

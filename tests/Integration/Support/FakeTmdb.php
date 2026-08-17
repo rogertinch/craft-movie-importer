@@ -55,6 +55,22 @@ final class FakeTmdb
     }
 
     /**
+     * The movie-550 fixture with its credits replaced by the given cast/crew
+     * rows. The fixture carries no credits key at all, so a test that needs
+     * cast or crew has to supply it, mirroring movieWithGenres()/movieWithLogos().
+     *
+     * @param list<array<string,mixed>> $cast raw TMDB cast rows
+     * @param list<array<string,mixed>> $crew raw TMDB crew rows
+     */
+    public static function movieWithCredits(array $cast, array $crew): string
+    {
+        $movie = json_decode(self::fixture('movie-550.json'), true);
+        $movie['credits'] = ['cast' => $cast, 'crew' => $crew];
+
+        return json_encode($movie);
+    }
+
+    /**
      * Point getTmdb()->search() at a transport failure so it raises the client's
      * TmdbException (ConnectException extends Guzzle's TransferException, which
      * TmdbClient catches and translates).
