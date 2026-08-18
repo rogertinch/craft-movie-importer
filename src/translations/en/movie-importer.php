@@ -156,4 +156,30 @@ return [
     'Type at least two characters to search.' => 'Type at least two characters to search.',
     'Imports are queued and land as disabled entries for you to review.' => 'Imports are queued and land as disabled entries for you to review.',
     'Open Entries' => 'Open Entries',
+
+    // Scalar option groups (MappingOptionsBuilder::SCALAR_GROUPS) and the
+    // destination/API warnings added by the 2026-08-18 critique fixes.
+    'Text' => 'Text',
+    'Numbers' => 'Numbers',
+    'Dates' => 'Dates',
+    'Links and IDs' => 'Links and IDs',
+    'Other' => 'Other',
+    'Save to choose a headshot field on this entry type.' => 'Save to choose a headshot field on this entry type.',
+    'Save to load this entry type’s fields.' => 'Save to load this entry type’s fields.',
+    'Genres were not imported: no genre section or entry type is configured in Movie Importer’s settings.'
+        => 'Genres were not imported: no genre section or entry type is configured in Movie Importer’s settings.',
+    'Cast and crew were not imported: no people section or entry type is configured in Movie Importer’s settings.'
+        => 'Cast and crew were not imported: no people section or entry type is configured in Movie Importer’s settings.',
+    'The “{field}” field is mapped to genres, but no Genre section is set — nothing will be imported into it. Choose one under Related entry destinations.'
+        => 'The “{field}” field is mapped to genres, but no Genre section is set — nothing will be imported into it. Choose one under Related entry destinations.',
+    'The “{field}” field is mapped to a credit role, but no People section is set — nothing will be imported into it. Choose one under Related entry destinations.'
+        => 'The “{field}” field is mapped to a credit role, but no People section is set — nothing will be imported into it. Choose one under Related entry destinations.',
+    'The “{field}” field is mapped to genres, but no Genre entry type is set — nothing will be imported into it. Choose one under Related entry destinations.'
+        => 'The “{field}” field is mapped to genres, but no Genre entry type is set — nothing will be imported into it. Choose one under Related entry destinations.',
+    'The “{field}” field is mapped to a credit role, but no Person entry type is set — nothing will be imported into it. Choose one under Related entry destinations.'
+        => 'The “{field}” field is mapped to a credit role, but no Person entry type is set — nothing will be imported into it. Choose one under Related entry destinations.',
+    'Couldn’t reach TMDB with this key, so the image sizes below are defaults rather than TMDB’s own list. Check that the environment variable is set in this environment. ({error})'
+        => 'Couldn’t reach TMDB with this key, so the image sizes below are defaults rather than TMDB’s own list. Check that the environment variable is set in this environment. ({error})',
+    '{count} fields that can’t receive TMDB values' => '{count} fields that can’t receive TMDB values',
+    'Fields that can’t receive TMDB values' => 'Fields that can’t receive TMDB values',
 ];

@@ -242,12 +242,13 @@ it('keeps a disabled hand-related person on re-import', function () {
     expect($titles)->toBe(['MI Hand-Added Disabled Cameo', 'MI Norton', 'MI Pitt']);
 });
 
-it('does nothing when peopleSectionId is not configured', function () {
-    // A non-empty relationMap and a set peopleEntryTypeHandle, but no section —
-    // applyPeople() must no-op on this leg alone, same as the empty-map case
-    // above. Without this leg, PersonRelationService would emit "the
-    // configured people section no longer exists" on every install that
-    // simply never configured people.
+it('warns, and imports nobody, when a mapped role has no people section', function () {
+    // A field ASKS for credits but there is nowhere to create them. This used
+    // to fall into the same silent no-op as "people were never configured",
+    // so neither the queue log nor the settings screen said anything and the
+    // field stayed empty forever. The two states are different: one is a
+    // choice, the other is a broken mapping. The genuinely-unconfigured case
+    // is covered by the empty-relationMap test above, which stays silent.
     Plugin::$plugin->getSettings()->peopleSectionId = null;
     Plugin::$plugin->getSettings()->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
     FakeTmdb::inject(pi_movieWithCredits());
@@ -255,12 +256,14 @@ it('does nothing when peopleSectionId is not configured', function () {
     $result = (new ImportService())->import(PI_TMDB_ID);
 
     expect($result->isSuccess())->toBeTrue();
-    expect($result->warnings)->toBe([]);
+    expect($result->warnings)->toHaveCount(1);
+    expect($result->warnings[0])->toContain('no people section or entry type is configured');
     expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->count())->toBe(0);
 });
 
-it('does nothing when peopleEntryTypeHandle is not configured', function () {
-    // Same shape, the other leg: a section is set but no entry type.
+it('warns, and imports nobody, when a mapped role has no person entry type', function () {
+    // Same shape, the other leg: a section is set but no entry type. Both legs
+    // are required by applyPeople(), so both must report rather than no-op.
     Plugin::$plugin->getSettings()->peopleEntryTypeHandle = null;
     Plugin::$plugin->getSettings()->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
     FakeTmdb::inject(pi_movieWithCredits());
@@ -268,7 +271,8 @@ it('does nothing when peopleEntryTypeHandle is not configured', function () {
     $result = (new ImportService())->import(PI_TMDB_ID);
 
     expect($result->isSuccess())->toBeTrue();
-    expect($result->warnings)->toBe([]);
+    expect($result->warnings)->toHaveCount(1);
+    expect($result->warnings[0])->toContain('no people section or entry type is configured');
     expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->count())->toBe(0);
 });
 

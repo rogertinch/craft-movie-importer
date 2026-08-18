@@ -321,10 +321,17 @@ final class ImportService extends Component
     ): array {
         $genreHandles = $settings->genreFields();
 
-        if ($genreHandles === []
-            || $settings->genreSectionId === null
-            || $settings->genreEntryTypeHandle === null) {
-            return []; // genres not configured — nothing to do
+        if ($genreHandles === []) {
+            return []; // no field asks for genres — nothing to do
+        }
+
+        // A field DOES ask for genres but the destination is unset. This used
+        // to fall into the same silent `return []` as "not configured", so
+        // neither the queue log nor the settings screen said anything and the
+        // field stayed empty forever. The two states are not the same: one is a
+        // choice, the other is a broken mapping.
+        if ($settings->genreSectionId === null || $settings->genreEntryTypeHandle === null) {
+            return [Craft::t('movie-importer', 'Genres were not imported: no genre section or entry type is configured in Movie Importer’s settings.')];
         }
 
         $warnings = [];
@@ -395,10 +402,14 @@ final class ImportService extends Component
     ): array {
         $map = PeopleMap::fromArray($settings->peopleRoles());
 
-        if ($map->isEmpty()
-            || $settings->peopleSectionId === null
-            || $settings->peopleEntryTypeHandle === null) {
-            return []; // people not configured — nothing to do
+        if ($map->isEmpty()) {
+            return []; // no field asks for credits — nothing to do
+        }
+
+        // See applyGenres(): a mapped role with no destination is a broken
+        // mapping, not an unconfigured one, and must not fail silently.
+        if ($settings->peopleSectionId === null || $settings->peopleEntryTypeHandle === null) {
+            return [Craft::t('movie-importer', 'Cast and crew were not imported: no people section or entry type is configured in Movie Importer’s settings.')];
         }
 
         $warnings = [];

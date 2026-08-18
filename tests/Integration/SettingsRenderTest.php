@@ -402,6 +402,7 @@ it('renders a row warning inside the table, not above the page', function () {
     sr_configureMovie();
     $settings = Plugin::$plugin->getSettings();
     $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->peopleEntryTypeHandle = Seeder::peopleEntryTypeHandle();
     $settings->relationMap = ['mitest_genres' => 'cast'];
 
     $html = sr_renderSettings();
@@ -414,6 +415,7 @@ it('wraps a row warning in .readable so Craft’s note styling applies', functio
     sr_configureMovie();
     $settings = Plugin::$plugin->getSettings();
     $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->peopleEntryTypeHandle = Seeder::peopleEntryTypeHandle();
     $settings->relationMap = ['mitest_genres' => 'cast'];
 
     // Craft scopes its note styling to `.readable blockquote.note`; unwrapped,
@@ -713,6 +715,7 @@ it('describes a warned relation select by the warning it concerns', function () 
     sr_configureMovie();
     $settings = Plugin::$plugin->getSettings();
     $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->peopleEntryTypeHandle = Seeder::peopleEntryTypeHandle();
     $settings->relationMap = [Seeder::GENRES_FIELD => 'cast'];
 
     $html = sr_renderSettings();
@@ -771,6 +774,7 @@ it('isolates an admin-authored name interpolated into a warning', function () {
     sr_configureMovie();
     $settings = Plugin::$plugin->getSettings();
     $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->peopleEntryTypeHandle = Seeder::peopleEntryTypeHandle();
     $settings->relationMap = [Seeder::GENRES_FIELD => 'cast'];
 
     $html = sr_renderSettings();
@@ -793,4 +797,67 @@ it('wraps a field name in <bdi> so an RTL name cannot drag its neighbours', func
 
     expect($html)->toMatch('/<span class="mi-map-name"><bdi>/');
     expect($html)->not->toMatch('/<code class="mi-map-handle"><bdi>/');
+});
+
+// ---------------------------------------------------------------------------
+// Critique fixes, 2026-08-18
+// ---------------------------------------------------------------------------
+
+it('warns on a relation row whose destination section is not set', function () {
+    // The P0: this state used to be silent at BOTH ends — no warning here, and
+    // an empty warnings array from ImportService, so the queue log said nothing
+    // either. The row looked healthy and the field stayed empty forever.
+    sr_configureMovie();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->peopleSectionId = null;
+    $settings->peopleEntryTypeHandle = null;
+    $settings->relationMap = [Seeder::GENRES_FIELD => 'cast'];
+
+    expect(sr_renderSettings())->toContain('no People section is set');
+});
+
+it('warns on a relation row whose destination entry type is not set', function () {
+    // The other leg: applyPeople() requires both, so both must be reported.
+    sr_configureMovie();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->peopleEntryTypeHandle = null;
+    $settings->relationMap = [Seeder::GENRES_FIELD => 'cast'];
+
+    expect(sr_renderSettings())->toContain('no Person entry type is set');
+});
+
+it('puts unmappable fields behind a details disclosure', function () {
+    // They stay in the DOM and stay reachable — this is disclosure, not
+    // removal, because "why isn't my field here?" must never be a question.
+    sr_configureMovie();
+
+    $html = sr_renderSettings();
+
+    expect($html)->toContain('<details class="mi-map-unmappable">');
+    expect($html)->toMatch('/<summary>\d+ fields that can’t receive TMDB values<\/summary>/');
+    // …and the row itself is still rendered inside it.
+    expect($html)->toContain('can’t receive TMDB values.');
+});
+
+it('groups the scalar vocabulary so a field-type mismatch is visible', function () {
+    sr_configureMovie();
+
+    $html = sr_renderSettings();
+
+    foreach (['Text', 'Numbers', 'Dates', 'Links and IDs'] as $group) {
+        expect($html)->toContain('<optgroup label="' . $group . '">');
+    }
+});
+
+it('gives each mapping table a unique id even across tabs', function () {
+    // tableId is built from the loop index; without it every table got
+    // id="mi-map-0-heading" and every aria-labelledby pointed at the first tab.
+    // Invisible on a one-tab entry type, which is all the fixtures have.
+    sr_configureMovie();
+
+    $html = sr_renderSettings();
+    preg_match_all('/id="(mi-map-\d+)-heading"/', $html, $m);
+
+    expect($m[1])->toBe(array_unique($m[1]));
 });

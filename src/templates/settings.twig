@@ -20,6 +20,21 @@
     errors: settings.getErrors('apiKey'),
 }) }}
 
+{# The screen knows the key is bad and used to say nothing: settingsHtml()
+   substitutes TmdbConfig::fallbackSizes() when the /configuration call throws,
+   and those fallbacks look exactly like live values. Combined with
+   Settings::validateApiKeyIsEnvReference() checking only the $VAR *shape*, a
+   developer could typo an env var name, save cleanly, leave, and find out when
+   an editor's import failed. The message is TMDB's own (already redacted of the
+   key by TmdbClient), so it names the actual cause. #}
+{% if tmdbError %}
+    <div class="readable">
+        <blockquote class="note warning">
+            {{ "Couldn’t reach TMDB with this key, so the image sizes below are defaults rather than TMDB’s own list. Check that the environment variable is set in this environment. ({error})"|t('movie-importer', { error: tmdbError }) }}
+        </blockquote>
+    </div>
+{% endif %}
+
 {# Built once and reused by the genre-section select further down, which was
    running the same loop over the same getAllSections() a second time. Only the
    leading blank differs between the two, so each prepends its own. #}
@@ -87,14 +102,26 @@
    styles `.note:not(.tip):not(.warning)` as its RED ERROR variant, which is
    the wrong voice entirely for "save to continue". #}
 <div class="readable">
+    {# Two messages, not one. divergedFromSaved() fires on '' -> something, so on
+       a FRESH install the very first select touched used to assert "the mapping
+       below still describes the saved entry type" over a region that has no
+       saved entry type and no mapping in it — a sentence describing a state the
+       reader is not in. `data-mi-stale-configured` decides which applies, and
+       is emitted from whether an entry type is saved right now. #}
     <blockquote class="note tip" role="status" data-mi-stale-note hidden
+                data-mi-stale-configured="{{ targetType ? '1' : '0' }}"
+                data-mi-stale-message-first="{{ "Save to load this entry type’s fields."|t('movie-importer') }}"
                 data-mi-stale-message="{{ "Save to load this entry type’s fields. The mapping below still describes the saved entry type, so it has been turned off until you save."|t('movie-importer') }}"></blockquote>
 </div>
 
 <hr>
 
-<div data-mi-entry-type-region>
-
+{# The heading, the intro and the empty-state guidance sit OUTSIDE the stale
+   region deliberately. Dimming your own section heading to 50% reads as a
+   rendering bug, and on a fresh install the empty-state line below is the ONLY
+   guidance on screen — dimming and `inert`-ing it the moment the first select
+   is touched hides the very sentence telling the reader what to do next. Only
+   the tables, which genuinely describe the saved entry type, go stale. #}
 <h2>{{ "Import mapping"|t('movie-importer') }}</h2>
 
 {# The table below carries four row kinds now — scalar, image, genre and
@@ -115,8 +142,14 @@
     <p class="light">{{ "The saved entry type no longer exists in this section. Choose an entry type above to configure import mapping."|t('movie-importer') }}</p>
 {% endif %}
 
+<div data-mi-entry-type-region>
+
 {% for table in mappingTables %}
-    {% include 'movie-importer/_settings/_map-table' with table only %}
+    {# loop.index, not a default: _map-table builds its heading/table ids from
+       it, and without it EVERY table gets id="mi-map-0-heading" — duplicate ids,
+       and every table's aria-labelledby points at the first tab's heading.
+       Invisible on a one-tab entry type, which is all the fixtures have. #}
+    {% include 'movie-importer/_settings/_map-table' with table|merge({ index: loop.index }) only %}
 {% endfor %}
 
 {# savePluginSettings() rebuilds the settings node in project config from the
@@ -362,6 +395,14 @@
 
 {% if peopleType and not headshotRendered %}
     <p class="light">{{ "This entry type has no Assets fields. Add one to import headshots."|t('movie-importer') }}</p>
+{% elseif not peopleType and settings.peopleSectionId %}
+    {# The select renders disabled until the person entry type is SAVED, and the
+       cascade deliberately refuses to enable it (see wireCascade below — enabling
+       it would post a second, competing value for the same setting). That is a
+       defensible decision, but it was silent: a disabled control with no stated
+       reason reads as a broken one. Every other dead end on this screen names its
+       gap; this is that sentence. #}
+    <p class="light">{{ "Save to choose a headshot field on this entry type."|t('movie-importer') }}</p>
 {% endif %}
 
 {# Outside the stale region for the same reason the poster, backdrop and logo
@@ -442,6 +483,12 @@
 .mi-measure {
     max-width: 68ch;
 }
+/* Replaces an inline `region.style.opacity`. An inline style is the one thing
+   a site cannot override or theme, which is the argument this block already
+   makes below about .mi-measure. */
+.mi-stale {
+    opacity: .5;
+}
 .mi-mapping td {
     vertical-align: top;
 }
@@ -519,15 +566,24 @@
             // nothing. Clearing runs the other way round for the same reason.
             if (stale) {
                 note.hidden = false;
-                note.textContent = note.dataset.miStaleMessage || '';
+                // On a first-time configuration there is no saved entry type to
+                // have gone stale, so the longer sentence would be false.
+                note.textContent = note.dataset.miStaleConfigured === '1'
+                    ? (note.dataset.miStaleMessage || '')
+                    : (note.dataset.miStaleMessageFirst || '');
             } else {
                 note.textContent = '';
                 note.hidden = true;
             }
         }
 
+        // A class, not `region.style.opacity`: an inline style is the one thing
+        // a site cannot override or theme — the same argument this file's own
+        // stylesheet block makes about .mi-measure. (Do not write a literal
+        // Twig css tag in this comment: Craft's js tag still lexes Twig, so it
+        // would open a second stylesheet block and break the template.)
         document.querySelectorAll('[data-mi-entry-type-region]').forEach(function (region) {
-            region.style.opacity = stale ? '.5' : '';
+            region.classList.toggle('mi-stale', stale);
             region.inert = stale;
         });
     }

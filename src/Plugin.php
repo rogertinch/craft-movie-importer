@@ -130,12 +130,21 @@ class Plugin extends BasePlugin
         // memoizes only on success, so per-type catches would fire one failed
         // HTTP request per image type where this fires one in total — on the
         // screen whose whole point is to stay usable when TMDB is unreachable.
+        //
+        // Captured, not swallowed. Keeping the fallbacks is right; saying
+        // nothing about them is not. They are visually identical to live
+        // values, so a typo'd env var name saved cleanly and only surfaced
+        // later as an editor's failed import. This is the one place on the
+        // screen that can know, so it reports.
+        $tmdbError = null;
+
         try {
             foreach ($sizeGroups as $group) {
                 $imageSizes[$group] = $this->getTmdbConfig()->sizes($group) ?: $imageSizes[$group];
             }
-        } catch (\Throwable) {
-            // Keep the fallbacks assigned above.
+        } catch (\Throwable $e) {
+            // Keep the fallbacks assigned above, and report the cause.
+            $tmdbError = $e->getMessage();
         }
 
         $settings = $this->getSettings();
@@ -153,6 +162,7 @@ class Plugin extends BasePlugin
         return Craft::$app->getView()->renderTemplate('movie-importer/settings', [
             'settings' => $settings,
             'policy' => $policy,
+            'tmdbError' => $tmdbError,
             'imageSizes' => $imageSizes,
             'mappingTables' => $targetType !== null
                 ? $builder->tablesForEntryType($targetType, $settings)

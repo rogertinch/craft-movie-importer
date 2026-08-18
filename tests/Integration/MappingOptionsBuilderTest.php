@@ -14,6 +14,20 @@ use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\MappingOptionsBuilder;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
 
+/**
+ * Every row a table carries, mappable and unmappable alike.
+ *
+ * tablesForEntryType() splits them so the template can put the unmappable set
+ * behind a <details>; a test asserting "every custom field gets a row" has to
+ * span both buckets or it would silently stop covering two thirds of them.
+ *
+ * @return list<array<string, mixed>>
+ */
+function mob_allRows(array $table): array
+{
+    return array_merge($table['rows'], $table['unmappableRows'] ?? []);
+}
+
 /** Flattens a Craft options array to just its selectable values. */
 function mob_values(array $options): array
 {
@@ -131,7 +145,7 @@ it('emits a row for every custom field, including unmappable ones', function () 
 
     $handles = [];
     foreach (array_slice($tables, 1) as $table) {
-        foreach ($table['rows'] as $row) {
+        foreach (mob_allRows($table) as $row) {
             $handles[] = $row['handle'];
         }
     }
@@ -187,7 +201,7 @@ it('skips a field-layout element whose field no longer resolves, instead of thro
 
     $handles = [];
     foreach (array_slice($tables, 1) as $table) {
-        foreach ($table['rows'] as $row) {
+        foreach (mob_allRows($table) as $row) {
             $handles[] = $row['handle'];
         }
     }
@@ -205,7 +219,7 @@ it('carries a reason and no options on an unmappable row', function () {
 
     $unmappable = null;
     foreach (array_slice($tables, 1) as $table) {
-        foreach ($table['rows'] as $row) {
+        foreach (mob_allRows($table) as $row) {
             if ($row['mapKey'] === null && !$row['locked']) {
                 $unmappable = $row;
                 break 2;
@@ -230,7 +244,7 @@ it('carries the currently saved value on a mapped row', function () {
 
     $value = null;
     foreach (array_slice($tables, 1) as $table) {
-        foreach ($table['rows'] as $row) {
+        foreach (mob_allRows($table) as $row) {
             if ($row['handle'] === Seeder::TEXT_FIELD) {
                 $value = $row['value'];
             }
@@ -248,7 +262,7 @@ it('reads a relation row’s value through the legacy fold', function () {
 
     $value = null;
     foreach (array_slice($tables, 1) as $table) {
-        foreach ($table['rows'] as $row) {
+        foreach (mob_allRows($table) as $row) {
             if ($row['handle'] === 'mitest_genres') {
                 $value = $row['value'];
             }
@@ -276,6 +290,7 @@ it('does not warn on the Title row when the entry type stores a title', function
 it('warns on a relation row whose field cannot relate to the people section', function () {
     $settings = new Settings();
     $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->peopleEntryTypeHandle = Seeder::peopleEntryTypeHandle();
     // mitest_genres is scoped to the genre section, so it cannot relate people.
     $settings->relationMap = ['mitest_genres' => 'cast'];
 
@@ -283,7 +298,7 @@ it('warns on a relation row whose field cannot relate to the people section', fu
 
     $warning = null;
     foreach (array_slice($tables, 1) as $table) {
-        foreach ($table['rows'] as $row) {
+        foreach (mob_allRows($table) as $row) {
             if ($row['handle'] === 'mitest_genres') {
                 $warning = $row['warning'];
             }
@@ -304,7 +319,7 @@ it('does not warn on an unmapped relation row, whatever its sources', function (
     $tables = (new MappingOptionsBuilder())->tablesForEntryType(Seeder::movieEntryType(), $settings);
 
     foreach (array_slice($tables, 1) as $table) {
-        foreach ($table['rows'] as $row) {
+        foreach (mob_allRows($table) as $row) {
             expect($row['warning'])->toBeNull();
         }
     }
@@ -319,7 +334,7 @@ it('warns on the row that won a genre/people collision, naming the dropped role'
 
     $warning = null;
     foreach (array_slice($tables, 1) as $table) {
-        foreach ($table['rows'] as $row) {
+        foreach (mob_allRows($table) as $row) {
             if ($row['handle'] === 'mitest_genres') {
                 $warning = $row['warning'];
             }

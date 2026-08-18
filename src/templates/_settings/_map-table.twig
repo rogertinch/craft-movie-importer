@@ -44,3 +44,33 @@
         {% endfor %}
     </tbody>
 </table>
+
+{# Fields that can receive nothing still get a row — "why isn't my field here?"
+   must never be a question — but on a real entry type they outnumber the
+   mappable ones roughly two to one, and they all say a variant of the same
+   sentence. A <details> keeps every one of them reachable while letting the
+   default view answer "what CAN I map?".
+
+   A second <table> rather than a <details> inside the first: <details> is flow
+   content and cannot legally contain <tr>, and the parser would hoist the rows
+   straight back out. #}
+{% set unmappableRows = unmappableRows ?? [] %}
+{% if unmappableRows|length %}
+    <details class="mi-map-unmappable">
+        <summary>{{ "{count} fields that can’t receive TMDB values"|t('movie-importer', { count: unmappableRows|length }) }}</summary>
+        <table class="mi-mapping data fullwidth"
+               aria-label="{{ "Fields that can’t receive TMDB values"|t('movie-importer') }}">
+            <thead>
+                <tr>
+                    <th scope="col">{{ "Field"|t('movie-importer') }}</th>
+                    <th scope="col">{{ "Receives"|t('movie-importer') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in unmappableRows %}
+                    {% include 'movie-importer/_settings/_map-row' with row|merge({ tableId: tableId ~ '-x' }) only %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </details>
+{% endif %}

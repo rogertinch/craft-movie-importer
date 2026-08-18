@@ -101,6 +101,7 @@ final class MappingOptionsBuilder
         $tables = [[
             'heading' => null,
             'rows' => [$this->titleRow($entryType)],
+            'unmappableRows' => [],
         ]];
 
         foreach ($entryType->getFieldLayout()->getTabs() as $tab) {
@@ -127,9 +128,22 @@ final class MappingOptionsBuilder
                 $rows[] = $this->fieldRow($field, $settings, $genreSection, $peopleSection);
             }
 
-            if ($rows !== []) {
-                $tables[] = ['heading' => $tab->name, 'rows' => $rows];
+            if ($rows === []) {
+                continue;
             }
+
+            // Split, so the template can put the unmappable set behind a
+            // <details>. On a real 30-field entry type roughly two thirds of
+            // the rows say some variant of "X fields can't receive TMDB
+            // values", and the screen's answer to "what CAN I map?" ends up
+            // buried in its answer to "what can't I?". The rows stay in the
+            // DOM and stay reachable — this is disclosure, not removal, which
+            // is why they are not simply filtered out.
+            $tables[] = [
+                'heading' => $tab->name,
+                'rows' => array_values(array_filter($rows, static fn(array $r): bool => $r['mapKey'] !== null || $r['locked'])),
+                'unmappableRows' => array_values(array_filter($rows, static fn(array $r): bool => $r['mapKey'] === null && !$r['locked'])),
+            ];
         }
 
         return $tables;
@@ -230,9 +244,42 @@ final class MappingOptionsBuilder
             ]);
         }
 
-        $section = $value === Settings::ROLE_GENRE ? $genreSection : $peopleSection;
+        $isGenre = $value === Settings::ROLE_GENRE;
+        $section = $isGenre ? $genreSection : $peopleSection;
 
-        if ($section === null || $this->policy->canRelateToSection($field, $section)) {
+        // A destination that isn't configured is the ONE state this screen used
+        // to stay silent about, and it is silent at the other end too:
+        // ImportService::applyGenres()/applyPeople() return an empty warnings
+        // array when the section id is null, so the queue log carries nothing
+        // either. The row looks healthy, the import reports success, and the
+        // field is empty forever. Warn here, and warn there.
+        if ($section === null) {
+            return $isGenre
+                ? Craft::t('movie-importer', 'The “{field}” field is mapped to genres, but no Genre section is set — nothing will be imported into it. Choose one under Related entry destinations.', [
+                    'field' => $this->isolate($field->name),
+                ])
+                : Craft::t('movie-importer', 'The “{field}” field is mapped to a credit role, but no People section is set — nothing will be imported into it. Choose one under Related entry destinations.', [
+                    'field' => $this->isolate($field->name),
+                ]);
+        }
+
+        // The section alone isn't enough: both apply methods also require the
+        // entry type, and bail just as quietly without it.
+        $entryTypeHandle = $isGenre
+            ? $settings->genreEntryTypeHandle
+            : $settings->peopleEntryTypeHandle;
+
+        if (!$entryTypeHandle) {
+            return $isGenre
+                ? Craft::t('movie-importer', 'The “{field}” field is mapped to genres, but no Genre entry type is set — nothing will be imported into it. Choose one under Related entry destinations.', [
+                    'field' => $this->isolate($field->name),
+                ])
+                : Craft::t('movie-importer', 'The “{field}” field is mapped to a credit role, but no Person entry type is set — nothing will be imported into it. Choose one under Related entry destinations.', [
+                    'field' => $this->isolate($field->name),
+                ]);
+        }
+
+        if ($this->policy->canRelateToSection($field, $section)) {
             return null;
         }
 
@@ -347,15 +394,74 @@ final class MappingOptionsBuilder
     }
 
     /** @return list<array<string, string>> */
+    /**
+     * Which group each TMDB scalar path belongs to on the settings screen.
+     *
+     * Presentation only — it changes nothing about what may be mapped where.
+     * ImportMappingPolicy::isScalarMappable() is a purely NEGATIVE test (not
+     * relational, not a container), so Date, Time, Money, Lightswitch, Color,
+     * Table and friends all pass it and are each offered all fifteen paths.
+     * Grouping does not fix that, but it makes the mismatch visible at the
+     * moment of choosing: a developer mapping a Date field sees "Dates" with
+     * one member in it. Narrowing the vocabulary per field type is the real
+     * fix and is deliberately NOT done here — it would have to default
+     * permissive for unknown third-party field types, which is a behaviour
+     * change with its own risk, and this screen shipping a visible signal is
+     * worth more than it shipping a guess.
+     *
+     * @var array<string, list<string>>
+     */
+    private const SCALAR_GROUPS = [
+        'Text' => ['title', 'original_title', 'tagline', 'overview', 'status', 'original_language'],
+        'Numbers' => ['runtime', 'budget', 'revenue', 'vote_average', 'vote_count'],
+        'Dates' => ['release_date'],
+        'Links and IDs' => ['homepage', 'imdb_id', 'id'],
+    ];
+
+    /** @return list<array<string, string>> */
     private function scalarOptions(): array
     {
+        $paths = MovieDetail::mappablePaths();
         $options = $this->blank();
 
-        foreach (MovieDetail::mappablePaths() as $path => $label) {
-            $options[] = [
-                'label' => Craft::t('movie-importer', $label),
-                'value' => $path,
-            ];
+        foreach (self::SCALAR_GROUPS as $group => $groupPaths) {
+            // A group whose every path has been removed from mappablePaths()
+            // must not emit an empty optgroup.
+            $members = array_values(array_filter(
+                $groupPaths,
+                static fn(string $path): bool => isset($paths[$path]),
+            ));
+
+            if ($members === []) {
+                continue;
+            }
+
+            $options[] = ['optgroup' => Craft::t('movie-importer', $group)];
+
+            foreach ($members as $path) {
+                $options[] = [
+                    'label' => Craft::t('movie-importer', $paths[$path]),
+                    'value' => $path,
+                ];
+            }
+        }
+
+        // Anything mappablePaths() advertises that this class hasn't grouped
+        // still has to be reachable. Silently dropping a newly added path would
+        // be far worse than showing it ungrouped, and the test suite pins that
+        // every advertised path appears.
+        $grouped = array_merge(...array_values(self::SCALAR_GROUPS));
+        $ungrouped = array_diff(array_keys($paths), $grouped);
+
+        if ($ungrouped !== []) {
+            $options[] = ['optgroup' => Craft::t('movie-importer', 'Other')];
+
+            foreach ($ungrouped as $path) {
+                $options[] = [
+                    'label' => Craft::t('movie-importer', $paths[$path]),
+                    'value' => $path,
+                ];
+            }
         }
 
         return $options;
