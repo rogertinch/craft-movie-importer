@@ -69,7 +69,23 @@ it('renders the settings template without error', function () {
 
 it('states the field-mapping direction: your field, choose the TMDB value', function () {
     expect(sr_renderSettings())->toContain(
-        'Each row below is one of your fields — choose which TMDB value fills it.',
+        'Each row below is one of your fields — choose which TMDB value it receives.',
+    );
+});
+
+// The final-review pass found the paragraph ALSO made a claim that is false
+// for a third of the table's rows: relation rows (genre and credit) union-merge
+// rather than overwrite, and a blanket "overwriting what is there" told an
+// admin mapping a Cast field that doing so wipes hand-added relations — the
+// opposite of what GenreRelationService/PersonRelationService actually do.
+it('scopes the overwrite claim to scalar/image rows and states the relation rows union-merge instead', function () {
+    $html = sr_renderSettings();
+
+    expect($html)->toContain(
+        'A field mapped to a value or an image is refreshed from TMDB on every import, overwriting what is there.',
+    );
+    expect($html)->toContain(
+        'A field mapped to genres or credits instead adds relations without removing ones you added by hand.',
     );
 });
 

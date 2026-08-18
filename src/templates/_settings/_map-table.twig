@@ -2,10 +2,20 @@
 
 {# `collapsible` is Craft's own responsive-table hook: Craft.cp collects
    `table.collapsible` at init and adds `.collapsed` when the table outgrows
-   its CONTAINER — not the viewport, which is the right instrument and the same
-   lesson the search results' named container query records. Note the collection
-   happens once at init, so a table injected later would never collapse; this
-   screen is server-rendered, so that is fine. #}
+   its CONTAINER (`table.width() - 30 > containerWidth`) — not the viewport,
+   which is the right instrument and the same lesson the search results' named
+   container query records. Note the collection happens once at init, so a
+   table injected later would never collapse; this screen is server-rendered,
+   so that is fine.
+
+   Live-measured (2026-08-18): this table never actually collapses. It's
+   `fullwidth`, and its cell content (the <select>s) compresses down to
+   94–120px rather than forcing overflow, so table width tracks container
+   width at every width tried, 1280px down to 200px — `.collapsed` never
+   applied. The class and the data-title attributes below are kept anyway:
+   they're cheap, and correct the moment this table gains a column wide
+   enough to force real overflow. Until then, treat them as defensive rather
+   than the operative mechanism — forced by hand, the markup is correct. #}
 <table class="mi-mapping data fullwidth collapsible">
     <thead>
         <tr>

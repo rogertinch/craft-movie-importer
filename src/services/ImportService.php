@@ -303,11 +303,12 @@ final class ImportService extends Component
     }
 
     /**
-     * Relates the movie's TMDB genres as find-or-create entries on the mapped
-     * Entries field. Optional: does nothing unless all three genre settings are
-     * configured. Union-merges with the field's current relations so a genre an
-     * editor added by hand is never removed on re-import. Every problem is a
-     * warning; genres never fail the import.
+     * Relates the movie's TMDB genres as find-or-create entries on every mapped
+     * Entries field — more than one field can receive genres. Optional: does
+     * nothing unless all three genre settings are configured. Union-merges with
+     * each field's current relations so a genre an editor added by hand is
+     * never removed on re-import. Every problem is a warning; genres never
+     * fail the import.
      *
      * @return list<string>
      */

@@ -8,7 +8,11 @@
   instead of four separate mapping sections. Fields the plugin can’t import into are listed
   too, with the reason, rather than being omitted silently.
 - Genre and cast/crew mapping are now a single setting. Existing configurations are carried
-  over automatically on first load and rewritten on the next save; no action is needed.
+  over automatically on first load and rewritten on the next save; no action is needed for
+  most installs. The one exception: if the same field was mapped to both a genre relation
+  and a credit role, a field can now hold only one — it keeps the genre mapping and the
+  credit role is dropped, with an on-screen warning naming the field and the dropped role so
+  it can be re-pointed at a different field before saving.
 - More than one field can now receive a movie’s genres.
 
 ### Fixed

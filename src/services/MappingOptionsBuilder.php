@@ -4,6 +4,7 @@ namespace tinch\movieimporter\services;
 
 use Craft;
 use craft\base\FieldInterface;
+use craft\errors\FieldNotFoundException;
 use craft\models\EntryType;
 use craft\models\Section;
 use tinch\movieimporter\models\ImageMap;
@@ -97,11 +98,20 @@ final class MappingOptionsBuilder
                     continue;
                 }
 
-                $field = $element->getField();
-
-                if ($field !== null) {
-                    $rows[] = $this->fieldRow($field, $settings, $genreSection, $peopleSection);
+                // CustomField::getField() is non-nullable but not total: it throws
+                // FieldNotFoundException when the layout's field UID no longer
+                // resolves (a field row deleted while the layout still names it,
+                // or a partial project-config sync). FieldLayout::getCustomFields()
+                // — what the old four regions rendered from — catches exactly this
+                // and skips the element, so this mirrors that rather than 500ing
+                // the one screen an admin uses to fix a broken destination.
+                try {
+                    $field = $element->getField();
+                } catch (FieldNotFoundException) {
+                    continue;
                 }
+
+                $rows[] = $this->fieldRow($field, $settings, $genreSection, $peopleSection);
             }
 
             if ($rows !== []) {
@@ -173,6 +183,17 @@ final class MappingOptionsBuilder
      * can never receive anybody, so warning that its sources are mis-scoped is
      * noise. That guard is the phase-7 defect — five warnings rendered for two
      * genuinely-mapped fields — and it is why $value is tested first here.
+     *
+     * A row carries AT MOST ONE warning, and the two checks below are an
+     * ordered precedence, not independent conditions: the shim-collision
+     * check returns first, so a field that both lost a role to the legacy
+     * collision AND is mis-scoped for the section it now points at only ever
+     * shows the collision message — canRelateToSection() is never reached for
+     * it. Deliberate: the collision message is the more actionable of the two
+     * (it says which role to re-map and to where), and a field in that state
+     * needs re-pointing regardless, at which point the row's warning re-runs
+     * against the new mapping. Not enforced by a test; recorded here because
+     * this ordering was previously known only from an offline report.
      */
     private function relationWarning(
         FieldInterface $field,
@@ -210,18 +231,19 @@ final class MappingOptionsBuilder
 
     /**
      * The saved value for a handle, read from whichever map its field type
-     * posts to. relationMap is read through genreFields()/peopleRoles() rather
-     * than raw, so a legacy install's folded mapping renders as the current
-     * selection instead of an empty select.
+     * posts to. relationMap is read through relationRoles() rather than raw,
+     * so a legacy install's folded mapping renders as the current selection
+     * instead of an empty select. relationRoles() already carries both the
+     * genre role and every credit role in one array — genreFields()'s
+     * membership check plus a peopleRoles() fold (two separate calls, each
+     * re-resolving relationMap) was equivalent but did the work twice.
      */
     private function savedValue(string $handle, ?string $mapKey, Settings $settings): string
     {
         return match ($mapKey) {
             self::MAP_MOVIE => (string)($settings->movieMap[$handle] ?? ''),
             self::MAP_IMAGE => (string)($settings->imageMap[$handle] ?? ''),
-            self::MAP_RELATION => in_array($handle, $settings->genreFields(), true)
-                ? Settings::ROLE_GENRE
-                : (string)($settings->peopleRoles()[$handle] ?? ''),
+            self::MAP_RELATION => (string)($settings->relationRoles()[$handle] ?? ''),
             default => '',
         };
     }

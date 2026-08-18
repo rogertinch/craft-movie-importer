@@ -6,7 +6,12 @@
    `.collapsed` when the table outgrows its container, and `table.collapsed`
    hides <thead> entirely — column identity is then carried solely by
    [data-title]::before. Feed Me's own mapping table omits it and loses its
-   labels the moment it collapses. #}
+   labels the moment it collapses.
+
+   Live-measured (2026-08-18): `.collapsed` never actually applies to THIS
+   table — see _map-table.twig's comment for the numbers. data-title is
+   defensive here, unexercised in the shipped screen today, and kept because
+   it's cheap and becomes load-bearing the moment a column is added. #}
 
 <tr>
     <td data-title="{{ "Field"|t('movie-importer') }}">

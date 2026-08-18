@@ -71,12 +71,14 @@
    than leave it to be inferred.
 
    role="status" is not decoration here. When this appears, the mapping table
-   below goes inert at the same moment — so for a screen-reader or keyboard user most of
-   the form leaves the tab order with no stated reason, which reads as a broken
-   page rather than a consequence. A live region has to be in the DOM at load to
-   be one, hence emitting it empty and writing the text in on transition; that
-   is also announced far more reliably than a region revealed by unhiding.
-   WCAG 2.1 AA 4.1.3. #}
+   below goes inert at the same moment — so for a screen-reader or keyboard user
+   that one region leaves the tab order with no stated reason, which reads as a
+   broken page rather than a consequence. (Only the table: the destination
+   selects, sizes and headshot field below it stay live, because none of them
+   is rendered from the entry type this note is about.) A live region has to
+   be in the DOM at load to be one, hence emitting it empty and writing the
+   text in on transition; that is also announced far more reliably than a
+   region revealed by unhiding. WCAG 2.1 AA 4.1.3. #}
 {# The .readable wrapper is not cosmetic. Craft scopes its note styling to
    `.readable blockquote.note` (cp.css; the only unscoped variants are
    `.meta > .flex-fields`), and a plugin settings render is inside neither — so
@@ -93,9 +95,17 @@
 
 <div data-mi-entry-type-region>
 
-<h2>{{ "Field mapping"|t('movie-importer') }}</h2>
+<h2>{{ "Import mapping"|t('movie-importer') }}</h2>
 
-<p class="light mi-measure">{{ "Each row below is one of your fields — choose which TMDB value fills it. A mapped field is refreshed from TMDB on every import, overwriting what is there; a field left on “—” is never touched."|t('movie-importer') }}</p>
+{# The table below carries four row kinds now — scalar, image, genre and
+   credit — and only the first two are true "overwrite on every import".
+   Genre and credit rows go through GenreRelationService/PersonRelationService,
+   which UNION-MERGE: a hand-added relation survives re-import (the
+   status(null) fix phase 7 shipped specifically to keep that true). Saying
+   only "overwriting what is there" here would tell an admin mapping a Cast
+   field that doing so wipes relations they added by hand, which is false and
+   the opposite of what the code guarantees. #}
+<p class="light mi-measure">{{ "Each row below is one of your fields — choose which TMDB value it receives. A field mapped to a value or an image is refreshed from TMDB on every import, overwriting what is there. A field mapped to genres or credits instead adds relations without removing ones you added by hand. A field left on “—” is never touched."|t('movie-importer') }}</p>
 
 {% if not selectedSection %}
     <p class="light">{{ "Select a section to configure field mapping."|t('movie-importer') }}</p>
@@ -241,20 +251,6 @@
     value: settings.genreEntryTypeHandle,
 }) }}
 
-{# .readable, or Craft's note styling never lands — see the stale note above.
-   .note.tip rather than a bare .note: Craft styles .note:not(.tip):not(.warning)
-   as its RED ERROR variant, and this is how the feature works, not a failure.
-
-   Worth stating on the screen rather than in the docs, because the behaviour
-   looks like a bug the first time it is seen and is deliberate: identity is the
-   TMDB person id, so PersonRelationService never adopts an entry it did not
-   create. See its class docblock — TMDB carries at least two Chris Evans. #}
-<div class="readable">
-    <blockquote class="note tip">
-        {{ "A person is matched by their TMDB person id, never by name. An entry this plugin has not imported is never adopted, so if someone with the same name already exists a second entry is created rather than reusing it — two different people really can share a name, and a wrong match would quietly follow that person onto every film imported afterwards."|t('movie-importer') }}
-    </blockquote>
-</div>
-
 {# Where person entries are created. Same section list as the destination and
    genre selects, with this screen's other "not set" marker. #}
 {% set peopleSectionOptions = [{ label: '—', value: '' }]|merge(allSectionOptions) %}
@@ -294,6 +290,25 @@
     options: peopleTypeOptions,
     value: settings.peopleEntryTypeHandle,
 }) }}
+
+{# .readable, or Craft's note styling never lands — see the stale note above.
+   .note.tip rather than a bare .note: Craft styles .note:not(.tip):not(.warning)
+   as its RED ERROR variant, and this is how the feature works, not a failure.
+
+   Worth stating on the screen rather than in the docs, because the behaviour
+   looks like a bug the first time it is seen and is deliberate: identity is the
+   TMDB person id, so PersonRelationService never adopts an entry it did not
+   create. See its class docblock — TMDB carries at least two Chris Evans.
+
+   Positioned after the People section/entry-type selects, not between the
+   Genre entry type select and the People section select — it's about people,
+   and sitting between the two genre controls and the two people controls
+   made it read as though it qualified genres too. #}
+<div class="readable">
+    <blockquote class="note tip">
+        {{ "A person is matched by their TMDB person id, never by name. An entry this plugin has not imported is never adopted, so if someone with the same name already exists a second entry is created rather than reusing it — two different people really can share a name, and a wrong match would quietly follow that person onto every film imported afterwards."|t('movie-importer') }}
+    </blockquote>
+</div>
 
 {{ forms.textField({
     label: "People per role"|t('movie-importer'),

@@ -1,9 +1,14 @@
 <?php
 
+use craft\elements\Entry;
+use craft\fieldlayoutelements\CustomField;
 use craft\fields\Assets;
 use craft\fields\Entries;
 use craft\fields\Matrix;
 use craft\fields\PlainText;
+use craft\helpers\StringHelper;
+use craft\models\EntryType;
+use craft\models\FieldLayout;
 use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\MappingOptionsBuilder;
@@ -135,6 +140,61 @@ it('emits a row for every custom field, including unmappable ones', function () 
         static fn($f) => $f->handle,
         $entryType->getFieldLayout()->getCustomFields(),
     );
+
+    expect($handles)->toBe($expected);
+});
+
+// REQUIRED 1 of the final-review pass: CustomField::getField() is declared
+// non-nullable (: FieldInterface) but is not total — it throws
+// FieldNotFoundException when the layout's field UID no longer resolves to a
+// real field (a field row deleted while the layout still names it, or a
+// partial project-config sync). tablesForEntryType() used to do
+// `$field = $element->getField(); if ($field !== null) { ... }` — dead code,
+// since the null branch never happens; what actually happens is the
+// exception propagating out and 500ing the settings screen. This mirrors
+// FieldLayout::getCustomFields() (what the old four regions rendered from),
+// which catches exactly FieldNotFoundException and skips the element.
+it('skips a field-layout element whose field no longer resolves, instead of throwing', function () {
+    // A FRESH EntryType + FieldLayout, deliberately NOT the shared instance
+    // Seeder::movieEntryType() returns — that's memoized by Craft's own
+    // Entries service (getEntryTypeByHandle() caches in-process), so mutating
+    // ITS field layout here would corrupt the movie entry type for every
+    // later test in the same run that fetches it afterward. Measured: doing
+    // that the first time broke unrelated PeopleImportTest cases with a
+    // "layoutElementUid cannot be null" SQL error, because the broken layout
+    // element then leaked into a real import's changedfields tracking.
+    $realFields = Seeder::movieEntryType()->getFieldLayout()->getCustomFields();
+
+    $elements = [];
+    foreach ($realFields as $f) {
+        $elements[] = ['type' => CustomField::class, 'fieldUid' => $f->uid];
+    }
+    // A syntactically valid UID that resolves to nothing — CustomField::getField()
+    // throws FieldNotFoundException for this, not InvalidConfigException (that's
+    // reserved for no UID being set at all, which config-array hydration always
+    // sets).
+    $elements[] = ['type' => CustomField::class, 'fieldUid' => StringHelper::UUID()];
+
+    $layout = new FieldLayout(['type' => Entry::class]);
+    $layout->setTabs([['name' => 'Content', 'elements' => $elements]]);
+
+    $entryType = new EntryType();
+    $entryType->name = 'MOB Broken Layout';
+    $entryType->handle = 'mobBrokenLayout';
+    $entryType->setFieldLayout($layout);
+
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType($entryType, new Settings());
+
+    $handles = [];
+    foreach (array_slice($tables, 1) as $table) {
+        foreach ($table['rows'] as $row) {
+            $handles[] = $row['handle'];
+        }
+    }
+
+    // Every REAL field still gets a row; the broken element contributes none —
+    // not a row with a null/empty handle, not an exception.
+    $expected = array_map(static fn($f) => $f->handle, $realFields);
 
     expect($handles)->toBe($expected);
 });

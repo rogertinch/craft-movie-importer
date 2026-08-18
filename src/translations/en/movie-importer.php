@@ -3,16 +3,37 @@
 return [
     'New entry from TMDB' => 'New entry from TMDB',
     'TMDB API key' => 'TMDB API key',
+    'Set this to an environment variable such as $TMDB_API_KEY.' => 'Set this to an environment variable such as $TMDB_API_KEY.',
     'Destination section' => 'Destination section',
     'Entry type' => 'Entry type',
-    'Field mapping' => 'Field mapping',
-    'Each row below is one of your fields — choose which TMDB value fills it. A mapped field is refreshed from TMDB on every import, overwriting what is there; a field left on “—” is never touched.'
-        => 'Each row below is one of your fields — choose which TMDB value fills it. A mapped field is refreshed from TMDB on every import, overwriting what is there; a field left on “—” is never touched.',
+    'Save to load this entry type’s fields. The mapping below still describes the saved entry type, so it has been turned off until you save.'
+        => 'Save to load this entry type’s fields. The mapping below still describes the saved entry type, so it has been turned off until you save.',
+    'Import mapping' => 'Import mapping',
+    'Each row below is one of your fields — choose which TMDB value it receives. A field mapped to a value or an image is refreshed from TMDB on every import, overwriting what is there. A field mapped to genres or credits instead adds relations without removing ones you added by hand. A field left on “—” is never touched.'
+        => 'Each row below is one of your fields — choose which TMDB value it receives. A field mapped to a value or an image is refreshed from TMDB on every import, overwriting what is there. A field mapped to genres or credits instead adds relations without removing ones you added by hand. A field left on “—” is never touched.',
     'Select a section to configure field mapping.' => 'Select a section to configure field mapping.',
     'Select an entry type to configure field mapping.' => 'Select an entry type to configure field mapping.',
     'The saved entry type no longer exists in this section. Choose an entry type above to configure field mapping.'
         => 'The saved entry type no longer exists in this section. Choose an entry type above to configure field mapping.',
     'Use an environment variable reference such as {example}.' => 'Use an environment variable reference such as {example}.',
+
+    // ---------------------------------------------------------------------
+    // The unified mapping table (Task 4) — one row per field on the movie
+    // entry type, covering scalar, image and relation rows together.
+    // ---------------------------------------------------------------------
+    'Field' => 'Field',
+    'Receives' => 'Receives',
+    'Warning' => 'Warning',
+    'Movie title (always)' => 'Movie title (always)',
+    '{type} fields can’t receive TMDB values.' => '{type} fields can’t receive TMDB values.',
+
+    // Image options offered on every image row (MappingOptionsBuilder::imageOptions()).
+    // These were missing before this branch too — settings.twig's poster/backdrop/logo
+    // SIZE selects below carry the same pre-existing gap, closed here because both
+    // now live in a file this branch's completeness test scans.
+    'Poster' => 'Poster',
+    'Backdrop' => 'Backdrop',
+    'Logo' => 'Logo',
 
     // ---------------------------------------------------------------------
     // Row-level warnings (Task 5) — attached to the row they concern by
@@ -25,18 +46,9 @@ return [
     'The “{field}” field can’t relate entries from the “{section}” section, so what it receives won’t be saved on import. Add that section to the field’s sources, or choose a different field or section.'
         => 'The “{field}” field can’t relate entries from the “{section}” section, so what it receives won’t be saved on import. Add that section to the field’s sources, or choose a different field or section.',
 
-    // ---------------------------------------------------------------------
-    // Image mapping
-    // ---------------------------------------------------------------------
-    'Each row below is one of your Assets fields — choose which image it receives. Each image downloads once into that field’s own upload location and is reused on re-import.'
-        => 'Each row below is one of your Assets fields — choose which image it receives. Each image downloads once into that field’s own upload location and is reused on re-import.',
-
-    // ---------------------------------------------------------------------
-    // Genre mapping. The one region whose rows run TMDB -> your field rather
-    // than your field -> TMDB, hence the instructions calling out the
-    // direction explicitly.
-    // ---------------------------------------------------------------------
-    'Which of your Entries fields holds the relation' => 'Which of your Entries fields holds the relation',
+    // Genre option offered on every relation row (MappingOptionsBuilder's
+    // optgroup label and the option itself share the string).
+    'Genres' => 'Genres',
 
     // Labels for MovieDetail::mappablePaths(), translated in settings.twig because
     // MovieDetail is Craft-free and can't call Craft::t() itself. MovieDetailTest
@@ -57,20 +69,25 @@ return [
     'IMDb ID' => 'IMDb ID',
     'TMDB ID' => 'TMDB ID',
 
+    // Image size selects (settings.twig) and the genre destination selects —
+    // the rest of the "pre-existing gap" this branch's completeness test
+    // closed by virtue of settings.twig now being one of its scanned files.
+    'Poster size' => 'Poster size',
+    'Backdrop size' => 'Backdrop size',
+    'Logo size' => 'Logo size',
+    'Genre section' => 'Genre section',
+    'Genre entry type' => 'Genre entry type',
+
     // ---------------------------------------------------------------------
-    // People mapping
+    // Related entry destinations — where genre and person entries land.
     // ---------------------------------------------------------------------
-    'People mapping' => 'People mapping',
-    'Each row below is one of your Entries fields — choose which credits it receives. People are found-or-created in the section below, one role per field, so a cast field and a director field are two separate mappings. Roles you don’t configure are simply skipped.'
-        => 'Each row below is one of your Entries fields — choose which credits it receives. People are found-or-created in the section below, one role per field, so a cast field and a director field are two separate mappings. Roles you don’t configure are simply skipped.',
+    'Related entry destinations' => 'Related entry destinations',
+    'Where genre and person entries are created when a field above is mapped to a relation. These are ignored until at least one field receives genres or credits.'
+        => 'Where genre and person entries are created when a field above is mapped to a relation. These are ignored until at least one field receives genres or credits.',
     'A person is matched by their TMDB person id, never by name. An entry this plugin has not imported is never adopted, so if someone with the same name already exists a second entry is created rather than reusing it — two different people really can share a name, and a wrong match would quietly follow that person onto every film imported afterwards.'
         => 'A person is matched by their TMDB person id, never by name. An entry this plugin has not imported is never adopted, so if someone with the same name already exists a second entry is created rather than reusing it — two different people really can share a name, and a wrong match would quietly follow that person onto every film imported afterwards.',
     'People section' => 'People section',
     'Person entry type' => 'Person entry type',
-    'This entry type has no Entries fields. Add one to relate cast or crew.'
-        => 'This entry type has no Entries fields. Add one to relate cast or crew.',
-    'The “{field}” field can’t relate entries from the “{section}” section, so people credited to it won’t be saved on import. Add that section to the field’s sources, or choose a different field or section.'
-        => 'The “{field}” field can’t relate entries from the “{section}” section, so people credited to it won’t be saved on import. Add that section to the field’s sources, or choose a different field or section.',
     'People per role' => 'People per role',
     'How many people each field receives. Applied per role, after duplicates are removed — a film’s crew runs to hundreds of credits, so this is what keeps an import to the names worth showing.'
         => 'How many people each field receives. Applied per role, after duplicates are removed — a film’s crew runs to hundreds of credits, so this is what keeps an import to the names worth showing.',
