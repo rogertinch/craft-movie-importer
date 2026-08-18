@@ -1,24 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="16 19 66 63" fill="currentColor">
-  <!-- Single-color silhouette for the CP nav (Craft applies the color). Kept
-       deliberately simple for legibility at ~16px: a clapperboard whose bold
-       diagonal stripe gaps are the only cut-outs, so the mark stays unmistakably
-       a clapperboard when flattened. (The import arrow lives in the full-color
-       icon.svg, where there's room for it.)
-
-       The viewBox is the artwork's tight bounding box, NOT 0 0 100 100 — do not
-       "tidy" it back. Craft forces `.sidebar nav li a .icon svg` to 16x16 and the
-       default preserveAspectRatio letterboxes, so padding inside the viewBox
-       shrinks the rendered mark: at 0 0 100 100 this drew at 10.5px against
-       Craft's own 16px-wide icons, which is exactly how it looked undersized.
-       Font Awesome (what Craft ships) draws its glyphs edge-to-edge in the
-       viewBox for the same reason. Coordinates below are unchanged; the top bar's
-       rotate(-8) is why the box starts at x=16.07/y=19.06, rounded outward. -->
-  <path d="M23 44 h54 a5 5 0 0 1 5 5 v28 a5 5 0 0 1 -5 5 h-54 a5 5 0 0 1 -5 -5 v-28 a5 5 0 0 1 5 -5 z"/>
-  <g transform="rotate(-8 20 41)">
-    <path fill-rule="evenodd"
-          d="M21 27 h54 a3 3 0 0 1 3 3 v8 a3 3 0 0 1 -3 3 h-54 a3 3 0 0 1 -3 -3 v-8 a3 3 0 0 1 3 -3 z
-             M32 27 h7 l-9 14 h-7 z
-             M47 27 h7 l-9 14 h-7 z
-             M62 27 h7 l-9 14 h-7 z"/>
-  </g>
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M512 177V431C512 466.3 483.3 495 448 495H64C28.7 495 0 466.3 0 431V177H512ZM256 223C242.7 223 232 233.7 232 247V349.1L193 310.1C183.6 300.7 168.4 300.7 159.1 310.1C149.8 319.5 149.7 334.7 159.1 344L239.1 424C248.5 433.4 263.7 433.4 273 424L353 344C362.4 334.6 362.4 319.4 353 310.1C343.6 300.8 328.4 300.7 319.1 310.1L280.1 349.1L280 247C280 233.7 269.3 223 256 223Z" fill="black"/>
+<path d="M134.1 17L6.09961 145H0V81C0 45.7 28.7 17 64 17H134.1Z" fill="black"/>
+<path d="M294 17L166 145H73.9004L202 17H294Z" fill="black"/>
+<path d="M448 17C450 17 451.9 17.0998 453.8 17.2998L326 145H233.9L361.9 17H448Z" fill="black"/>
+<path d="M498 41C506.7 51.9 512 65.9 512 81V145H394L498 41Z" fill="black"/>
 </svg>
