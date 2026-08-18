@@ -7,7 +7,7 @@
    here made every tab a sibling of the section that contains it — heading
    navigation read "Import mapping / Content / Meta" as four peers rather than a
    section and its parts. WCAG 1.3.1. #}
-{% if heading %}<h3 id="{{ tableId }}-heading">{{ heading }}</h3>{% endif %}
+{% if heading %}<h3 id="{{ tableId }}-heading"><bdi>{{ heading }}</bdi></h3>{% endif %}{# tab names are admin-authored; same bidi rule as the field name #}
 
 {# `collapsible` is Craft's own responsive-table hook: Craft.cp collects
    `table.collapsible` at init and adds `.collapsed` when the table outgrows

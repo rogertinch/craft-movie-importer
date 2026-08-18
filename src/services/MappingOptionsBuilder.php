@@ -148,7 +148,7 @@ final class MappingOptionsBuilder
         $warning = $this->policy->storesTitle($entryType)
             ? null
             : Craft::t('movie-importer', 'The “{name}” entry type has no title field or title format, so imported movies will have no title. Add a Title field to this entry type (or set a title format) so the movie title can be saved.', [
-                'name' => $entryType->name,
+                'name' => $this->isolate($entryType->name),
             ]);
 
         return [
@@ -225,8 +225,8 @@ final class MappingOptionsBuilder
 
         if ($dropped !== null) {
             return Craft::t('movie-importer', 'The “{field}” field was mapped to both genres and the “{role}” credit role. A field can now hold only one, so it kept genres and the credit role was dropped. Map that role to a different field if you still want it.', [
-                'field' => $field->name,
-                'role' => $dropped,
+                'field' => $this->isolate($field->name),
+                'role' => $this->isolate($dropped),
             ]);
         }
 
@@ -237,8 +237,8 @@ final class MappingOptionsBuilder
         }
 
         return Craft::t('movie-importer', 'The “{field}” field can’t relate entries from the “{section}” section, so what it receives won’t be saved on import. Add that section to the field’s sources, or choose a different field or section.', [
-            'field' => $field->name,
-            'section' => $section->name,
+            'field' => $this->isolate($field->name),
+            'section' => $this->isolate($section->name),
         ]);
     }
 
@@ -293,8 +293,51 @@ final class MappingOptionsBuilder
     public function unmappableReason(FieldInterface $field): string
     {
         return Craft::t('movie-importer', '{type} fields can’t receive TMDB values.', [
-            'type' => $field::displayName(),
+            'type' => $this->isolate($field::displayName()),
         ]);
+    }
+
+    /**
+     * Wrap a value in U+2068 FIRST STRONG ISOLATE … U+2069 POP DIRECTIONAL
+     * ISOLATE before it is interpolated into a translated sentence.
+     *
+     * The same job <bdi> does for a rendered node, for a value that has no
+     * element to wrap it. Every warning below quotes an admin-authored name
+     * inside curly quotes — `The “{field}” field can’t relate…` — and those
+     * quotation marks are neutral characters. On a Hebrew or Arabic control
+     * panel, or for a field simply named in one of those scripts, the bidi
+     * algorithm drags them to the wrong end of the run and the sentence reads
+     * with its punctuation transposed. Isolating the substitution pins them.
+     *
+     * MEASURED (2026-08-18, Playwright over Craft's real cp.css), because the
+     * first two probes suggested this was a no-op and stopping there would have
+     * discarded a correct fix. Isolation changes nothing when the name is a
+     * single directional run bounded by the sentence's own strong text — the
+     * common case. It changes the rendering materially when the name is itself
+     * MIXED direction:
+     *
+     *   RTL control panel, field named "Poster תמונה"
+     *     without: .fieldcan’trelateentries”הנומתThe“Poster
+     *     with:    .The“Posterהנומת”fieldcan’trelateentries
+     *
+     * i.e. without it the entire sentence tail relocates to the left of the
+     * quoted name and the sentence is shattered. A field named "תיאור (short)"
+     * on an LTR panel differs too; "תיאור 2" does not, because digits are
+     * weak-LTR and resolve the same either way.
+     *
+     * Invisible, and safe in escaped text. This mirrors search.js's isolate()
+     * exactly, including building the characters from code points rather than
+     * writing invisible literals into the source, where they would be
+     * indistinguishable from a typo or an accidental paste.
+     *
+     * NOT applied where a value feeds an accessible name only: _map-row.twig's
+     * aria-label carries the raw field name, because it is never rendered as
+     * glyphs and salting it with control characters is a cost with no matching
+     * benefit. That asymmetry is the same decision search.js records.
+     */
+    private function isolate(string $value): string
+    {
+        return "\u{2068}" . $value . "\u{2069}";
     }
 
     /** @return list<array<string, string>> */

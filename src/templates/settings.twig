@@ -449,6 +449,15 @@
     display: block;
     font-weight: 500;
 }
+/* A field name and a handle are both arbitrary-length admin input. Without
+   this a long unbroken one widens its column until the table overflows, which
+   is the "text that overflows its container" ban — the viewport is part of the
+   design. Same pair search.css uses on the search result body. */
+.mi-mapping .mi-map-name,
+.mi-mapping .mi-map-handle {
+    min-width: 0;
+    overflow-wrap: break-word;
+}
 .mi-mapping .mi-map-handle {
     color: var(--medium-text-color);
     font-size: 12px;

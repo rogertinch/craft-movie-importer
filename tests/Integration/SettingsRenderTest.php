@@ -757,3 +757,40 @@ it('gives every mapping table an accessible name', function () {
         expect($attrs)->toMatch('/aria-(labelledby|label)=/');
     }
 });
+
+// ---------------------------------------------------------------------------
+// Bidi hardening (2026-08-18)
+// ---------------------------------------------------------------------------
+
+it('isolates an admin-authored name interpolated into a warning', function () {
+    // U+2068 FSI / U+2069 PDI around the substituted field and section names.
+    // Measured: without these, a MIXED-direction field name (e.g. "Poster
+    // תמונה") relocates the whole sentence tail on an RTL control panel. The
+    // characters are invisible, so only a byte-level assertion can catch their
+    // removal — a render test on an English site cannot.
+    sr_configureMovie();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->relationMap = [Seeder::GENRES_FIELD => 'cast'];
+
+    $html = sr_renderSettings();
+
+    expect($html)->toContain("\u{2068}");
+    expect($html)->toContain("\u{2069}");
+
+    // And specifically wrapping the field name, not merely present somewhere.
+    $field = Seeder::field(Seeder::GENRES_FIELD);
+    expect($html)->toContain("\u{2068}" . $field->name . "\u{2069}");
+});
+
+it('wraps a field name in <bdi> so an RTL name cannot drag its neighbours', function () {
+    // Field names are admin-authored and may be RTL. Handles deliberately are
+    // NOT wrapped: Craft's HandleValidator pins them to [a-zA-Z][a-zA-Z0-9_]*,
+    // so there is never a direction to isolate.
+    sr_configureMovie();
+
+    $html = sr_renderSettings();
+
+    expect($html)->toMatch('/<span class="mi-map-name"><bdi>/');
+    expect($html)->not->toMatch('/<code class="mi-map-handle"><bdi>/');
+});

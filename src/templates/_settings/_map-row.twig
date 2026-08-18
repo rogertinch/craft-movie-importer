@@ -19,7 +19,16 @@
 
 <tr>
     <td data-title="{{ "Field"|t('movie-importer') }}">
-        <span class="mi-map-name">{{ name }}</span>
+        {# <bdi> because a field name is admin-authored: on a Hebrew or Arabic
+           Craft install it is an RTL run inside an otherwise-LTR cell, and the
+           bidi algorithm would drag the neutral characters around it — brackets,
+           a trailing colon — to the wrong end. Same rule search.js applies to
+           TMDB titles.
+
+           Deliberately NOT on the handle: Craft's HandleValidator pins handles
+           to `[a-zA-Z][a-zA-Z0-9_]*`, so a handle is always a pure ASCII LTR
+           run with nothing to isolate. Verified, not assumed. #}
+        <span class="mi-map-name"><bdi>{{ name }}</bdi></span>
         {% if handle %}<code class="mi-map-handle">{{ handle }}</code>{% endif %}
     </td>
 
