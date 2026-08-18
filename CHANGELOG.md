@@ -1,6 +1,6 @@
 # Release Notes for Movie Importer
 
-## 1.3.0 - Unreleased
+## 1.3.0 - 2026-08-18
 
 ### Changed
 - The settings screen now maps every field in one place — one row per field on the movie
