@@ -5,6 +5,8 @@
 ### Changed
 - The entries-index button and its panel heading now read “New Movie Import entry” instead of
   “New entry from TMDB”.
+- New plugin artwork: the Plugin Store icon and the control-panel nav icon have both been
+  redrawn.
 
 ## 1.3.0 - 2026-08-18
 
