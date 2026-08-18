@@ -34,6 +34,19 @@ final class MappingOptionsBuilder
     public const MAP_IMAGE = 'imageMap';
     public const MAP_RELATION = 'relationMap';
 
+    /**
+     * The three option vocabularies, built at most once per instance.
+     *
+     * optionsForField() runs per row, so on a 16-field entry type the 27-option
+     * relation list was rebuilt for every Entries field and the scalar list for
+     * every mappable one — re-walking PeopleMap::roles() and
+     * MovieDetail::mappablePaths() each time. They cannot vary within a render:
+     * nothing here depends on the field, only on the map key.
+     *
+     * @var array<string, list<array<string, string>>>
+     */
+    private array $optionCache = [];
+
     public function __construct(
         private readonly ImportMappingPolicy $policy = new ImportMappingPolicy(),
     ) {
@@ -256,11 +269,16 @@ final class MappingOptionsBuilder
      */
     public function optionsForField(FieldInterface $field): array
     {
-        return match ($this->mapKeyForField($field)) {
+        $mapKey = $this->mapKeyForField($field);
+
+        if ($mapKey === null) {
+            return [];
+        }
+
+        return $this->optionCache[$mapKey] ??= match ($mapKey) {
             self::MAP_MOVIE => $this->scalarOptions(),
             self::MAP_IMAGE => $this->imageOptions(),
             self::MAP_RELATION => $this->relationOptions(),
-            default => [],
         };
     }
 

@@ -1,4 +1,13 @@
-{% if heading %}<h2>{{ heading }}</h2>{% endif %}
+{# One mapping table. `index` makes the heading/table ids unique, because Craft
+   permits two field-layout tabs to share a name and a duplicate id would point
+   every aria-labelledby at the first one. #}
+{% set tableId = 'mi-map-' ~ (index ?? 0) %}
+
+{# h3, not h2: these sit INSIDE the "Import mapping" h2 section, so emitting h2
+   here made every tab a sibling of the section that contains it — heading
+   navigation read "Import mapping / Content / Meta" as four peers rather than a
+   section and its parts. WCAG 1.3.1. #}
+{% if heading %}<h3 id="{{ tableId }}-heading">{{ heading }}</h3>{% endif %}
 
 {# `collapsible` is Craft's own responsive-table hook: Craft.cp collects
    `table.collapsible` at init and adds `.collapsed` when the table outgrows
@@ -15,8 +24,14 @@
    applied. The class and the data-title attributes below are kept anyway:
    they're cheap, and correct the moment this table gains a column wide
    enough to force real overflow. Until then, treat them as defensive rather
-   than the operative mechanism — forced by hand, the markup is correct. #}
-<table class="mi-mapping data fullwidth collapsible">
+   than the operative mechanism — forced by hand, the markup is correct.
+
+   Named either by its own heading or, for the headingless first table (the
+   entry's native attributes), by an aria-label — several tables on one screen
+   with no accessible name read as "table, table, table" in a screen reader's
+   table list. #}
+<table class="mi-mapping data fullwidth collapsible"
+       {% if heading %}aria-labelledby="{{ tableId }}-heading"{% else %}aria-label="{{ "Entry"|t('movie-importer') }}"{% endif %}>
     <thead>
         <tr>
             <th scope="col">{{ "Field"|t('movie-importer') }}</th>
@@ -25,7 +40,7 @@
     </thead>
     <tbody>
         {% for row in rows %}
-            {% include 'movie-importer/_settings/_map-row' with row only %}
+            {% include 'movie-importer/_settings/_map-row' with row|merge({ tableId: tableId }) only %}
         {% endfor %}
     </tbody>
 </table>

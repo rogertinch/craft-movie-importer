@@ -138,4 +138,22 @@ return [
     'Visual Effects' => 'Visual Effects',
     'Lighting' => 'Lighting',
     'Crew' => 'Crew',
+
+    // Added by the hardening pass, 2026-08-18. These render on the two
+    // EDITOR-facing surfaces (the CP nav page and the search panel) plus the
+    // native mapping table's accessible name, and had no entries at all —
+    // Craft::t() falls back to the source string, so English looked perfect
+    // while every other locale silently lost them. PRODUCT.md puts the editor
+    // first, so these are the last strings that should have been missing.
+    'Entry' => 'Entry',
+    'Movie Importer' => 'Movie Importer',
+    'The section Movie Importer was set to import into no longer exists.' => 'The section Movie Importer was set to import into no longer exists.',
+    'Movie Importer isn’t set up yet.' => 'Movie Importer isn’t set up yet.',
+    'Choose a destination section and entry type, then map the TMDB fields you want.' => 'Choose a destination section and entry type, then map the TMDB fields you want.',
+    'An administrator needs to choose a destination section and map the TMDB fields before movies can be imported.' => 'An administrator needs to choose a destination section and map the TMDB fields before movies can be imported.',
+    'Go to settings' => 'Go to settings',
+    'Find a movie' => 'Find a movie',
+    'Type at least two characters to search.' => 'Type at least two characters to search.',
+    'Imports are queued and land as disabled entries for you to review.' => 'Imports are queued and land as disabled entries for you to review.',
+    'Open Entries' => 'Open Entries',
 ];

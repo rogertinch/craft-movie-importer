@@ -455,7 +455,8 @@
 }
 .mi-mapping .mi-map-reason {
     display: block;
-    margin-block-start: 4px;
+    /* Craft's own 0.25rem step; 4px was hard-coded here. */
+    margin-block-start: var(--xs);
 }
 {% endcss %}
 

@@ -418,7 +418,10 @@ it('wraps a row warning in .readable so Craft’s note styling applies', functio
 
     // Craft scopes its note styling to `.readable blockquote.note`; unwrapped,
     // this computes to border:0/padding:0 and renders as ordinary body copy.
-    expect(sr_renderSettings())->toMatch('/<div class="readable">\s*<blockquote class="note warning">/');
+    // Attribute-tolerant on the blockquote: it also carries an id, referenced
+    // by the warned select's aria-describedby. The assertion is about the
+    // .readable wrapper being the blockquote's parent, not about the exact tag.
+    expect(sr_renderSettings())->toMatch('/<div class="readable">\s*<blockquote class="note warning"[^>]*>/');
 });
 
 it('renders the no-title warning on the native Title row for a titleless entry type', function () {
@@ -696,4 +699,61 @@ it('keeps the related-entry destination selects outside the stale region', funct
     }
 
     expect($insideRegion)->toBeFalse();
+});
+
+// ---------------------------------------------------------------------------
+// Accessibility wiring added by the 2026-08-18 polish pass
+// ---------------------------------------------------------------------------
+
+it('describes a warned relation select by the warning it concerns', function () {
+    // A warned row renders an ENABLED select (relationWarning() only fires when
+    // the row is mapped), so it is in the tab order while its warning lives in
+    // a separate <tr>. Without aria-describedby a screen-reader user in forms
+    // mode hears the field name and never learns the relation won't save.
+    sr_configureMovie();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->peopleSectionId = Seeder::peopleSectionId();
+    $settings->relationMap = [Seeder::GENRES_FIELD => 'cast'];
+
+    $html = sr_renderSettings();
+
+    // The blockquote carries an id, and some select points at exactly that id.
+    expect($html)->toMatch('/<blockquote class="note warning" id="([^"]+)"/');
+    preg_match('/<blockquote class="note warning" id="([^"]+)"/', $html, $m);
+    expect($html)->toContain('aria-describedby="' . $m[1] . '"');
+});
+
+it('describes an unmappable select by the reason it shows', function () {
+    sr_configureMovie();
+
+    $html = sr_renderSettings();
+
+    expect($html)->toMatch('/<span class="light mi-map-reason" id="([^"]+)"/');
+    preg_match('/<span class="light mi-map-reason" id="([^"]+)"/', $html, $m);
+    expect($html)->toContain('aria-describedby="' . $m[1] . '"');
+});
+
+it('nests per-tab table headings under the section heading', function () {
+    // The tables sit inside the "Import mapping" <h2>; emitting <h2> for each
+    // tab made them siblings of the section that contains them.
+    sr_configureMovie();
+
+    $html = sr_renderSettings();
+
+    expect($html)->toMatch('/<h3 id="mi-map-\d+-heading">/');
+});
+
+it('gives every mapping table an accessible name', function () {
+    // Several tables on one screen with no accessible name read as
+    // "table, table, table" in a screen reader's table list.
+    sr_configureMovie();
+
+    $html = sr_renderSettings();
+
+    preg_match_all('/<table class="mi-mapping[^"]*"([^>]*)>/', $html, $tables);
+
+    expect($tables[1])->not->toBeEmpty();
+    foreach ($tables[1] as $attrs) {
+        expect($attrs)->toMatch('/aria-(labelledby|label)=/');
+    }
 });
