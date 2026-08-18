@@ -109,7 +109,7 @@
        reader is not in. `data-mi-stale-configured` decides which applies, and
        is emitted from whether an entry type is saved right now. #}
     <blockquote class="note tip" role="status" data-mi-stale-note hidden
-                data-mi-stale-configured="{{ targetType ? '1' : '0' }}"
+                data-mi-stale-configured="{{ mappingTables is not empty ? '1' : '0' }}"
                 data-mi-stale-message-first="{{ "Save to load this entry type’s fields."|t('movie-importer') }}"
                 data-mi-stale-message="{{ "Save to load this entry type’s fields. The mapping below still describes the saved entry type, so it has been turned off until you save."|t('movie-importer') }}"></blockquote>
 </div>
@@ -252,6 +252,22 @@
 <h2>{{ "Related entry destinations"|t('movie-importer') }}</h2>
 
 <p class="light mi-measure">{{ "Where genre and person entries are created when a field above is mapped to a relation. These are ignored until at least one field receives genres or credits."|t('movie-importer') }}</p>
+
+{# Nine controls and a 62-word note used to render unconditionally, including on
+   an install whose only mapping is text fields — which is most of them. This
+   block is only ever consulted when a row above is mapped to a relation, so it
+   opens when one is and stays closed when none is.
+
+   <details> rather than a conditional: the controls stay in the DOM and keep
+   posting when collapsed, so nothing here becomes unreachable and configuring
+   relations never costs an extra save. Gating on `relationRoles()` — the SAVED
+   state — and omitting the markup would have done both. #}
+{% set hasRelation = settings.relationRoles() is not empty %}
+
+<details class="mi-map-destinations"{{ hasRelation ? ' open' : '' }}>
+    <summary>{{ hasRelation
+        ? "Genre and people destinations"|t('movie-importer')
+        : "Genre and people destinations — not needed until a field is mapped to a relation"|t('movie-importer') }}</summary>
 
 {# Where genre entries are created. Same section list as the destination select
    above, with this screen's other "not set" marker. #}
@@ -417,6 +433,8 @@
     value: settings.profileSize,
 }) }}
 
+</details>
+
 {# Live section → entry-type cascade. The screen is server-rendered, but the full
    set of every section's entry types is tiny, so we emit it once and let a little
    JS repopulate the dependent entry-type <select> the moment the section changes —
@@ -491,6 +509,20 @@
 }
 .mi-mapping td {
     vertical-align: top;
+}
+/* One width for every select in the Receives column. Craft sizes a <select> to
+   its longest option, so the three vocabularies rendered here came out at three
+   different widths — measured live at 94px (Poster/Backdrop/Logo), 166px (the
+   TMDB scalars) and 210px (the credit roles), a 116px spread down the one
+   column the eye scans. The column is the comparison; a ragged edge makes it
+   harder to read than the widest single control would. 22rem clears the longest
+   option ("Original Music Composer") without truncation. */
+.mi-mapping th:nth-child(2),
+.mi-mapping td:nth-child(2) {
+    width: 22rem;
+}
+.mi-mapping td:nth-child(2) .select {
+    width: 100%;
 }
 .mi-mapping .mi-map-name {
     display: block;

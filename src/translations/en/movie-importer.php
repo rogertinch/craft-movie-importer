@@ -180,6 +180,10 @@ return [
         => 'The “{field}” field is mapped to a credit role, but no Person entry type is set — nothing will be imported into it. Choose one under Related entry destinations.',
     'Couldn’t reach TMDB with this key, so the image sizes below are defaults rather than TMDB’s own list. Check that the environment variable is set in this environment. ({error})'
         => 'Couldn’t reach TMDB with this key, so the image sizes below are defaults rather than TMDB’s own list. Check that the environment variable is set in this environment. ({error})',
-    '{count} fields that can’t receive TMDB values' => '{count} fields that can’t receive TMDB values',
     'Fields that can’t receive TMDB values' => 'Fields that can’t receive TMDB values',
+    'Genre and people destinations' => 'Genre and people destinations',
+    'Genre and people destinations — not needed until a field is mapped to a relation'
+        => 'Genre and people destinations — not needed until a field is mapped to a relation',
+    '{count, plural, =1{# field that can’t receive TMDB values} other{# fields that can’t receive TMDB values}}'
+        => '{count, plural, =1{# field that can’t receive TMDB values} other{# fields that can’t receive TMDB values}}',
 ];

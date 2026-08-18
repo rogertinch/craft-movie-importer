@@ -835,7 +835,7 @@ it('puts unmappable fields behind a details disclosure', function () {
     $html = sr_renderSettings();
 
     expect($html)->toContain('<details class="mi-map-unmappable">');
-    expect($html)->toMatch('/<summary>\d+ fields that can’t receive TMDB values<\/summary>/');
+    expect($html)->toMatch('/<summary>\d+ fields? that can’t receive TMDB values<\/summary>/');
     // …and the row itself is still rendered inside it.
     expect($html)->toContain('can’t receive TMDB values.');
 });
@@ -860,4 +860,60 @@ it('gives each mapping table a unique id even across tabs', function () {
     preg_match_all('/id="(mi-map-\d+)-heading"/', $html, $m);
 
     expect($m[1])->toBe(array_unique($m[1]));
+});
+
+// ---------------------------------------------------------------------------
+// Polish pass, 2026-08-18 (live-verified in the CP)
+// ---------------------------------------------------------------------------
+
+it('pluralises the unmappable-fields summary', function () {
+    // The seeded movie entry type has exactly one unmappable field, which is
+    // how "1 fields that can’t receive TMDB values" reached a real screen.
+    // ICU, not string concatenation, so translators get their own plural rules.
+    sr_configureMovie();
+
+    $html = sr_renderSettings();
+
+    expect($html)->toContain('1 field that can’t receive TMDB values');
+    expect($html)->not->toContain('1 fields that can’t');
+});
+
+it('names the native attribute table so it is not an orphan', function () {
+    sr_configureMovie();
+
+    $html = sr_renderSettings();
+
+    // Every mapping table points at a real heading element, including the
+    // native one, which previously had only an aria-label.
+    preg_match_all('/<table class="mi-mapping[^"]*" aria-labelledby="([^"]+)"/', $html, $m);
+    expect($m[1])->not->toBeEmpty();
+    foreach ($m[1] as $id) {
+        expect($html)->toMatch('/<h3 id="' . preg_quote($id, '/') . '">/');
+    }
+});
+
+it('collapses the relation destinations when no field is mapped to a relation', function () {
+    // Nine controls and a 62-word note used to render unconditionally, on
+    // installs whose only mapping is text. <details>, not a conditional: the
+    // controls stay in the DOM and keep posting, so nothing becomes
+    // unreachable and configuring relations never costs an extra save.
+    sr_configureMovie();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->relationMap = [];
+
+    $html = sr_renderSettings();
+
+    expect($html)->toContain('<details class="mi-map-destinations">');
+    expect($html)->not->toContain('<details class="mi-map-destinations" open>');
+    // …and the controls are still there, so they still post.
+    expect($html)->toContain('genreSectionId');
+    expect($html)->toContain('peopleSectionId');
+});
+
+it('opens the relation destinations when a field is mapped to a relation', function () {
+    sr_configureMovie();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->relationMap = [Seeder::GENRES_FIELD => 'genre'];
+
+    expect(sr_renderSettings())->toContain('<details class="mi-map-destinations" open>');
 });
