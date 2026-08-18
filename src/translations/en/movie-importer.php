@@ -50,9 +50,11 @@ return [
     // optgroup label and the option itself share the string).
     'Genres' => 'Genres',
 
-    // Labels for MovieDetail::mappablePaths(), translated in settings.twig because
-    // MovieDetail is Craft-free and can't call Craft::t() itself. MovieDetailTest
-    // asserts every advertised label has an entry here.
+    // Labels for MovieDetail::mappablePaths(), translated in
+    // MappingOptionsBuilder::scalarOptions() because MovieDetail is Craft-free and
+    // can't call Craft::t() itself. (They were translated in settings.twig until
+    // the unified-mapping-table phase moved option building into the builder.)
+    // MovieDetailTest asserts every advertised label has an entry here.
     'Title' => 'Title',
     'Original title' => 'Original title',
     'Tagline' => 'Tagline',
