@@ -1,5 +1,11 @@
 # Release Notes for Movie Importer
 
+## 1.3.1 - Unreleased
+
+### Changed
+- The entries-index button and its panel heading now read “New Movie Import entry” instead of
+  “New entry from TMDB”.
+
 ## 1.3.0 - 2026-08-18
 
 ### Changed

@@ -55,5 +55,5 @@ it('includes the same search partial the nav page uses', function () {
 });
 
 it('gives the slideout an accessible name', function () {
-    expect(ist_render())->toContain('New entry from TMDB');
+    expect(ist_render())->toContain('New Movie Import entry');
 });

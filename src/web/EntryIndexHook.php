@@ -10,7 +10,7 @@ use tinch\movieimporter\Plugin;
 use tinch\movieimporter\web\assets\entryindex\EntryIndexAsset;
 
 /**
- * Puts the "New entry from TMDB" entry point on the entries index.
+ * Puts the "New Movie Import entry" entry point on the entries index.
  *
  * Registered against cp.layouts.elementindex, which is a *side-effect* hook,
  * not a markup hook: {% hook %} sits at line 3 of _layouts/elementindex.twig,

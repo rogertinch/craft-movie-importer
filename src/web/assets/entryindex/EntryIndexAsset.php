@@ -61,7 +61,7 @@ class EntryIndexAsset extends TranslatedAssetBundle
     public static function translations(): array
     {
         return [
-            'New entry from TMDB',
+            'New Movie Import entry',
         ];
     }
 }

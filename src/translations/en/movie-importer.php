@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'New entry from TMDB' => 'New entry from TMDB',
+    'New Movie Import entry' => 'New Movie Import entry',
     'TMDB API key' => 'TMDB API key',
     'Set this to an environment variable such as $TMDB_API_KEY.' => 'Set this to an environment variable such as $TMDB_API_KEY.',
     'Destination section' => 'Destination section',

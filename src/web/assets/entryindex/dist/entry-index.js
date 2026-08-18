@@ -3,7 +3,7 @@
 /**
  * Movie Importer — the entries-index entry point.
  *
- * Adds a "New entry from TMDB" button beside Craft's own "New entry" whenever
+ * Adds a "New Movie Import entry" button beside Craft's own "New entry" whenever
  * the selected source is the configured destination section, and opens the
  * shared search UI in a slideout. The search itself is SearchAsset's module,
  * which this bundle depends on and starts via Craft.MovieImporter.boot(scope).
@@ -257,7 +257,7 @@
             // order — that would put a plugin's secondary action in the host's
             // primary position at exactly the widths where it matters most.
             $button = Craft.ui.createButton({
-                label: t('New entry from TMDB'),
+                label: t('New Movie Import entry'),
             });
             $button.addClass('mi-index-button');
 
