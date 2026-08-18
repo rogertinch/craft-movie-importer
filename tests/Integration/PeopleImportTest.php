@@ -33,12 +33,21 @@ function pi_configure(): void
     $s->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
     $s->movieMap = [];
     $s->imageMap = [];
+    // Both resets clear relationMap — call them BEFORE anything below sets a
+    // people setting (order between the two doesn't matter to EACH OTHER,
+    // both simply zero it, but either has to run before a test's own
+    // `$s->relationMap = [...]` or it would wipe what the test just set).
+    // relationMap itself is deliberately left at its cleared [] default here:
+    // each test sets it directly, mirroring ImportServiceTest's genre tests
+    // (`$s->relationMap = [handle => role]`) rather than this file's old
+    // default of a shared peopleMap — the legacy key that most installs no
+    // longer write to after their first save on the current settings screen.
     SettingsReset::genres($s);
+    SettingsReset::people($s);
     $s->peopleSectionId = Seeder::peopleSectionId();
     $s->peopleEntryTypeHandle = Seeder::peopleEntryTypeHandle();
     $s->peopleLimit = 10;
     $s->personImageFieldHandle = null; // headshots are PersonRelationServiceTest's concern, not this file's
-    $s->peopleMap = [];
 }
 
 /**
@@ -86,7 +95,7 @@ function pi_titlesOn(int $entryId, string $fieldHandle): array
 }
 
 it('relates each role slot to its own mapped field', function () {
-    Plugin::$plugin->getSettings()->peopleMap = [
+    Plugin::$plugin->getSettings()->relationMap = [
         Seeder::PEOPLE_CAST_FIELD => 'cast',
         Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director',
         Seeder::PEOPLE_WRITERS_FIELD => 'dept:Writing',
@@ -111,7 +120,7 @@ it('relates the same role to every field mapped to it', function () {
     // and deliberately not guarded against." Kept in its own test, separate
     // from the three-disjoint-roles routing test above, so that test's
     // pairwise-swap mutation probes stay untouched by a shared-role fixture.
-    Plugin::$plugin->getSettings()->peopleMap = [
+    Plugin::$plugin->getSettings()->relationMap = [
         Seeder::PEOPLE_CAST_FIELD => 'cast',
         Seeder::PEOPLE_WRITERS_FIELD => 'cast',
     ];
@@ -129,7 +138,7 @@ it('relates the same role to every field mapped to it', function () {
 });
 
 it('does nothing when people are not configured', function () {
-    // peopleMap stays empty (pi_configure()'s default) even though
+    // relationMap stays empty (pi_configure()'s default) even though
     // peopleSectionId/peopleEntryTypeHandle are set — applyPeople() is a
     // no-op unless all three are configured together.
     FakeTmdb::inject(pi_movieWithCredits());
@@ -147,7 +156,7 @@ it('warns when a mapped people field is not an entries field', function () {
     // must skip it with a warning rather than letting setFieldValue() throw,
     // and the field must be filtered out BEFORE resolving, so no person entry
     // gets created for a field that is then skipped.
-    Plugin::$plugin->getSettings()->peopleMap = [Seeder::TEXT_FIELD => 'job:Director'];
+    Plugin::$plugin->getSettings()->relationMap = [Seeder::TEXT_FIELD => 'job:Director'];
     FakeTmdb::inject(pi_movieWithCredits());
 
     $result = (new ImportService())->import(PI_TMDB_ID);
@@ -159,7 +168,7 @@ it('warns when a mapped people field is not an entries field', function () {
 });
 
 it('union-merges rather than replacing, so a hand-added person survives', function () {
-    Plugin::$plugin->getSettings()->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+    Plugin::$plugin->getSettings()->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
     FakeTmdb::inject(pi_movieWithCredits());
 
     $first = (new ImportService())->import(PI_TMDB_ID);
@@ -199,7 +208,7 @@ it('keeps a disabled hand-related person on re-import', function () {
     // person is invisible to a plain ids() read — the exact gap applyPeople()'s
     // status(null) call guards against. Without it, this test fails: the
     // hand-added cameo is dropped on the second import.
-    Plugin::$plugin->getSettings()->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+    Plugin::$plugin->getSettings()->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
     FakeTmdb::inject(pi_movieWithCredits());
 
     $first = (new ImportService())->import(PI_TMDB_ID);
@@ -233,39 +242,43 @@ it('keeps a disabled hand-related person on re-import', function () {
     expect($titles)->toBe(['MI Hand-Added Disabled Cameo', 'MI Norton', 'MI Pitt']);
 });
 
-it('does nothing when peopleSectionId is not configured', function () {
-    // A non-empty peopleMap and a set peopleEntryTypeHandle, but no section —
-    // applyPeople() must no-op on this leg alone, same as the empty-map case
-    // above. Without this leg, PersonRelationService would emit "the
-    // configured people section no longer exists" on every install that
-    // simply never configured people.
+it('warns, and imports nobody, when a mapped role has no people section', function () {
+    // A field ASKS for credits but there is nowhere to create them. This used
+    // to fall into the same silent no-op as "people were never configured",
+    // so neither the queue log nor the settings screen said anything and the
+    // field stayed empty forever. The two states are different: one is a
+    // choice, the other is a broken mapping. The genuinely-unconfigured case
+    // is covered by the empty-relationMap test above, which stays silent.
     Plugin::$plugin->getSettings()->peopleSectionId = null;
-    Plugin::$plugin->getSettings()->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+    Plugin::$plugin->getSettings()->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
     FakeTmdb::inject(pi_movieWithCredits());
 
     $result = (new ImportService())->import(PI_TMDB_ID);
 
     expect($result->isSuccess())->toBeTrue();
-    expect($result->warnings)->toBe([]);
+    expect($result->warnings)->toHaveCount(1);
+    expect($result->warnings[0])->toContain('no people section or entry type is configured');
     expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->count())->toBe(0);
 });
 
-it('does nothing when peopleEntryTypeHandle is not configured', function () {
-    // Same shape, the other leg: a section is set but no entry type.
+it('warns, and imports nobody, when a mapped role has no person entry type', function () {
+    // Same shape, the other leg: a section is set but no entry type. Both legs
+    // are required by applyPeople(), so both must report rather than no-op.
     Plugin::$plugin->getSettings()->peopleEntryTypeHandle = null;
-    Plugin::$plugin->getSettings()->peopleMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+    Plugin::$plugin->getSettings()->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
     FakeTmdb::inject(pi_movieWithCredits());
 
     $result = (new ImportService())->import(PI_TMDB_ID);
 
     expect($result->isSuccess())->toBeTrue();
-    expect($result->warnings)->toBe([]);
+    expect($result->warnings)->toHaveCount(1);
+    expect($result->warnings[0])->toContain('no people section or entry type is configured');
     expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->count())->toBe(0);
 });
 
 it('never fails the import when people cannot resolve', function () {
     Plugin::$plugin->getSettings()->peopleSectionId = 999999; // no such section
-    Plugin::$plugin->getSettings()->peopleMap = [Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director'];
+    Plugin::$plugin->getSettings()->relationMap = [Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director'];
     FakeTmdb::inject(pi_movieWithCredits());
 
     $result = (new ImportService())->import(PI_TMDB_ID);
@@ -273,4 +286,26 @@ it('never fails the import when people cannot resolve', function () {
     expect($result->isSuccess())->toBeTrue();
     expect($result->status)->not->toBe(ImportResult::STATUS_FAILED);
     expect($result->warnings)->not->toBe([]);
+});
+
+// REQUIRED 6 of the final-review pass: every test above now drives
+// applyPeople() through relationMap — the key live for every new install and
+// every install that has saved once through the current settings screen. This
+// is the one test standing in for every install that HASN'T yet: relationMap
+// stays at pi_configure()'s cleared [] default, and peopleMap alone drives the
+// import, through Settings::resolveRelationMap()'s fold. Mirrors
+// ImportServiceTest's "still relates genres for an install that only has the
+// legacy key".
+it('still relates people for an install that only has the legacy peopleMap key', function () {
+    Plugin::$plugin->getSettings()->peopleMap = [
+        Seeder::PEOPLE_CAST_FIELD => 'cast',
+        Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director',
+    ];
+    FakeTmdb::inject(pi_movieWithCredits());
+
+    $result = (new ImportService())->import(PI_TMDB_ID);
+
+    expect($result->isSuccess())->toBeTrue();
+    expect(pi_titlesOn($result->elementId, Seeder::PEOPLE_CAST_FIELD))->toBe(['MI Norton', 'MI Pitt']);
+    expect(pi_titlesOn($result->elementId, Seeder::PEOPLE_DIRECTOR_FIELD))->toBe(['MI Fincher']);
 });

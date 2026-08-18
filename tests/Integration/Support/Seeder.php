@@ -8,6 +8,7 @@ use craft\elements\Entry;
 use craft\enums\PropagationMethod;
 use craft\fieldlayoutelements\CustomField;
 use craft\fieldlayoutelements\entries\EntryTitleField;
+use craft\fields\Addresses;
 use craft\fields\Assets;
 use craft\fields\Entries;
 use craft\fields\PlainText;
@@ -34,6 +35,7 @@ final class Seeder
     public const GENRES_FIELD = 'mitest_genres';
     public const GENRES_FIELD_STAR = 'mitest_genres_star';
     public const GENRES_FIELD_OTHER = 'mitest_genres_other';
+    public const GENRES_FIELD_ALT = 'mitest_genres_alt';
 
     public const IMG_POSTER_FIELD = 'mitest_img_poster';
     public const IMG_BACKDROP_FIELD = 'mitest_img_backdrop';
@@ -47,12 +49,35 @@ final class Seeder
     public const PEOPLE_WRITERS_FIELD = 'mitest_people_writers';
     public const HEADSHOT_FIELD = 'mitest_headshot';
 
+    /**
+     * An Addresses field: relational-ish but not an Entries relation, and not
+     * scalar-mappable (it's an ElementContainerFieldInterface, same as
+     * Matrix). Exists purely as a fixture for the "carries a reason and no
+     * options on an unmappable row" case — the seeded schema otherwise has no
+     * field that is neither scalar-mappable, Assets, nor an Entries relation.
+     * Addresses over Matrix: it needs no nested entry type configured to save.
+     */
+    public const UNMAPPABLE_FIELD = 'mitest_unmappable';
+
     public const MOVIES_SECTION = 'mitest_movies';
     public const GENRES_SECTION = 'mitest_genres_section';
     public const PEOPLE_SECTION = 'mitest_people_section';
     public const MOVIES_TYPE = 'mitest_movie';
     public const GENRES_TYPE = 'mitest_genre';
     public const PEOPLE_TYPE = 'mitest_person';
+
+    /**
+     * An entry type with no title field and no title format — the fixture for
+     * ImportMappingPolicy::storesTitle() returning false. Deliberately NOT
+     * built through ensureEntryType(), which exists specifically to REPAIR a
+     * title-less type by adding a title element; that would defeat the point
+     * of this fixture on every run after the first. Attached as a SECOND
+     * entry type on the movies section (alongside MOVIES_TYPE, never as the
+     * section's only or default type) so a settings render test can select it
+     * via defaultSectionId/defaultEntryTypeHandle and exercise the full
+     * settings.twig pipeline, not just the builder in isolation.
+     */
+    public const TITLELESS_TYPE = 'mitest_titleless';
 
     public static function run(): void
     {
@@ -79,6 +104,14 @@ final class Seeder
         $genresOther = self::ensureField(Entries::class, self::GENRES_FIELD_OTHER, 'Mitest Genres Other', [
             'sources' => ["section:{$moviesUid}"],
         ]);
+        // A SECOND field scoped to the genre section, mirroring GENRES_FIELD.
+        // Exists so relationMap can map more than one field to the genre role
+        // in one test — GENRES_FIELD alone can't prove "every mapped field",
+        // and GENRES_FIELD_OTHER's sources deliberately exclude the genre
+        // section so it can't stand in for this.
+        $genresAlt = self::ensureField(Entries::class, self::GENRES_FIELD_ALT, 'Mitest Genres Alt', [
+            'sources' => ["section:{$genreUid}"],
+        ]);
 
         $uploadsVolume = self::ensureUploadsVolume();
         $uploadSource = "volume:{$uploadsVolume->uid}";
@@ -98,9 +131,11 @@ final class Seeder
             'defaultUploadLocationSource' => $uploadSource,
         ]);
 
+        $unmappable = self::ensureField(Addresses::class, self::UNMAPPABLE_FIELD, 'Mitest Unmappable');
+
         self::ensureFieldsOnType(self::MOVIES_TYPE, [
-            $textField, $assetsField, $genresField, $genresStar, $genresOther,
-            $imgPoster, $imgBackdrop, $imgLogo,
+            $textField, $assetsField, $genresField, $genresStar, $genresOther, $genresAlt,
+            $imgPoster, $imgBackdrop, $imgLogo, $unmappable,
         ]);
 
         // Headshot: an Assets field on the PERSON type, sharing the same
@@ -124,6 +159,9 @@ final class Seeder
             'sources' => ["section:{$peopleUid}"],
         ]);
         self::ensureFieldsOnType(self::MOVIES_TYPE, [$peopleCast, $peopleDirector, $peopleWriters]);
+
+        self::ensureTitlelessEntryType();
+        self::ensureEntryTypeOnSection($moviesSection, self::TITLELESS_TYPE);
     }
 
     public static function moviesSectionId(): int
@@ -141,6 +179,11 @@ final class Seeder
         return self::MOVIES_TYPE;
     }
 
+    public static function movieEntryType(): EntryType
+    {
+        return Craft::$app->getEntries()->getEntryTypeByHandle(self::MOVIES_TYPE);
+    }
+
     public static function genresEntryTypeHandle(): string
     {
         return self::GENRES_TYPE;
@@ -149,6 +192,11 @@ final class Seeder
     public static function peopleSectionId(): int
     {
         return (int)Craft::$app->getEntries()->getSectionByHandle(self::PEOPLE_SECTION)->id;
+    }
+
+    public static function titlelessEntryType(): EntryType
+    {
+        return Craft::$app->getEntries()->getEntryTypeByHandle(self::TITLELESS_TYPE);
     }
 
     public static function peopleEntryTypeHandle(): string
@@ -316,6 +364,60 @@ final class Seeder
         }
 
         return Craft::$app->getEntries()->getEntryTypeByHandle($typeHandle);
+    }
+
+    /**
+     * Create-if-absent, and deliberately WITHOUT ensureEntryType()'s title-field
+     * repair — that repair exists so a section's entry type can't be left
+     * title-less by accident, which is exactly the state this fixture needs to
+     * hold permanently. An empty field layout is enough: hasTitleField is
+     * derived on save from whether the layout carries a title element
+     * (craft\services\Entries::save() ~line 1632), and titleFormat defaults to
+     * null, so ImportMappingPolicy::storesTitle() reads false without any
+     * further setup.
+     */
+    private static function ensureTitlelessEntryType(): EntryType
+    {
+        $existing = Craft::$app->getEntries()->getEntryTypeByHandle(self::TITLELESS_TYPE);
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $entryType = new EntryType();
+        $entryType->handle = self::TITLELESS_TYPE;
+        $entryType->name = 'Mitest Titleless';
+        $entryType->setFieldLayout(new FieldLayout(['type' => Entry::class]));
+
+        if (!Craft::$app->getEntries()->saveEntryType($entryType)) {
+            throw new \RuntimeException('Seeder: could not save entry type ' .
+                self::TITLELESS_TYPE . ': ' . json_encode($entryType->getErrors()));
+        }
+
+        return Craft::$app->getEntries()->getEntryTypeByHandle(self::TITLELESS_TYPE);
+    }
+
+    /**
+     * Adds an entry type to a section's list of entry types, if it isn't
+     * already there. Additive and idempotent — existing entry types on the
+     * section are preserved and never reordered, so this can't disturb any
+     * test that indexes a section's entry types by position.
+     */
+    private static function ensureEntryTypeOnSection(Section $section, string $typeHandle): void
+    {
+        $current = $section->getEntryTypes();
+
+        foreach ($current as $existing) {
+            if ($existing->handle === $typeHandle) {
+                return;
+            }
+        }
+
+        $entryType = Craft::$app->getEntries()->getEntryTypeByHandle($typeHandle);
+        $section->setEntryTypes([...$current, $entryType]);
+
+        if (!Craft::$app->getEntries()->saveSection($section)) {
+            throw new \RuntimeException("Seeder: could not attach entry type {$typeHandle} to section {$section->handle}: " . json_encode($section->getErrors()));
+        }
     }
 
     private static function ensureSection(

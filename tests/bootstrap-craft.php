@@ -7,6 +7,16 @@
 // from tests/Pest.php so the Unit suite never loads this file (see
 // phpunit.integration.xml bootstrap vs phpunit.xml).
 
+// Match the control panel's Twig strictness. App::devMode() is just YII_DEBUG,
+// and Craft turns on `strict_variables` only when it is true (View.php ~2577).
+// Without this the suite renders templates in LENIENT mode while every real CP
+// runs strict — so an undefined Twig variable resolves to null in a test and
+// throws a 500 in the browser. That is not hypothetical: the settings screen
+// referenced a `targetType` variable that had been moved into PHP, every render
+// test passed, and the live CP returned a Twig RuntimeError. Defined before
+// Craft's bootstrap so the Twig options are built with it already set.
+defined('YII_DEBUG') || define('YII_DEBUG', true);
+
 use tinch\movieimporter\tests\Integration\Support\Seeder;
 
 $env = static fn(string $k, string $default): string => getenv($k) !== false ? (string)getenv($k) : $default;

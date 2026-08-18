@@ -6,14 +6,13 @@ use Craft;
 use craft\base\Model;
 use craft\base\Plugin as BasePlugin;
 use craft\events\RegisterUrlRulesEvent;
+use craft\models\EntryType;
 use craft\web\UrlManager;
 use tinch\movieimporter\models\ImageMap;
-use tinch\movieimporter\models\PeopleMap;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\services\ImportMappingPolicy;
 use tinch\movieimporter\services\ImportService;
-use tinch\movieimporter\tmdb\dto\Credit;
-use tinch\movieimporter\tmdb\dto\MovieDetail;
+use tinch\movieimporter\services\MappingOptionsBuilder;
 use tinch\movieimporter\tmdb\ImageDownloader;
 use tinch\movieimporter\tmdb\TmdbClient;
 use tinch\movieimporter\tmdb\TmdbConfig;
@@ -131,78 +130,70 @@ class Plugin extends BasePlugin
         // memoizes only on success, so per-type catches would fire one failed
         // HTTP request per image type where this fires one in total — on the
         // screen whose whole point is to stay usable when TMDB is unreachable.
+        //
+        // Captured, not swallowed. Keeping the fallbacks is right; saying
+        // nothing about them is not. They are visually identical to live
+        // values, so a typo'd env var name saved cleanly and only surfaced
+        // later as an editor's failed import. This is the one place on the
+        // screen that can know, so it reports.
+        $tmdbError = null;
+
         try {
             foreach ($sizeGroups as $group) {
                 $imageSizes[$group] = $this->getTmdbConfig()->sizes($group) ?: $imageSizes[$group];
             }
-        } catch (\Throwable) {
-            // Keep the fallbacks assigned above.
+        } catch (\Throwable $e) {
+            // Keep the fallbacks assigned above, and report the cause.
+            $tmdbError = $e->getMessage();
         }
 
+        $settings = $this->getSettings();
+
+        // One policy, shared. The builder consults it for every row and the
+        // template consults it for the headshot cascade; it is a stateless set
+        // of predicates, so a second instance bought nothing.
+        $policy = new ImportMappingPolicy();
+        $builder = new MappingOptionsBuilder($policy);
+
+        // Null whenever the section or entry type is unset or has been deleted —
+        // the three states the template already renders explanatory copy for.
+        $targetType = $this->resolveTargetEntryType($settings);
+
         return Craft::$app->getView()->renderTemplate('movie-importer/settings', [
-            'settings' => $this->getSettings(),
-            'mappablePaths' => MovieDetail::mappablePaths(),
-            'policy' => new ImportMappingPolicy(),
+            'settings' => $settings,
+            'policy' => $policy,
+            'tmdbError' => $tmdbError,
             'imageSizes' => $imageSizes,
-            // Values come from ImageMap (the single source shared with the
-            // import and LinkRecord); only the labels live here.
-            'imageTypeOptions' => [
-                ['label' => Craft::t('movie-importer', 'Poster'), 'value' => ImageMap::TYPE_POSTER],
-                ['label' => Craft::t('movie-importer', 'Backdrop'), 'value' => ImageMap::TYPE_BACKDROP],
-                ['label' => Craft::t('movie-importer', 'Logo'), 'value' => ImageMap::TYPE_LOGO],
-            ],
-            'roleOptions' => self::roleOptions(),
+            'mappingTables' => $targetType !== null
+                ? $builder->tablesForEntryType($targetType, $settings)
+                : [],
         ]);
     }
 
     /**
-     * The credit-role vocabulary the People region's per-field <select> offers,
-     * in Craft's optgroup-flavoured options shape (an entry carrying `optgroup`
-     * opens a group — see _includes/forms/select.twig).
-     *
-     * Built by walking PeopleMap::roles() rather than PeopleMap::JOBS and
-     * ::DEPARTMENTS directly, for the same reason imageTypeOptions takes its
-     * values from ImageMap: roles() is the list PeopleMap::fromArray()
-     * validates against, so deriving the UI from it makes "offered" and
-     * "accepted" the same set by construction. A role offered here but rejected
-     * there would be silently dropped on save; a role accepted there but never
-     * offered would be unreachable.
-     *
-     * Only the labels live here. The values stay Credit's own prefixed strings,
-     * because those are compared verbatim against TMDB's job and department
-     * names by Credit::matchesRole().
-     *
-     * @return list<array<string, string>>
+     * The SAVED movie entry type, or null when the section or entry type is
+     * unset or no longer exists. Resolved here rather than in Twig so the
+     * template and the table builder cannot disagree about which entry type
+     * they describe.
      */
-    private static function roleOptions(): array
+    private function resolveTargetEntryType(Settings $settings): ?EntryType
     {
-        $cast = [];
-        $jobs = [];
-        $departments = [];
+        if ($settings->defaultSectionId === null || !$settings->defaultEntryTypeHandle) {
+            return null;
+        }
 
-        foreach (PeopleMap::roles() as $role) {
-            if ($role === Credit::ROLE_CAST) {
-                $cast[] = ['label' => Craft::t('movie-importer', 'Cast'), 'value' => $role];
-            } elseif (str_starts_with($role, Credit::JOB_PREFIX)) {
-                $jobs[] = [
-                    'label' => Craft::t('movie-importer', substr($role, strlen(Credit::JOB_PREFIX))),
-                    'value' => $role,
-                ];
-            } elseif (str_starts_with($role, Credit::DEPT_PREFIX)) {
-                $departments[] = [
-                    'label' => Craft::t('movie-importer', substr($role, strlen(Credit::DEPT_PREFIX))),
-                    'value' => $role,
-                ];
+        $section = Craft::$app->getEntries()->getSectionById($settings->defaultSectionId);
+
+        if ($section === null) {
+            return null;
+        }
+
+        foreach ($section->getEntryTypes() as $entryType) {
+            if ($entryType->handle === $settings->defaultEntryTypeHandle) {
+                return $entryType;
             }
         }
 
-        return [
-            ['optgroup' => Craft::t('movie-importer', 'Cast')],
-            ...$cast,
-            ['optgroup' => Craft::t('movie-importer', 'By job')],
-            ...$jobs,
-            ['optgroup' => Craft::t('movie-importer', 'By department')],
-            ...$departments,
-        ];
+        return null;
     }
 }

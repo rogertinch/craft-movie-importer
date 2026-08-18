@@ -1,0 +1,95 @@
+{% import "_includes/forms" as forms %}
+
+{# Handle is empty on the entry's native Title row, so fall back to a literal.
+   tableId is passed by _map-table.twig and keeps these unique across tables. #}
+{% set rowId = (tableId ?? 'mi-map') ~ '-' ~ (handle ?: 'title') %}
+
+{# One field's mapping row, built from MappingOptionsBuilder::tablesForEntryType().
+
+   Every <td> carries data-title because Craft's responsive-table JS adds
+   `.collapsed` when the table outgrows its container, and `table.collapsed`
+   hides <thead> entirely — column identity is then carried solely by
+   [data-title]::before. Feed Me's own mapping table omits it and loses its
+   labels the moment it collapses.
+
+   Live-measured (2026-08-18): `.collapsed` never actually applies to THIS
+   table — see _map-table.twig's comment for the numbers. data-title is
+   defensive here, unexercised in the shipped screen today, and kept because
+   it's cheap and becomes load-bearing the moment a column is added. #}
+
+<tr>
+    <td data-title="{{ "Field"|t('movie-importer') }}">
+        {# <bdi> because a field name is admin-authored: on a Hebrew or Arabic
+           Craft install it is an RTL run inside an otherwise-LTR cell, and the
+           bidi algorithm would drag the neutral characters around it — brackets,
+           a trailing colon — to the wrong end. Same rule search.js applies to
+           TMDB titles.
+
+           Deliberately NOT on the handle: Craft's HandleValidator pins handles
+           to `[a-zA-Z][a-zA-Z0-9_]*`, so a handle is always a pure ASCII LTR
+           run with nothing to isolate. Verified, not assumed. #}
+        <span class="mi-map-name"><bdi>{{ name }}</bdi></span>
+        {% if handle %}<code class="mi-map-handle">{{ handle }}</code>{% endif %}
+    </td>
+
+    <td data-title="{{ "Receives"|t('movie-importer') }}">
+        {# Every branch names its <select> with aria-label: name and handle sit
+           in the row's FIRST <td>, a sibling of this one, so a bare
+           forms.select here has no <label for> associating it with either —
+           a screen reader would otherwise hear an unlabelled combobox on
+           every single row of a screen whose entire purpose is these
+           controls. Craft's forms/select.twig merges inputAttributes
+           recursively and honours aria.label directly (falling back to
+           aria-labelledby only when aria.label is absent), so this is enough
+           on its own — no separate labelledby wiring needed. #}
+        {% if locked %}
+            {# Disabled rather than absent: every row carries a control in this
+               column, so the table reads as one shape. #}
+            {{ forms.select({
+                options: [{ label: lockedLabel, value: '' }],
+                value: '',
+                disabled: true,
+                inputAttributes: { aria: { label: name } },
+            }) }}
+        {% elseif mapKey %}
+            {# describedBy, not just aria-label: a warned row renders an ENABLED
+               select (relationWarning() only fires when the row is mapped), so
+               it sits in the tab order while its warning lives in a separate
+               <tr> with no programmatic link. Without this a screen-reader user
+               in forms mode hears "Cast, combobox" and never learns the field
+               can't relate to the chosen section — the one thing that row
+               exists to say. WCAG 1.3.1. Craft rewrites aria-describedby
+               alongside id when it namespaces the settings render
+               (Html::_namespaceAttributes), so the reference survives. #}
+            {{ forms.select({
+                name: mapKey ~ '[' ~ handle ~ ']',
+                options: options,
+                value: value,
+                describedBy: warning ? rowId ~ '-warning' : false,
+                inputAttributes: { aria: { label: name } },
+            }) }}
+        {% else %}
+            {{ forms.select({
+                options: [{ label: '—', value: '' }],
+                value: '',
+                disabled: true,
+                describedBy: rowId ~ '-reason',
+                inputAttributes: { aria: { label: name } },
+            }) }}
+            <span class="light mi-map-reason" id="{{ rowId }}-reason">{{ reason }}</span>
+        {% endif %}
+    </td>
+</tr>
+
+{% if warning %}
+    <tr class="mi-map-warning">
+        <td colspan="2" data-title="{{ "Warning"|t('movie-importer') }}">
+            {# .readable, or Craft's note styling never lands — its note
+               selectors are scoped to `.readable blockquote.note`, and a plugin
+               settings render is outside that scope. #}
+            <div class="readable">
+                <blockquote class="note warning" id="{{ rowId }}-warning">{{ warning }}</blockquote>
+            </div>
+        </td>
+    </tr>
+{% endif %}

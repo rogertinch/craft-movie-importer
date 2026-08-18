@@ -303,11 +303,12 @@ final class ImportService extends Component
     }
 
     /**
-     * Relates the movie's TMDB genres as find-or-create entries on the mapped
-     * Entries field. Optional: does nothing unless all three genre settings are
-     * configured. Union-merges with the field's current relations so a genre an
-     * editor added by hand is never removed on re-import. Every problem is a
-     * warning; genres never fail the import.
+     * Relates the movie's TMDB genres as find-or-create entries on every mapped
+     * Entries field — more than one field can receive genres. Optional: does
+     * nothing unless all three genre settings are configured. Union-merges with
+     * each field's current relations so a genre an editor added by hand is
+     * never removed on re-import. Every problem is a warning; genres never
+     * fail the import.
      *
      * @return list<string>
      */
@@ -318,25 +319,49 @@ final class ImportService extends Component
         Settings $settings,
         ImportMappingPolicy $policy,
     ): array {
-        if ($settings->genreFieldHandle === null
-            || $settings->genreSectionId === null
-            || $settings->genreEntryTypeHandle === null) {
-            return []; // genres not configured — nothing to do
+        $genreHandles = $settings->genreFields();
+
+        if ($genreHandles === []) {
+            return []; // no field asks for genres — nothing to do
+        }
+
+        // A field DOES ask for genres but the destination is unset. This used
+        // to fall into the same silent `return []` as "not configured", so
+        // neither the queue log nor the settings screen said anything and the
+        // field stayed empty forever. The two states are not the same: one is a
+        // choice, the other is a broken mapping.
+        if ($settings->genreSectionId === null || $settings->genreEntryTypeHandle === null) {
+            return [Craft::t('movie-importer', 'Genres were not imported: no genre section or entry type is configured in Movie Importer’s settings.')];
         }
 
         $warnings = [];
-        $field = $this->resolveMappableField(
-            $entry->getFieldLayout(),
-            $settings->genreFieldHandle,
-            $policy->isEntriesRelation(...),
-            'genre relation',
-            'related entries',
-            $warnings,
-        );
-        if ($field === null) {
+        $fieldLayout = $entry->getFieldLayout();
+        $eligible = [];
+
+        // Filter to fields that exist and accept entries BEFORE resolving, so a
+        // stale mapping never creates genre entries for a field that will then
+        // be skipped — the same ordering applyPeople() uses.
+        foreach ($genreHandles as $handle) {
+            $field = $this->resolveMappableField(
+                $fieldLayout,
+                $handle,
+                $policy->isEntriesRelation(...),
+                'genre relation',
+                'related entries',
+                $warnings,
+            );
+
+            if ($field !== null) {
+                $eligible[] = $handle;
+            }
+        }
+
+        if ($eligible === []) {
             return $warnings;
         }
 
+        // Resolved once for the whole movie, then related to each eligible
+        // field: the genre entries are identical, only the relation differs.
         $resolution = (new GenreRelationService())->resolveIds($movie, $settings, $siteId);
         $warnings = array_merge($warnings, $resolution->warnings);
 
@@ -344,17 +369,16 @@ final class ImportService extends Component
             return $warnings;
         }
 
-        // Union merge: keep whatever's already related, add the resolved genres.
-        // getFieldValue() on a relational field returns an ElementQuery (empty
-        // on a new entry, the persisted relations on an update); ids() is the
-        // same read applyImages()'s setFieldValue([...]) pattern complements.
-        // status(null) is load-bearing: ElementQuery::normalizeValue() (called
-        // by getFieldValue() on a relational field) defaults to enabled-only,
-        // so without it a genre an editor hand-related but disabled is invisible
-        // here and setFieldValue() below silently deletes the relation.
-        $existingIds = array_map('intval', $entry->getFieldValue($settings->genreFieldHandle)->status(null)->ids());
-        $merged = array_values(array_unique([...$existingIds, ...$resolution->ids]));
-        $entry->setFieldValue($settings->genreFieldHandle, $merged);
+        foreach ($eligible as $handle) {
+            // Union merge: keep whatever's already related, add the resolved
+            // genres. status(null) is load-bearing —
+            // BaseRelationField::normalizeValue() builds this query with
+            // ElementQuery's enabled-only default, so without it a genre an
+            // editor hand-related but disabled is invisible here and
+            // setFieldValue() below silently deletes the relation.
+            $existingIds = array_map('intval', $entry->getFieldValue($handle)->status(null)->ids());
+            $entry->setFieldValue($handle, array_values(array_unique([...$existingIds, ...$resolution->ids])));
+        }
 
         return $warnings;
     }
@@ -376,12 +400,16 @@ final class ImportService extends Component
         Settings $settings,
         ImportMappingPolicy $policy,
     ): array {
-        $map = PeopleMap::fromArray($settings->peopleMap);
+        $map = PeopleMap::fromArray($settings->peopleRoles());
 
-        if ($map->isEmpty()
-            || $settings->peopleSectionId === null
-            || $settings->peopleEntryTypeHandle === null) {
-            return []; // people not configured — nothing to do
+        if ($map->isEmpty()) {
+            return []; // no field asks for credits — nothing to do
+        }
+
+        // See applyGenres(): a mapped role with no destination is a broken
+        // mapping, not an unconfigured one, and must not fail silently.
+        if ($settings->peopleSectionId === null || $settings->peopleEntryTypeHandle === null) {
+            return [Craft::t('movie-importer', 'Cast and crew were not imported: no people section or entry type is configured in Movie Importer’s settings.')];
         }
 
         $warnings = [];

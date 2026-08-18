@@ -1,0 +1,89 @@
+{# One mapping table. `index` makes the heading/table ids unique, because Craft
+   permits two field-layout tabs to share a name and a duplicate id would point
+   every aria-labelledby at the first one. #}
+{% set tableId = 'mi-map-' ~ (index ?? 0) %}
+
+{# h3, not h2: these sit INSIDE the "Import mapping" h2 section, so emitting h2
+   here made every tab a sibling of the section that contains it — heading
+   navigation read "Import mapping / Content / Meta" as four peers rather than a
+   section and its parts. WCAG 1.3.1. #}
+{# The native-attribute table has no field-layout tab to name it, and rendering
+   it unlabelled left an orphan table sitting above the named ones — legible to
+   assistive tech via aria-label, invisible as structure to everyone else. It
+   gets the same heading treatment as a tab, so the page reads as a sequence of
+   named groups rather than one nameless table plus some named ones. #}
+{% if heading %}
+    <h3 id="{{ tableId }}-heading"><bdi>{{ heading }}</bdi></h3>
+{% else %}
+    <h3 id="{{ tableId }}-heading">{{ "Entry"|t('movie-importer') }}</h3>
+{% endif %}{# tab names are admin-authored; same bidi rule as the field name #}
+
+{# `collapsible` is Craft's own responsive-table hook: Craft.cp collects
+   `table.collapsible` at init and adds `.collapsed` when the table outgrows
+   its CONTAINER (`table.width() - 30 > containerWidth`) — not the viewport,
+   which is the right instrument and the same lesson the search results' named
+   container query records. Note the collection happens once at init, so a
+   table injected later would never collapse; this screen is server-rendered,
+   so that is fine.
+
+   Live-measured (2026-08-18): this table never actually collapses. It's
+   `fullwidth`, and its cell content (the <select>s) compresses down to
+   94–120px rather than forcing overflow, so table width tracks container
+   width at every width tried, 1280px down to 200px — `.collapsed` never
+   applied. The class and the data-title attributes below are kept anyway:
+   they're cheap, and correct the moment this table gains a column wide
+   enough to force real overflow. Until then, treat them as defensive rather
+   than the operative mechanism — forced by hand, the markup is correct.
+
+   Named either by its own heading or, for the headingless first table (the
+   entry's native attributes), by an aria-label — several tables on one screen
+   with no accessible name read as "table, table, table" in a screen reader's
+   table list. #}
+<table class="mi-mapping data fullwidth collapsible" aria-labelledby="{{ tableId }}-heading">
+    <thead>
+        <tr>
+            <th scope="col">{{ "Field"|t('movie-importer') }}</th>
+            <th scope="col">{{ "Receives"|t('movie-importer') }}</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in rows %}
+            {% include 'movie-importer/_settings/_map-row' with row|merge({ tableId: tableId }) only %}
+        {% endfor %}
+    </tbody>
+</table>
+
+{# Fields that can receive nothing still get a row — "why isn't my field here?"
+   must never be a question — but on a real entry type they outnumber the
+   mappable ones roughly two to one, and they all say a variant of the same
+   sentence. A <details> keeps every one of them reachable while letting the
+   default view answer "what CAN I map?".
+
+   A second <table> rather than a <details> inside the first: <details> is flow
+   content and cannot legally contain <tr>, and the parser would hoist the rows
+   straight back out. #}
+{% set unmappableRows = unmappableRows ?? [] %}
+{% if unmappableRows|length %}
+    <details class="mi-map-unmappable">
+        {# ICU plural, not "{count} fields": a one-field entry type read
+           "1 fields". Craft routes t() params through Yii's I18N, which speaks
+           ICU MessageFormat, so this also gives translators the plural rules
+           their own language needs rather than baking English's two-form
+           assumption into the string. #}
+        <summary>{{ "{count, plural, =1{# field that can’t receive TMDB values} other{# fields that can’t receive TMDB values}}"|t('movie-importer', { count: unmappableRows|length }) }}</summary>
+        <table class="mi-mapping data fullwidth"
+               aria-label="{{ "Fields that can’t receive TMDB values"|t('movie-importer') }}">
+            <thead>
+                <tr>
+                    <th scope="col">{{ "Field"|t('movie-importer') }}</th>
+                    <th scope="col">{{ "Receives"|t('movie-importer') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in unmappableRows %}
+                    {% include 'movie-importer/_settings/_map-row' with row|merge({ tableId: tableId ~ '-x' }) only %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </details>
+{% endif %}
