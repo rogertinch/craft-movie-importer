@@ -521,7 +521,26 @@
 .mi-mapping td:nth-child(2) {
     width: 22rem;
 }
-.mi-mapping td:nth-child(2) .select {
+/* Both halves. Craft draws the caret as `.select:not(.selectize)::after`,
+   absolutely positioned against the WRAPPER (`inset-inline-end: 9px`), while
+   the <select> shrink-wraps to its longest option. Stretching only the wrapper
+   therefore stranded every caret at the column's inline end, 118–235px clear of
+   the control it belongs to — measured live across all 12 rows at 1280px, and
+   `pointer-events: none` on the pseudo means it was not even a click target.
+   Every select elsewhere on this screen sits at 0px. Stretching the select too
+   restores `wrapper.right === select.right`, which is the actual invariant, and
+   makes the whole 328px clickable.
+
+   Craft reserves the caret's room with `padding-inline: 10px 22px` on the
+   select, so a long option label cannot run under it. Note both of those are
+   LOGICAL properties, so the caret and its reserve flip together on an RTL
+   install and `width: 100%` is direction-neutral — this holds in both
+   directions, which matters on a table already hardened for RTL field names.
+
+   Applies to the <details> table too: it carries .mi-mapping and the same
+   second column, and its disabled "—" selects were the worst instance. */
+.mi-mapping td:nth-child(2) .select,
+.mi-mapping td:nth-child(2) .select select {
     width: 100%;
 }
 .mi-mapping .mi-map-name {

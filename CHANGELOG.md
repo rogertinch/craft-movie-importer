@@ -18,6 +18,9 @@
 ### Fixed
 - Mapping warnings now appear beside the field they’re about, instead of above the whole
   screen.
+- Each dropdown in the mapping table now shows its arrow on the dropdown itself. The arrow
+  was being drawn at the far right of the column, well clear of the control it belonged to,
+  and clicking it did nothing.
 
 ### Added
 - Import a movie’s cast and crew as related People entries. Map an Entries field on the movie

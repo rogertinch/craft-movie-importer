@@ -79,6 +79,25 @@ final class Seeder
      */
     public const TITLELESS_TYPE = 'mitest_titleless';
 
+    /**
+     * An entry type with TWO field-layout tabs.
+     *
+     * Every other seeded type has exactly one, which meant the settings
+     * screen's "one table per tab" behaviour was only ever exercised in its
+     * one-tab form — at both levels, because MappingOptionsBuilderTest's tab
+     * test loops over whatever tabs the seeded type happens to have. That blind
+     * spot let a real defect ship: _map-table.twig built its heading/table ids
+     * from an `index` settings.twig never passed, so EVERY table rendered
+     * id="mi-map-0-heading" — duplicate ids, with every table's
+     * aria-labelledby pointing at the first tab's heading. Invisible on one
+     * tab; wrong on two.
+     *
+     * Deliberately mixed: tab 1 carries the title plus a scalar-mappable field,
+     * tab 2 carries an Assets field plus the unmappable Addresses field, so the
+     * per-tab <details> disclosure is covered on a non-first tab too.
+     */
+    public const TWO_TAB_TYPE = 'mitest_twotab';
+
     public static function run(): void
     {
         // Genres section first: the movies genre fields reference it by uid.
@@ -162,6 +181,9 @@ final class Seeder
 
         self::ensureTitlelessEntryType();
         self::ensureEntryTypeOnSection($moviesSection, self::TITLELESS_TYPE);
+
+        self::ensureTwoTabEntryType();
+        self::ensureEntryTypeOnSection($moviesSection, self::TWO_TAB_TYPE);
     }
 
     public static function moviesSectionId(): int
@@ -197,6 +219,12 @@ final class Seeder
     public static function titlelessEntryType(): EntryType
     {
         return Craft::$app->getEntries()->getEntryTypeByHandle(self::TITLELESS_TYPE);
+    }
+
+    /** The two-tab fixture — see TWO_TAB_TYPE for why it exists. */
+    public static function twoTabEntryType(): EntryType
+    {
+        return Craft::$app->getEntries()->getEntryTypeByHandle(self::TWO_TAB_TYPE);
     }
 
     public static function peopleEntryTypeHandle(): string
@@ -394,6 +422,56 @@ final class Seeder
         }
 
         return Craft::$app->getEntries()->getEntryTypeByHandle(self::TITLELESS_TYPE);
+    }
+
+    /**
+     * Create-if-absent, with two named tabs.
+     *
+     * Field layouts are set in config-array form for the same reason
+     * ensureEntryType() gives: it is what setTabs() hydrates reliably. Tab
+     * names are deliberately NOT "Content", so a test can tell these tables
+     * apart from every other seeded type's single Content tab.
+     *
+     * Idempotent by early return, like ensureTitlelessEntryType(): the testsite
+     * is long-lived and this must not rewrite a layout on every run.
+     */
+    private static function ensureTwoTabEntryType(): EntryType
+    {
+        $existing = Craft::$app->getEntries()->getEntryTypeByHandle(self::TWO_TAB_TYPE);
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $field = static fn(string $handle): array => [
+            'type' => CustomField::class,
+            'fieldUid' => self::field($handle)->uid,
+        ];
+
+        $layout = new FieldLayout(['type' => Entry::class]);
+        $layout->setTabs([
+            [
+                'name' => 'Details',
+                'elements' => [self::titleElement(), $field(self::TEXT_FIELD)],
+            ],
+            [
+                // An unmappable field on a NON-FIRST tab, so the per-tab
+                // <details> disclosure is covered somewhere other than tab one.
+                'name' => 'Media',
+                'elements' => [$field(self::IMG_POSTER_FIELD), $field(self::UNMAPPABLE_FIELD)],
+            ],
+        ]);
+
+        $entryType = new EntryType();
+        $entryType->handle = self::TWO_TAB_TYPE;
+        $entryType->name = 'Mitest Two Tab';
+        $entryType->setFieldLayout($layout);
+
+        if (!Craft::$app->getEntries()->saveEntryType($entryType)) {
+            throw new \RuntimeException('Seeder: could not save entry type ' .
+                self::TWO_TAB_TYPE . ': ' . json_encode($entryType->getErrors()));
+        }
+
+        return Craft::$app->getEntries()->getEntryTypeByHandle(self::TWO_TAB_TYPE);
     }
 
     /**
