@@ -11,10 +11,10 @@ return [
     'Import mapping' => 'Import mapping',
     'Each row below is one of your fields — choose which TMDB value it receives. A field mapped to a value or an image is refreshed from TMDB on every import, overwriting what is there. A field mapped to genres or credits instead adds relations without removing ones you added by hand. A field left on “—” is never touched.'
         => 'Each row below is one of your fields — choose which TMDB value it receives. A field mapped to a value or an image is refreshed from TMDB on every import, overwriting what is there. A field mapped to genres or credits instead adds relations without removing ones you added by hand. A field left on “—” is never touched.',
-    'Select a section to configure field mapping.' => 'Select a section to configure field mapping.',
-    'Select an entry type to configure field mapping.' => 'Select an entry type to configure field mapping.',
-    'The saved entry type no longer exists in this section. Choose an entry type above to configure field mapping.'
-        => 'The saved entry type no longer exists in this section. Choose an entry type above to configure field mapping.',
+    'Select a section to configure import mapping.' => 'Select a section to configure import mapping.',
+    'Select an entry type to configure import mapping.' => 'Select an entry type to configure import mapping.',
+    'The saved entry type no longer exists in this section. Choose an entry type above to configure import mapping.'
+        => 'The saved entry type no longer exists in this section. Choose an entry type above to configure import mapping.',
     'Use an environment variable reference such as {example}.' => 'Use an environment variable reference such as {example}.',
 
     // ---------------------------------------------------------------------

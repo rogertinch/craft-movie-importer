@@ -183,11 +183,33 @@ class Settings extends Model
      */
     private function resolveRelationMap(): array
     {
+        return $this->foldLegacyKeys()['map'];
+    }
+
+    /**
+     * The one place the legacy fold is decided: which handle ends up with which
+     * role, and which credit role a collision discarded.
+     *
+     * Both halves live here because they are two readings of a single rule, and
+     * they have to agree. getShimDroppedRoles() used to re-derive "genre won, so
+     * this credit role was dropped" from the raw properties independently — the
+     * same decision expressed twice, in two shapes, with nothing binding them.
+     * A change to one that missed the other would put the screen's warning out
+     * of step with the mapping it describes, silently.
+     *
+     * @return array{map: array<string, string>, dropped: array<string, string>}
+     */
+    private function foldLegacyKeys(): array
+    {
         if ($this->relationMap !== []) {
-            return $this->relationMap;
+            // Already on the current key: nothing to fold, so nothing can have
+            // been dropped by folding. This is what makes the screen's collision
+            // warning disappear after the admin's first save.
+            return ['map' => $this->relationMap, 'dropped' => []];
         }
 
         $map = [];
+        $dropped = [];
 
         if ($this->genreFieldHandle) {
             $map[$this->genreFieldHandle] = self::ROLE_GENRE;
@@ -201,16 +223,18 @@ class Settings extends Model
                 continue;
             }
 
-            // Genre wins a collision. getShimDroppedRoles() recomputes the
-            // discarded role from the same rule so the screen can name it.
+            // Genre wins a collision — it is seeded above, before this loop, so
+            // the only way a handle is already present is that it is the genre
+            // field. Record what that cost, so the screen can name it.
             if (isset($map[$handle])) {
+                $dropped[$handle] = $role;
                 continue;
             }
 
             $map[$handle] = $role;
         }
 
-        return $map;
+        return ['map' => $map, 'dropped' => $dropped];
     }
 
     /**
@@ -282,14 +306,6 @@ class Settings extends Model
      */
     public function getShimDroppedRoles(): array
     {
-        if ($this->relationMap !== [] || !$this->genreFieldHandle) {
-            return [];
-        }
-
-        $role = $this->peopleMap[$this->genreFieldHandle] ?? null;
-
-        return (is_string($role) && trim($role) !== '')
-            ? [$this->genreFieldHandle => $role]
-            : [];
+        return $this->foldLegacyKeys()['dropped'];
     }
 }

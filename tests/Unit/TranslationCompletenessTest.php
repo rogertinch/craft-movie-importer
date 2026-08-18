@@ -48,8 +48,8 @@ it('has a translation entry for every literal movie-importer string in the files
 
         foreach ($lines as $index => $line) {
             $strings = $kind === 'twig'
-                ? extractTwigTranslatedStrings($line)
-                : extractPhpTranslatedStrings($line);
+                ? tct_extractTwigTranslatedStrings($line)
+                : tct_extractPhpTranslatedStrings($line);
 
             foreach ($strings as $string) {
                 if (!array_key_exists($string, $translations)) {
@@ -73,7 +73,7 @@ it('has a translation entry for every literal movie-importer string in the files
  *
  * @return list<string>
  */
-function extractTwigTranslatedStrings(string $line): array
+function tct_extractTwigTranslatedStrings(string $line): array
 {
     if (preg_match_all(
         '/"((?:[^"\\\\]|\\\\.)*)"\s*\|\s*(?:t|translate)\s*\(\s*[\'"]movie-importer[\'"]\s*\)/u',
@@ -98,7 +98,7 @@ function extractTwigTranslatedStrings(string $line): array
  *
  * @return list<string>
  */
-function extractPhpTranslatedStrings(string $line): array
+function tct_extractPhpTranslatedStrings(string $line): array
 {
     if (preg_match_all(
         '/Craft::t\s*\(\s*[\'"]movie-importer[\'"]\s*,\s*\'((?:[^\'\\\\]|\\\\.)*)\'/u',

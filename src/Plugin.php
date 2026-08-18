@@ -139,7 +139,12 @@ class Plugin extends BasePlugin
         }
 
         $settings = $this->getSettings();
-        $builder = new MappingOptionsBuilder();
+
+        // One policy, shared. The builder consults it for every row and the
+        // template consults it for the headshot cascade; it is a stateless set
+        // of predicates, so a second instance bought nothing.
+        $policy = new ImportMappingPolicy();
+        $builder = new MappingOptionsBuilder($policy);
 
         // Null whenever the section or entry type is unset or has been deleted —
         // the three states the template already renders explanatory copy for.
@@ -147,7 +152,7 @@ class Plugin extends BasePlugin
 
         return Craft::$app->getView()->renderTemplate('movie-importer/settings', [
             'settings' => $settings,
-            'policy' => new ImportMappingPolicy(),
+            'policy' => $policy,
             'imageSizes' => $imageSizes,
             'mappingTables' => $targetType !== null
                 ? $builder->tablesForEntryType($targetType, $settings)
