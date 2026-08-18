@@ -917,3 +917,69 @@ it('opens the relation destinations when a field is mapped to a relation', funct
 
     expect(sr_renderSettings())->toContain('<details class="mi-map-destinations" open>');
 });
+
+// ---------------------------------------------------------------------------
+// Multi-tab render coverage (Seeder::TWO_TAB_TYPE)
+// ---------------------------------------------------------------------------
+
+/** Points the destination at the two-tab fixture instead of the one-tab movie type. */
+function sr_configureTwoTab(): void
+{
+    $s = Plugin::$plugin->getSettings();
+    $s->defaultSectionId = Seeder::moviesSectionId();
+    $s->defaultEntryTypeHandle = Seeder::TWO_TAB_TYPE;
+}
+
+it('renders one table per tab, each with its own heading, on a two-tab entry type', function () {
+    sr_configureTwoTab();
+
+    $html = sr_renderSettings();
+
+    expect($html)->toContain('>Details<');
+    expect($html)->toContain('>Media<');
+    // Native table + two tabs.
+    expect(substr_count($html, 'class="mi-mapping data fullwidth collapsible"'))->toBe(3);
+});
+
+it('gives every table on a two-tab entry type a DISTINCT heading id', function () {
+    // The defect this fixture exists for: _map-table.twig builds its ids from
+    // an `index` settings.twig has to pass. Without it every table rendered
+    // id="mi-map-0-heading" — duplicate ids, with every table's
+    // aria-labelledby pointing at the first tab's heading. A one-tab entry
+    // type cannot show this, and every other fixture has one tab.
+    sr_configureTwoTab();
+
+    $html = sr_renderSettings();
+    preg_match_all('/<h3 id="([^"]+)">/', $html, $m);
+
+    expect(count($m[1]))->toBeGreaterThanOrEqual(3);
+    expect($m[1])->toBe(array_unique($m[1]));
+});
+
+it('points each table at its OWN heading, not the first one', function () {
+    sr_configureTwoTab();
+
+    $html = sr_renderSettings();
+    preg_match_all('/aria-labelledby="([^"]+)"/', $html, $labels);
+    $tableLabels = array_values(array_filter($labels[1], static fn(string $id): bool => str_contains($id, 'mi-map-')));
+
+    expect(count($tableLabels))->toBe(3);
+    expect($tableLabels)->toBe(array_unique($tableLabels));
+    // And each referenced id is a heading that actually exists.
+    foreach ($tableLabels as $id) {
+        expect($html)->toMatch('/<h3 id="' . preg_quote($id, '/') . '">/');
+    }
+});
+
+it('scopes the unmappable disclosure to the tab that owns the field', function () {
+    // The unmappable field is on the Media tab; the disclosure must appear
+    // there and not under Details.
+    sr_configureTwoTab();
+
+    $html = sr_renderSettings();
+
+    expect(substr_count($html, '<details class="mi-map-unmappable">'))->toBe(1);
+    // It follows the Media heading, not the Details one.
+    $details = strpos($html, '<details class="mi-map-unmappable">');
+    expect(strpos($html, '>Media<'))->toBeLessThan($details);
+});

@@ -343,3 +343,45 @@ it('warns on the row that won a genre/people collision, naming the dropped role'
 
     expect($warning)->toContain('cast');
 });
+
+// ---------------------------------------------------------------------------
+// Multi-tab coverage
+// ---------------------------------------------------------------------------
+//
+// Every other seeded entry type has exactly one field-layout tab, so "one
+// table per tab" was only ever exercised in its one-tab form — including by
+// the tab test above, which loops over whatever tabs the seeded type happens
+// to have and therefore passed on a single tab without asserting anything
+// about the multi-table case. Seeder::TWO_TAB_TYPE exists to close that.
+
+it('emits one table per tab, in layout order, for a two-tab entry type', function () {
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType(Seeder::twoTabEntryType(), new Settings());
+
+    // Native attribute table first, then one per tab.
+    expect($tables)->toHaveCount(3);
+    expect($tables[0]['heading'])->toBeNull();
+    expect($tables[1]['heading'])->toBe('Details');
+    expect($tables[2]['heading'])->toBe('Media');
+});
+
+it('keeps each tab’s fields in its own table', function () {
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType(Seeder::twoTabEntryType(), new Settings());
+
+    $handlesIn = static fn(array $t): array => array_map(
+        static fn(array $r): string => $r['handle'],
+        mob_allRows($t),
+    );
+
+    expect($handlesIn($tables[1]))->toBe([Seeder::TEXT_FIELD]);
+    expect($handlesIn($tables[2]))->toEqualCanonicalizing([Seeder::IMG_POSTER_FIELD, Seeder::UNMAPPABLE_FIELD]);
+});
+
+it('splits unmappable rows per tab, not globally', function () {
+    // The unmappable field sits on the SECOND tab, so tab one must carry none
+    // and tab two exactly one. A global split would put it in the wrong table.
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType(Seeder::twoTabEntryType(), new Settings());
+
+    expect($tables[1]['unmappableRows'])->toBe([]);
+    expect($tables[2]['unmappableRows'])->toHaveCount(1);
+    expect($tables[2]['unmappableRows'][0]['handle'])->toBe(Seeder::UNMAPPABLE_FIELD);
+});
