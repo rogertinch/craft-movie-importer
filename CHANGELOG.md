@@ -1,6 +1,6 @@
 # Release Notes for Movie Importer
 
-## 1.3.1 - Unreleased
+## 1.3.1 - 2026-08-23
 
 ### Changed
 - The entries-index button and its panel heading now read “New Movie Import entry” instead of
