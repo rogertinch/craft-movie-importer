@@ -155,6 +155,13 @@ it('emits a row for every custom field, including unmappable ones', function () 
         $entryType->getFieldLayout()->getCustomFields(),
     );
 
+    // tablesForEntryType() deliberately moves unmappable rows into a separate
+    // disclosure bucket, so flattening both buckets cannot preserve their
+    // original cross-bucket order. This assertion owns field coverage; the
+    // per-tab tests below own presentation order.
+    sort($handles);
+    sort($expected);
+
     expect($handles)->toBe($expected);
 });
 
@@ -209,6 +216,9 @@ it('skips a field-layout element whose field no longer resolves, instead of thro
     // Every REAL field still gets a row; the broken element contributes none —
     // not a row with a null/empty handle, not an exception.
     $expected = array_map(static fn($f) => $f->handle, $realFields);
+
+    sort($handles);
+    sort($expected);
 
     expect($handles)->toBe($expected);
 });
