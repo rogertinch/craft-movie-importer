@@ -3,6 +3,7 @@
 use craft\web\View;
 use tinch\movieimporter\models\ImportState;
 use tinch\movieimporter\Plugin;
+use tinch\movieimporter\web\assets\importtracker\ImportTrackerAsset;
 use tinch\movieimporter\web\assets\search\SearchAsset;
 
 /**
@@ -33,9 +34,9 @@ function str_render(array $vars = []): string
  * installs this via a Composer path repo, so @tinch/movieimporter resolves into
  * vendor/ while the source being tested lives at getBasePath().
  */
-function str_asset(string $file): string
+function str_asset(string $file, string $bundle = 'search'): string
 {
-    $path = Plugin::$plugin->getBasePath() . '/web/assets/search/dist/' . $file;
+    $path = Plugin::$plugin->getBasePath() . '/web/assets/' . $bundle . '/dist/' . $file;
 
     expect($path)->toBeReadableFile();
 
@@ -133,6 +134,7 @@ it('ships the asset files its bundle declares', function () {
 
     expect($bundle->js)->toContain('search.js');
     expect($bundle->css)->toContain('search.css');
+    expect($bundle->depends)->toContain(ImportTrackerAsset::class);
 
     // Declaring a file the bundle cannot publish is a 404 in the CP and a dead
     // search box, and nothing else in the suite would notice.
@@ -160,11 +162,14 @@ it('publishes its assets through Craft rather than only existing on disk', funct
 });
 
 it('targets the three endpoints the controllers expose', function () {
-    $js = str_asset('search.js');
+    $search = str_asset('search.js');
+    $tracker = str_asset('import-tracker.js', 'importtracker');
 
-    expect($js)->toContain('movie-importer/search');
-    expect($js)->toContain('movie-importer/import');
-    expect($js)->toContain('movie-importer/status');
+    expect($search)->toContain('movie-importer/search');
+    expect($search)->toContain('MovieImporterImportTracker.submit');
+    expect($search)->toContain('MovieImporterImportTracker.watch');
+    expect($tracker)->toContain('movie-importer/import');
+    expect($tracker)->toContain('movie-importer/status');
 });
 
 it('speaks the same state vocabulary the server does', function () {

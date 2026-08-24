@@ -2,8 +2,8 @@
 
 namespace tinch\movieimporter\web\assets\search;
 
-use craft\web\assets\cp\CpAsset;
 use tinch\movieimporter\web\assets\TranslatedAssetBundle;
+use tinch\movieimporter\web\assets\importtracker\ImportTrackerAsset;
 
 /**
  * The CP search UI's behaviour and styles.
@@ -29,7 +29,7 @@ class SearchAsset extends TranslatedAssetBundle
      * @inheritdoc
      */
     public $depends = [
-        CpAsset::class,
+        ImportTrackerAsset::class,
     ];
 
     /**

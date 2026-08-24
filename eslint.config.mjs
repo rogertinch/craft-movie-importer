@@ -54,6 +54,7 @@ export default [
                 // convention alone leaves no-undef firing with no obvious cause.
                 Craft: 'readonly',
                 Garnish: 'readonly',
+                MovieImporterImportTracker: 'readonly',
                 $: 'readonly',
                 jQuery: 'readonly',
             },
@@ -80,6 +81,18 @@ export default [
             // it 26 times, all of them plain style, and satisfying it means
             // rewriting 26 callbacks — a diff that would bury whatever real
             // change it travelled with. Leave it off.
+        },
+    },
+    {
+        files: ['tests/js/**/*.js'],
+        languageOptions: {
+            ecmaVersion: 2022,
+            sourceType: 'module',
+            globals: {
+                ...globals.node,
+                ...globals.browser,
+                ...globals.vitest,
+            },
         },
     },
 ];

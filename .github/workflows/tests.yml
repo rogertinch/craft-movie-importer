@@ -46,11 +46,14 @@ jobs:
           node-version: 'lts/*'
           cache: npm
 
-      - name: Install lint tooling
+      - name: Install JavaScript tooling
         run: npm ci
 
       - name: Lint
         run: npm run lint
+
+      - name: Test
+        run: npm run test:js
 
   # Fast, Craft-free suite (tests/Unit). No app, no database — see phpunit.xml.
   unit:
