@@ -9,6 +9,7 @@
 
     const requiredHooks = [
         '[data-mi-bulk-input]',
+        '[data-mi-bulk-count]',
         '[data-mi-bulk-status]',
         '[data-mi-bulk-review]',
         '[data-mi-bulk-review-view]',

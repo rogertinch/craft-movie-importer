@@ -7,6 +7,8 @@ use craft\events\RegisterUrlRulesEvent;
 use craft\helpers\UrlHelper;
 use craft\web\UrlManager;
 use yii\base\Event;
+use yii\web\Response;
+use tinch\movieimporter\web\assets\bulk\BulkAsset;
 
 function dc_reviewUrl(): string
 {
@@ -31,8 +33,37 @@ function dc_pageTabs(): array
     return $controller->callPageTabs();
 }
 
+/**
+ * Exercise the action's real decision-making while replacing only Craft's web
+ * response formatter, which is unavailable in this console integration app.
+ *
+ * @return array{string,array,array}
+ */
+function dc_bulkPage(): array
+{
+    $view = Craft::$app->getView();
+    $view->assetBundles = [];
+
+    $controller = new class('movie-importer', Plugin::$plugin) extends DefaultController {
+        public string $renderedTemplate;
+        public array $renderedVariables;
+
+        public function renderTemplate(string $template, array $variables = [], ?string $templateMode = null): Response
+        {
+            $this->renderedTemplate = $template;
+            $this->renderedVariables = $variables;
+
+            return new Response();
+        }
+    };
+    $controller->actionBulk();
+
+    return [$controller->renderedTemplate, $controller->renderedVariables, $view->assetBundles];
+}
+
 afterEach(function () {
     Plugin::$plugin->getSettings()->defaultSectionId = null;
+    Craft::$app->getView()->assetBundles = [];
 });
 
 it('points the review URL at the configured section', function () {
@@ -73,3 +104,31 @@ it('registers the bulk import CP route before the bare section route', function 
     expect(array_search('movie-importer/bulk', array_keys($event->rules)))
         ->toBeLessThan(array_search('movie-importer', array_keys($event->rules)));
 });
+
+it('renders the configured bulk action with its selected tab and asset bundle', function () {
+    Plugin::$plugin->getSettings()->defaultSectionId = Seeder::moviesSectionId();
+
+    [$template, $variables, $assetBundles] = dc_bulkPage();
+
+    expect($template)->toBe('movie-importer/bulk');
+    expect($variables['section'])->not->toBeNull();
+    expect($variables['selectedTab'])->toBe('bulk');
+    expect($variables['tabs']['bulk']['url'])->toBe(UrlHelper::cpUrl('movie-importer/bulk'));
+    expect($variables['reviewUrl'])->toContain('entries/' . Seeder::MOVIES_SECTION);
+    expect($assetBundles)->toHaveKey(BulkAsset::class);
+});
+
+it('renders an unavailable destination state without the bulk asset bundle', function (?int $sectionId, bool $sectionMissing) {
+    Plugin::$plugin->getSettings()->defaultSectionId = $sectionId;
+
+    [$template, $variables, $assetBundles] = dc_bulkPage();
+
+    expect($template)->toBe('movie-importer/bulk');
+    expect($variables['section'])->toBeNull();
+    expect($variables['sectionMissing'])->toBe($sectionMissing);
+    expect($variables['selectedTab'])->toBe('bulk');
+    expect($assetBundles)->not->toHaveKey(BulkAsset::class);
+})->with([
+    'never configured' => [null, false],
+    'deleted section' => [99999999, true],
+]);

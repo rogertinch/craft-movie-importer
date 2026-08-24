@@ -35,9 +35,14 @@ it('renders labelled paste and review regions without inline behavior', function
     ]);
 
     expect($html)->toContain('data-movie-importer-bulk');
+    expect($html)->toContain('role="region" aria-labelledby="mi-bulk-fixed-input-label"');
+    expect($html)->toContain('id="mi-bulk-fixed-input-label" for="mi-bulk-fixed-input"');
     expect($html)->toContain('for="mi-bulk-fixed-input"');
-    expect($html)->toContain('aria-describedby="mi-bulk-fixed-help mi-bulk-fixed-status"');
+    expect($html)->toContain('aria-describedby="mi-bulk-fixed-help mi-bulk-fixed-count mi-bulk-fixed-status"');
+    expect($html)->toContain('id="mi-bulk-fixed-count" role="status" aria-live="polite" data-mi-bulk-count');
     expect($html)->toContain('data-mi-bulk-review');
+    expect($html)->toContain('role="region" aria-labelledby="mi-bulk-fixed-review-heading" data-mi-bulk-review-view');
+    expect($html)->toContain('id="mi-bulk-fixed-review-heading"');
     expect($html)->not->toContain('<script');
     expect($html)->not->toContain('<style');
 });
