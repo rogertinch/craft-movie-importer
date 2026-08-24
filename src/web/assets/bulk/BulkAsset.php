@@ -25,6 +25,7 @@ class BulkAsset extends TranslatedAssetBundle
 
     /** @inheritdoc */
     public $js = [
+        'bulk-model.js',
         'bulk-import.js',
     ];
 
