@@ -20,8 +20,11 @@
             </div>
             <div class="hidden" role="region" aria-labelledby="{{ idPrefix }}review-heading" data-mi-bulk-review-view>
                 <h2 id="{{ idPrefix }}review-heading">{{ 'Review movies'|t('movie-importer') }}</h2>
-                <div tabindex="-1" data-mi-bulk-summary></div>
+                <button type="button" class="btn" data-mi-bulk-edit>{{ 'Edit pasted list'|t('movie-importer') }}</button>
+                <p data-mi-bulk-batch-status></p>
+                <div role="status" aria-live="polite" tabindex="-1" data-mi-bulk-summary></div>
                 <div data-mi-bulk-table></div>
+                <button type="button" class="btn submit" disabled data-mi-bulk-import>{{ 'Import ready movies'|t('movie-importer') }}</button>
             </div>
         </div>
     {% else %}

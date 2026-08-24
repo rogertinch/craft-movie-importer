@@ -163,6 +163,34 @@ return [
         => 'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.',
     'Review movies' => 'Review movies',
     'Edit pasted list' => 'Edit pasted list',
+    'Import ready movies' => 'Import ready movies',
+    'Action' => 'Action',
+    'Already imported' => 'Already imported',
+    'Choose match' => 'Choose match',
+    'Duplicate' => 'Duplicate',
+    'Duplicate of pasted line {line}.' => 'Duplicate of pasted line {line}.',
+    'Edit entry' => 'Edit entry',
+    'Edit entry for {title}' => 'Edit entry for {title}',
+    'Import {count, plural, =1{# ready movie} other{# ready movies}}'
+        => 'Import {count, plural, =1{# ready movie} other{# ready movies}}',
+    'Invalid' => 'Invalid',
+    'No matches were found.' => 'No matches were found.',
+    'No TMDB movie was found for this ID.' => 'No TMDB movie was found for this ID.',
+    'Pasted line' => 'Pasted line',
+    'Ready' => 'Ready',
+    'Re-import' => 'Re-import',
+    'Re-import {title}: mapped fields will be overwritten.' => 'Re-import {title}: mapped fields will be overwritten.',
+    'Resolving' => 'Resolving',
+    'Retry' => 'Retry',
+    'Retry resolving {title}' => 'Retry resolving {title}',
+    'Status' => 'Status',
+    'TMDB asked Movie Importer to slow down. Retrying in {seconds} seconds.'
+        => 'TMDB asked Movie Importer to slow down. Retrying in {seconds} seconds.',
+    'TMDB match' => 'TMDB match',
+    'Unable to resolve this movie. Please try again.' => 'Unable to resolve this movie. Please try again.',
+    'Untitled' => 'Untitled',
+    '{ready, plural, =1{# ready} other{# ready}}, {needsMatch, plural, =1{# needs a match} other{# need a match}}, {invalid, plural, =1{# invalid} other{# invalid}}.'
+        => '{ready, plural, =1{# ready} other{# ready}}, {needsMatch, plural, =1{# needs a match} other{# need a match}}, {invalid, plural, =1{# invalid} other{# invalid}}.',
 
     // Scalar option groups (MappingOptionsBuilder::SCALAR_GROUPS) and the
     // destination/API warnings added by the 2026-08-18 critique fixes.

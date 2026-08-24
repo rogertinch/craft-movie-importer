@@ -43,6 +43,11 @@ it('renders labelled paste and review regions without inline behavior', function
     expect($html)->toContain('data-mi-bulk-review');
     expect($html)->toContain('role="region" aria-labelledby="mi-bulk-fixed-review-heading" data-mi-bulk-review-view');
     expect($html)->toContain('id="mi-bulk-fixed-review-heading"');
+    expect($html)->toContain('data-mi-bulk-edit');
+    expect($html)->toContain('data-mi-bulk-batch-status');
+    expect($html)->toContain('role="status" aria-live="polite" tabindex="-1" data-mi-bulk-summary');
+    expect($html)->toContain('data-mi-bulk-import');
+    expect($html)->not->toContain('aria-live="polite" data-mi-bulk-table');
     expect($html)->not->toContain('<script');
     expect($html)->not->toContain('<style');
 });
@@ -73,7 +78,41 @@ it('registers every server-rendered bulk string in the English catalogue', funct
         'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.',
         'Review movies',
         'Edit pasted list',
+        'Import ready movies',
     ] as $string) {
+        expect($translations)->toHaveKey($string);
+    }
+});
+
+it('registers every string the bulk script asks Craft to translate', function () {
+    $path = Plugin::$plugin->getBasePath() . '/web/assets/bulk/dist/bulk-import.js';
+    $js = file_get_contents($path);
+
+    preg_match_all("/(?<![\w.])t\(\s*'((?:[^'\\\\]|\\\\.)*)'/", $js, $matches);
+
+    expect($matches[1])->not->toBeEmpty();
+
+    $used = array_unique(array_map('stripslashes', $matches[1]));
+    $registered = BulkAsset::translations();
+
+    foreach ($used as $string) {
+        expect($registered)->toContain($string);
+    }
+});
+
+it('registers no client string the bulk script has stopped using', function () {
+    $path = Plugin::$plugin->getBasePath() . '/web/assets/bulk/dist/bulk-import.js';
+    $js = file_get_contents($path);
+
+    foreach (BulkAsset::translations() as $string) {
+        expect($js)->toContain(addcslashes($string, "'\\"));
+    }
+});
+
+it('includes every registered bulk client string in the English catalogue', function () {
+    $translations = require Plugin::$plugin->getBasePath() . '/translations/en/movie-importer.php';
+
+    foreach (BulkAsset::translations() as $string) {
         expect($translations)->toHaveKey($string);
     }
 });
