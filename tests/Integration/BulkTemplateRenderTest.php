@@ -51,7 +51,7 @@ it('ships and publishes the bulk asset files declared by its bundle', function (
     $bundle = new BulkAsset();
 
     expect($bundle->css)->toBe(['bulk-import.css']);
-    expect($bundle->js)->toBe(['bulk-import.js']);
+    expect($bundle->js)->toBe(['bulk-model.js', 'bulk-import.js']);
 
     foreach ([...$bundle->css, ...$bundle->js] as $file) {
         $path = $bundle->sourcePath . '/' . $file;

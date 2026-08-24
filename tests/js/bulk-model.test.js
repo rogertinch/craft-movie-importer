@@ -48,6 +48,21 @@ describe('bulk row state model', () => {
         expect(model.counts()).toMatchObject({ ready: 1, duplicate: 1 });
     });
 
+    it('promotes a later owner when the original owner loses its identity', () => {
+        const model = createModel([
+            { key: 'line-1', kind: 'tmdb-id', tmdbId: 550 },
+            { key: 'line-2', kind: 'title', title: 'Fight Club' },
+        ]);
+        model.applyExact('line-1', movie(550, 'Fight Club', 1999));
+        model.applyCandidates('line-2', [movie(550, 'Fight Club', 1999)]);
+        model.select('line-2', 550);
+
+        model.applyCandidates('line-1', [movie(550, 'Fight Club', 1999)]);
+
+        expect(model.rows()[0]).toMatchObject({ state: 'choose-match', selectable: false });
+        expect(model.rows()[1]).toMatchObject({ state: 'ready', duplicateOf: null, selectable: true });
+    });
+
     it('retains parser duplicates before either row resolves', () => {
         const model = createModel([
             { key: 'line-1', kind: 'tmdb-id', tmdbId: 550 },
