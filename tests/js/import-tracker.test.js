@@ -143,6 +143,25 @@ describe('shared import tracker', () => {
         });
     });
 
+    it('rejects the shared submit promise after notifying live subscribers', async () => {
+        const error = new Error('submission failed');
+        const firstRequest = requestFor(550, vi.fn());
+        const secondRequest = requestFor(550, vi.fn());
+
+        const firstPromise = tracker.submit(firstRequest);
+        const secondPromise = tracker.submit(secondRequest);
+        const firstRejection = expect(firstPromise).rejects.toBe(error);
+        const secondRejection = expect(secondPromise).rejects.toBe(error);
+
+        imports[0].request.reject(error);
+
+        await Promise.all([firstRejection, secondRejection]);
+        expect(firstRequest.onSubmitError).toHaveBeenCalledOnce();
+        expect(firstRequest.onSubmitError).toHaveBeenCalledWith(error);
+        expect(secondRequest.onSubmitError).toHaveBeenCalledOnce();
+        expect(secondRequest.onSubmitError).toHaveBeenCalledWith(error);
+    });
+
     it('batches ten active TMDB ids into one status request', async () => {
         for (let tmdbId = 1; tmdbId <= 10; tmdbId += 1) {
             tracker.watch(requestFor(tmdbId, vi.fn(), { jobId: tmdbId + 100 }));

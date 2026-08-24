@@ -232,6 +232,7 @@
                 }
             });
             reschedule();
+            throw error;
         });
 
         return entry.submitPromise;

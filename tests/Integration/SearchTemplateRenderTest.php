@@ -168,6 +168,10 @@ it('targets the three endpoints the controllers expose', function () {
     expect($search)->toContain('movie-importer/search');
     expect($search)->toContain('MovieImporterImportTracker.submit');
     expect($search)->toContain('MovieImporterImportTracker.watch');
+    // Search handles errors through onSubmitError, but the reusable tracker
+    // promise still rejects honestly for other callers. This terminal catch
+    // keeps the callback-only Search consumer from creating an unhandled rejection.
+    expect($search)->toContain('}).catch(function () {});');
     expect($tracker)->toContain('movie-importer/import');
     expect($tracker)->toContain('movie-importer/status');
 });

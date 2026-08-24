@@ -796,7 +796,7 @@
                         button.setAttribute('aria-label', t('Import {title}', { title: labelFor(result) }));
                         Craft.cp.displayError(errorMessage(error));
                     },
-                });
+                }).catch(function () {});
             });
 
             li.appendChild(button);
