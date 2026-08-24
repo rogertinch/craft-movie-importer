@@ -1,0 +1,52 @@
+{% extends "_layouts/cp" %}
+
+{% set title = "Movie Importer"|t('movie-importer') %}
+{% set tabs = tabs ?? [] %}
+{% set selectedTab = selectedTab ?? 'bulk' %}
+
+{% block content %}
+    {% if section is defined and section %}
+        {% set idPrefix = idPrefix ?? "mi-bulk-#{random(999999)}-" %}
+
+        <div class="mi-bulk pane" data-movie-importer-bulk>
+            <div data-mi-bulk-input-view>
+                <label for="{{ idPrefix }}input">{{ 'Paste movies'|t('movie-importer') }}</label>
+                <textarea id="{{ idPrefix }}input" rows="10" maxlength="10000"
+                    aria-describedby="{{ idPrefix }}help {{ idPrefix }}status" data-mi-bulk-input></textarea>
+                <p id="{{ idPrefix }}help">{{ 'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.'|t('movie-importer') }}</p>
+                <p id="{{ idPrefix }}status" role="status" aria-live="polite" data-mi-bulk-status></p>
+                <button type="button" class="btn submit" data-mi-bulk-review>{{ 'Review movies'|t('movie-importer') }}</button>
+            </div>
+            <div class="hidden" data-mi-bulk-review-view>
+                <div tabindex="-1" data-mi-bulk-summary></div>
+                <div data-mi-bulk-table></div>
+            </div>
+        </div>
+    {% else %}
+        <div class="mi-empty">
+            <p class="zilch">
+                {% if sectionMissing|default(false) %}
+                    {{ "The section Movie Importer was set to import into no longer exists."|t('movie-importer') }}
+                {% else %}
+                    {{ "Movie Importer isn’t set up yet."|t('movie-importer') }}
+                {% endif %}
+            </p>
+
+            <p class="mi-empty__help">
+                {% if canConfigure|default(false) %}
+                    {{ "Choose a destination section and entry type, then map the TMDB fields you want."|t('movie-importer') }}
+                {% else %}
+                    {{ "An administrator needs to choose a destination section and map the TMDB fields before movies can be imported."|t('movie-importer') }}
+                {% endif %}
+            </p>
+
+            {% if canConfigure|default(false) %}
+                <div class="mi-empty__action">
+                    <a class="btn submit" href="{{ settingsUrl }}">
+                        {{ "Go to settings"|t('movie-importer') }}
+                    </a>
+                </div>
+            {% endif %}
+        </div>
+    {% endif %}
+{% endblock %}

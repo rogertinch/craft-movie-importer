@@ -156,6 +156,13 @@ return [
     'Type at least two characters to search.' => 'Type at least two characters to search.',
     'Imports are queued and land as disabled entries for you to review.' => 'Imports are queued and land as disabled entries for you to review.',
     'Open Entries' => 'Open Entries',
+    'Search' => 'Search',
+    'Bulk import' => 'Bulk import',
+    'Paste movies' => 'Paste movies',
+    'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.'
+        => 'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.',
+    'Review movies' => 'Review movies',
+    'Edit pasted list' => 'Edit pasted list',
 
     // Scalar option groups (MappingOptionsBuilder::SCALAR_GROUPS) and the
     // destination/API warnings added by the 2026-08-18 critique fixes.

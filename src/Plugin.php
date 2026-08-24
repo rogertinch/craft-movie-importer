@@ -52,6 +52,7 @@ class Plugin extends BasePlugin
                 // templates/render — bypassing requireImportPermission()
                 // entirely. This rule is what makes the controller (and its
                 // permission check) the thing that actually runs.
+                $event->rules['movie-importer/bulk'] = 'movie-importer/default/bulk';
                 $event->rules['movie-importer'] = 'movie-importer/default/index';
             },
         );

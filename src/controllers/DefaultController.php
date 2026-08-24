@@ -5,6 +5,7 @@ namespace tinch\movieimporter\controllers;
 use Craft;
 use craft\helpers\UrlHelper;
 use tinch\movieimporter\Plugin;
+use tinch\movieimporter\web\assets\bulk\BulkAsset;
 use tinch\movieimporter\web\assets\search\SearchAsset;
 use yii\web\Response;
 
@@ -42,6 +43,8 @@ class DefaultController extends BaseController
 
         return $this->renderTemplate('movie-importer/index', [
             'section' => $section,
+            'tabs' => $this->pageTabs(),
+            'selectedTab' => 'search',
             // Distinguishes "never set up" from "the section it pointed at is
             // gone", because the fix differs: pick one, versus pick a new one.
             'sectionMissing' => $section === null && $settings->defaultSectionId !== null,
@@ -49,6 +52,43 @@ class DefaultController extends BaseController
             'settingsUrl' => UrlHelper::cpUrl('settings/plugins/movie-importer'),
             'reviewUrl' => $this->reviewUrl(),
         ]);
+    }
+
+    public function actionBulk(): Response
+    {
+        $settings = Plugin::$plugin->getSettings();
+        $section = $this->destinationSection();
+
+        if ($section !== null) {
+            $this->getView()->registerAssetBundle(BulkAsset::class);
+        }
+
+        return $this->renderTemplate('movie-importer/bulk', [
+            'section' => $section,
+            'tabs' => $this->pageTabs(),
+            'selectedTab' => 'bulk',
+            'sectionMissing' => $section === null && $settings->defaultSectionId !== null,
+            'canConfigure' => $this->canConfigure(),
+            'settingsUrl' => UrlHelper::cpUrl('settings/plugins/movie-importer'),
+            'reviewUrl' => $this->reviewUrl(),
+        ]);
+    }
+
+    /**
+     * The CP section's two navigation targets, shared by both page actions.
+     */
+    protected function pageTabs(): array
+    {
+        return [
+            'search' => [
+                'label' => Craft::t('movie-importer', 'Search'),
+                'url' => UrlHelper::cpUrl('movie-importer'),
+            ],
+            'bulk' => [
+                'label' => Craft::t('movie-importer', 'Bulk import'),
+                'url' => UrlHelper::cpUrl('movie-importer/bulk'),
+            ],
+        ];
     }
 
     /**

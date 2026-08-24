@@ -1,6 +1,8 @@
 {% extends "_layouts/cp" %}
 
 {% set title = "Movie Importer"|t('movie-importer') %}
+{% set tabs = tabs ?? [] %}
+{% set selectedTab = selectedTab ?? 'search' %}
 
 {% block content %}
     {% if section is defined and section %}

@@ -1,0 +1,7 @@
+.mi-bulk [data-mi-bulk-status]:empty {
+    display: none;
+}
+
+.mi-bulk [data-mi-bulk-review-view] {
+    margin-top: 24px;
+}
