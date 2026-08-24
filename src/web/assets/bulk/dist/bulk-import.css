@@ -1,7 +1,266 @@
-.mi-bulk [data-mi-bulk-status]:empty {
+/**
+ * Movie Importer — bulk review styles.
+ *
+ * Craft owns the palette, buttons, table, and collapsed-table behavior. This
+ * file only gives the pasted workflow a stable reading order at each width.
+ */
+
+.mi-bulk {
+    --mi-bulk-status-width: 9rem;
+    --mi-bulk-action-width: 13rem;
+}
+
+.mi-bulk__label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: 500;
+}
+
+.mi-bulk__input {
+    box-sizing: border-box;
+    min-height: 14rem;
+    resize: vertical;
+}
+
+.mi-bulk__help,
+.mi-bulk__count,
+.mi-bulk__input-status,
+.mi-bulk__batch-status,
+.mi-bulk__summary {
+    max-width: 68ch;
+    margin-block: 8px 0;
+}
+
+.mi-bulk__help,
+.mi-bulk__count {
+    color: var(--medium-text-color);
+    font-size: 12px;
+}
+
+.mi-bulk__input-status {
+    color: var(--error-color);
+}
+
+.mi-bulk__input-status:empty,
+.mi-bulk__batch-status:empty,
+.mi-bulk__summary:empty {
     display: none;
 }
 
-.mi-bulk [data-mi-bulk-review-view] {
+.mi-bulk__input-actions,
+.mi-bulk__review-actions {
+    margin-top: 16px;
+}
+
+.mi-bulk__review-view {
     margin-top: 24px;
+}
+
+.mi-bulk__review-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.mi-bulk__review-header h2 {
+    margin: 0;
+}
+
+.mi-bulk__batch-status {
+    color: var(--medium-text-color);
+}
+
+.mi-bulk__summary {
+    font-weight: 500;
+}
+
+.mi-bulk__table-wrap {
+    margin-top: 16px;
+}
+
+.mi-bulk__table {
+    table-layout: fixed;
+}
+
+.mi-bulk__table th:nth-child(1),
+.mi-bulk__table td:nth-child(1) {
+    width: 22%;
+}
+
+.mi-bulk__table th:nth-child(3),
+.mi-bulk__table td:nth-child(3) {
+    width: var(--mi-bulk-status-width);
+}
+
+.mi-bulk__table th:nth-child(4),
+.mi-bulk__table td:nth-child(4) {
+    width: var(--mi-bulk-action-width);
+}
+
+.mi-bulk__source,
+.mi-bulk__match,
+.mi-bulk__action {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.mi-bulk__status-cell {
+    color: var(--medium-text-color);
+    font-weight: 500;
+    white-space: normal;
+}
+
+.mi-bulk__table [data-mi-bulk-state="ready"] .mi-bulk__status-cell,
+.mi-bulk__table [data-mi-bulk-state="imported"] .mi-bulk__status-cell {
+    color: var(--success-color);
+}
+
+.mi-bulk__table [data-mi-bulk-state="resolving"] .mi-bulk__status-cell,
+.mi-bulk__table [data-mi-bulk-state="queueing"] .mi-bulk__status-cell,
+.mi-bulk__table [data-mi-bulk-state="queued"] .mi-bulk__status-cell,
+.mi-bulk__table [data-mi-bulk-state="pending"] .mi-bulk__status-cell {
+    color: var(--amber-700, var(--medium-text-color));
+}
+
+.mi-bulk__table [data-mi-bulk-state="invalid"] .mi-bulk__status-cell,
+.mi-bulk__table [data-mi-bulk-state="failed"] .mi-bulk__status-cell {
+    color: var(--error-color);
+}
+
+.mi-bulk__movie {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+}
+
+.mi-bulk__poster {
+    flex: none;
+    width: 46px;
+    height: 69px;
+    object-fit: cover;
+    border-radius: 4px;
+    background: var(--gray-100);
+}
+
+.mi-bulk__movie-details {
+    min-width: 0;
+}
+
+.mi-bulk__movie-title {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.mi-bulk__overview {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    max-width: 68ch;
+    margin: 3px 0 0;
+    overflow: hidden;
+    color: var(--medium-text-color);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.mi-bulk__candidates {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.mi-bulk__candidate-legend {
+    margin-bottom: 6px;
+    font-weight: 500;
+}
+
+.mi-bulk__candidate {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+    padding: 6px;
+    border-radius: 6px;
+}
+
+.mi-bulk__candidate + .mi-bulk__candidate {
+    margin-top: 4px;
+}
+
+.mi-bulk__candidate:focus-within {
+    background: var(--gray-100);
+}
+
+.mi-bulk__candidate input {
+    margin-top: 4px;
+}
+
+.mi-bulk__candidate-label {
+    min-width: 0;
+    cursor: pointer;
+}
+
+.mi-bulk__candidate input:disabled + .mi-bulk__candidate-label {
+    cursor: default;
+}
+
+.mi-bulk__action {
+    vertical-align: top;
+}
+
+.mi-bulk__action > * {
+    margin: 0;
+}
+
+.mi-bulk__action > * + * {
+    margin-top: 8px;
+}
+
+.mi-bulk__reimport {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.mi-bulk__reimport input {
+    flex: none;
+    margin-top: 2px;
+}
+
+.mi-bulk__review-actions {
+    padding-top: 16px;
+    border-top: 1px solid var(--hairline-color, var(--gray-200));
+}
+
+.mi-bulk :is(a, button, input, textarea):focus-visible,
+.mi-bulk__summary:focus-visible,
+.mi-bulk__batch-status:focus-visible {
+    outline: 2px solid var(--focus-ring-color, var(--link-color));
+    outline-offset: 2px;
+}
+
+/* Craft adds .collapsed based on available table width. Its data-title
+   pseudo-labels remain visible; these rules only improve the content below. */
+.mi-bulk__table.collapsed .mi-bulk__movie,
+.mi-bulk__table.collapsed .mi-bulk__candidates {
+    margin-top: 4px;
+}
+
+.mi-bulk__table.collapsed .mi-bulk__action > * {
+    display: inline-flex;
+    margin-top: 4px;
+    margin-inline-end: 12px;
+}
+
+@media (max-width: 600px) {
+    .mi-bulk__review-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
 }

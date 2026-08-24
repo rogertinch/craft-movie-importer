@@ -7,6 +7,7 @@ fields you map on the settings screen.
 ## Features
 
 - Search TMDB in the Craft control panel and import a movie as an entry.
+- Paste and review up to 50 movies at once before adding the ready matches to Craft’s queue.
 - Map every field on your entry type — text values, images, genres and cast/crew credits — in
   a single settings table, stored per section/entry type.
 - Imports run through the queue, so large imports never block a web request.
@@ -43,10 +44,27 @@ php craft plugin/install movie-importer
 7. If you mapped any field to genres or a credit role, set the Genres and/or People section and
    entry type — where those entries get created — plus, for credits, how many people each field
    receives and, optionally, a headshot field and size
-8. Open **Movie Importer** in the control panel’s main navigation to search TMDB and import a movie
+8. Open **Movie Importer** in the control panel’s main navigation. Its **Search** and **Bulk import**
+   tabs let you import one movie or review a pasted list.
 
 Imported entries are created disabled so an editor can review before publishing. Only
 users with permission to save entries in the destination section can search or import.
+
+## Bulk import
+
+Paste up to 50 movies, one per nonblank line. A line can be a title, `Title (Year)`, a bare TMDB
+movie ID, or a full `themoviedb.org/movie/...` URL. Prefix a numeric movie title with `title:`, as
+in `title: 1917`, so Movie Importer searches for the title instead of reading it as a TMDB ID.
+
+Movie Importer resolves the list into a review table first. Title searches always require you to
+choose a match, even when TMDB returns only one result. Duplicates and already-imported movies are
+excluded from the ready count by default; select **Re-import** only when you intend to update that
+existing entry and overwrite its mapped fields. Every new movie entry is created disabled for an
+editor to review.
+
+The pasted list and review choices live temporarily in this browser tab; they are not saved as a
+batch. Keep the page open while the ready rows are being submitted. After Movie Importer confirms
+that they are queued, you can leave the page and Craft’s queue will continue processing them.
 
 Once you choose a section and entry type, the settings screen lists every field on it in a
 mapping table, grouped the same way as the entry's own edit screen. The entry's title is

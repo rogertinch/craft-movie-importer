@@ -134,16 +134,21 @@
                 poster.src = movie.poster;
                 poster.alt = '';
                 poster.width = 46;
+                poster.height = 69;
+                poster.className = 'mi-bulk__poster';
                 preview.appendChild(poster);
             }
 
             const details = document.createElement('div');
+            details.className = 'mi-bulk__movie-details';
             const title = document.createElement('strong');
+            title.className = 'mi-bulk__movie-title';
             title.textContent = labelFor(movie);
             details.appendChild(title);
 
             if (movie.overview) {
                 const overview = document.createElement('p');
+                overview.className = 'mi-bulk__overview';
                 overview.textContent = movie.overview;
                 details.appendChild(overview);
             }
@@ -220,7 +225,9 @@
 
         function appendCandidateChoices(container, row, candidates) {
             const fieldset = document.createElement('fieldset');
+            fieldset.className = 'mi-bulk__candidates';
             const legend = document.createElement('legend');
+            legend.className = 'mi-bulk__candidate-legend';
             legend.textContent = t('Choose match');
             fieldset.appendChild(legend);
 
@@ -230,6 +237,8 @@
                 const label = document.createElement('label');
                 const optionId = 'mi-bulk-' + mountId + '-' + row.key + '-' + index;
                 const candidateFocusKey = 'candidate:' + row.key + ':' + candidate.tmdbId;
+
+                option.className = 'mi-bulk__candidate';
 
                 radio.type = 'radio';
                 radio.id = optionId;
@@ -248,6 +257,7 @@
                 });
 
                 label.htmlFor = optionId;
+                label.className = 'mi-bulk__candidate-label';
                 appendMovie(label, candidate);
                 option.appendChild(radio);
                 option.appendChild(label);
@@ -277,6 +287,8 @@
             const wrapper = document.createElement('label');
             const checkbox = document.createElement('input');
             const reimportFocusKey = 'reimport:' + row.key;
+
+            wrapper.className = 'mi-bulk__reimport';
 
             checkbox.type = 'checkbox';
             checkbox.checked = row.reimport;
@@ -420,6 +432,10 @@
 
             tableRow.dataset.miBulkRow = row.key;
             tableRow.dataset.miBulkState = row.importState || row.state;
+            pasted.className = 'mi-bulk__source';
+            match.className = 'mi-bulk__match';
+            status.className = 'mi-bulk__status-cell';
+            action.className = 'mi-bulk__action';
             pasted.textContent = row.original;
 
             if (candidates.length > 0) {
@@ -794,7 +810,7 @@
             const body = document.createElement('tbody');
             const columnTitles = [t('Pasted line'), t('TMDB match'), t('Status'), t('Action')];
 
-            table.className = 'data fullwidth collapsible';
+            table.className = 'data fullwidth collapsible mi-bulk__table';
             if (reviewHeading && reviewHeading.id) {
                 table.setAttribute('aria-labelledby', reviewHeading.id);
             } else {

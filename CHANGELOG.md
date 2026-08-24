@@ -1,5 +1,12 @@
 # Release Notes for Movie Importer
 
+## 1.4.0 - Unreleased
+
+### Added
+- Bulk import up to 50 movies from a pasted list of titles, optional title years, TMDB IDs or
+  TMDB movie URLs. Titles are matched for review before anything is queued; already-imported
+  movies and duplicates stay excluded unless you deliberately choose to re-import them.
+
 ## 1.3.1 - 2026-08-23
 
 ### Changed

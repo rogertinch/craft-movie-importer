@@ -9,22 +9,28 @@
         {% set idPrefix = idPrefix ?? "mi-bulk-#{random(999999)}-" %}
 
         <div class="mi-bulk pane" data-movie-importer-bulk>
-            <div role="region" aria-labelledby="{{ idPrefix }}input-label" data-mi-bulk-input-view>
-                <label id="{{ idPrefix }}input-label" for="{{ idPrefix }}input">{{ 'Paste movies'|t('movie-importer') }}</label>
-                <textarea id="{{ idPrefix }}input" rows="10" maxlength="10000"
+            <div class="mi-bulk__input-view" role="region" aria-labelledby="{{ idPrefix }}input-label" data-mi-bulk-input-view>
+                <label class="mi-bulk__label" id="{{ idPrefix }}input-label" for="{{ idPrefix }}input">{{ 'Paste movies'|t('movie-importer') }}</label>
+                <textarea class="text fullwidth mi-bulk__input" id="{{ idPrefix }}input" rows="10" maxlength="10000"
                     aria-describedby="{{ idPrefix }}help {{ idPrefix }}count {{ idPrefix }}status" data-mi-bulk-input></textarea>
-                <p id="{{ idPrefix }}help">{{ 'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.'|t('movie-importer') }}</p>
-                <p id="{{ idPrefix }}count" role="status" aria-live="polite" data-mi-bulk-count></p>
-                <p id="{{ idPrefix }}status" role="status" aria-live="polite" data-mi-bulk-status></p>
-                <button type="button" class="btn submit" data-mi-bulk-review>{{ 'Review movies'|t('movie-importer') }}</button>
+                <p class="mi-bulk__help" id="{{ idPrefix }}help">{{ 'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.'|t('movie-importer') }}</p>
+                <p class="mi-bulk__count" id="{{ idPrefix }}count" data-mi-bulk-count></p>
+                <p class="mi-bulk__input-status" id="{{ idPrefix }}status" data-mi-bulk-status></p>
+                <div class="mi-bulk__input-actions">
+                    <button id="{{ idPrefix }}review-action" type="button" class="btn submit" data-mi-bulk-review>{{ 'Review movies'|t('movie-importer') }}</button>
+                </div>
             </div>
-            <div class="hidden" role="region" aria-labelledby="{{ idPrefix }}review-heading" data-mi-bulk-review-view>
-                <h2 id="{{ idPrefix }}review-heading">{{ 'Review movies'|t('movie-importer') }}</h2>
-                <button type="button" class="btn" data-mi-bulk-edit>{{ 'Edit pasted list'|t('movie-importer') }}</button>
-                <p data-mi-bulk-batch-status></p>
-                <div role="status" aria-live="polite" tabindex="-1" data-mi-bulk-summary></div>
-                <div data-mi-bulk-table></div>
-                <button type="button" class="btn submit" disabled data-mi-bulk-import>{{ 'Import ready movies'|t('movie-importer') }}</button>
+            <div class="mi-bulk__review-view hidden" role="region" aria-labelledby="{{ idPrefix }}review-heading" data-mi-bulk-review-view>
+                <div class="mi-bulk__review-header">
+                    <h2 id="{{ idPrefix }}review-heading">{{ 'Review movies'|t('movie-importer') }}</h2>
+                    <button id="{{ idPrefix }}edit-action" type="button" class="btn" data-mi-bulk-edit>{{ 'Edit pasted list'|t('movie-importer') }}</button>
+                </div>
+                <p class="mi-bulk__batch-status" data-mi-bulk-batch-status></p>
+                <div class="mi-bulk__summary" role="status" aria-live="polite" tabindex="-1" data-mi-bulk-summary></div>
+                <div class="mi-bulk__table-wrap" data-mi-bulk-table></div>
+                <div class="mi-bulk__review-actions">
+                    <button id="{{ idPrefix }}import-action" type="button" class="btn submit" disabled data-mi-bulk-import>{{ 'Import ready movies'|t('movie-importer') }}</button>
+                </div>
             </div>
         </div>
     {% else %}

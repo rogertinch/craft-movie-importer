@@ -40,7 +40,8 @@ it('renders labelled paste and review regions without inline behavior', function
     expect($html)->toContain('id="mi-bulk-fixed-input-label" for="mi-bulk-fixed-input"');
     expect($html)->toContain('for="mi-bulk-fixed-input"');
     expect($html)->toContain('aria-describedby="mi-bulk-fixed-help mi-bulk-fixed-count mi-bulk-fixed-status"');
-    expect($html)->toContain('id="mi-bulk-fixed-count" role="status" aria-live="polite" data-mi-bulk-count');
+    expect($html)->toContain('id="mi-bulk-fixed-count" data-mi-bulk-count');
+    expect($html)->toContain('id="mi-bulk-fixed-status" data-mi-bulk-status');
     expect($html)->toContain('data-mi-bulk-review');
     expect($html)->toContain('role="region" aria-labelledby="mi-bulk-fixed-review-heading" data-mi-bulk-review-view');
     expect($html)->toContain('id="mi-bulk-fixed-review-heading"');
@@ -48,9 +49,27 @@ it('renders labelled paste and review regions without inline behavior', function
     expect($html)->toContain('data-mi-bulk-batch-status');
     expect($html)->toContain('role="status" aria-live="polite" tabindex="-1" data-mi-bulk-summary');
     expect($html)->toContain('data-mi-bulk-import');
-    expect($html)->not->toContain('aria-live="polite" data-mi-bulk-table');
+    expect(substr_count($html, 'aria-live="polite"'))->toBe(1);
     expect($html)->not->toContain('<script');
     expect($html)->not->toContain('<style');
+});
+
+it('renders unique IDs for the paste, review, and action controls', function () {
+    $html = bit_render([
+        'section' => Craft::$app->getEntries()->getSectionById(\tinch\movieimporter\tests\Integration\Support\Seeder::moviesSectionId()),
+        'idPrefix' => 'mi-bulk-fixed-',
+    ]);
+
+    preg_match_all('/\sid="([^"]+)"/', $html, $matches);
+
+    expect($matches[1])->toContain(
+        'mi-bulk-fixed-input',
+        'mi-bulk-fixed-review-heading',
+        'mi-bulk-fixed-review-action',
+        'mi-bulk-fixed-edit-action',
+        'mi-bulk-fixed-import-action',
+    );
+    expect($matches[1])->toHaveCount(count(array_unique($matches[1])));
 });
 
 it('ships and publishes the bulk asset files declared by its bundle', function () {
