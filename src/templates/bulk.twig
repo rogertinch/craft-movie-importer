@@ -12,10 +12,11 @@
             <div class="mi-bulk__input-view" role="region" aria-labelledby="{{ idPrefix }}input-label" data-mi-bulk-input-view>
                 <label class="mi-bulk__label" id="{{ idPrefix }}input-label" for="{{ idPrefix }}input">{{ 'Paste movies'|t('movie-importer') }}</label>
                 <textarea class="text fullwidth mi-bulk__input" id="{{ idPrefix }}input" rows="10" maxlength="10000"
-                    aria-describedby="{{ idPrefix }}help {{ idPrefix }}count {{ idPrefix }}status" data-mi-bulk-input></textarea>
+                    aria-describedby="{{ idPrefix }}help {{ idPrefix }}session {{ idPrefix }}count {{ idPrefix }}status" data-mi-bulk-input></textarea>
                 <p class="mi-bulk__help" id="{{ idPrefix }}help">{{ 'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.'|t('movie-importer') }}</p>
+                <p class="mi-bulk__session-note" id="{{ idPrefix }}session">{{ 'Your pasted list and review choices stay in this browser tab until you queue them.'|t('movie-importer') }}</p>
                 <p class="mi-bulk__count" id="{{ idPrefix }}count" data-mi-bulk-count></p>
-                <p class="mi-bulk__input-status" id="{{ idPrefix }}status" data-mi-bulk-status></p>
+                <p class="mi-bulk__input-status" id="{{ idPrefix }}status" role="alert" data-mi-bulk-status></p>
                 <div class="mi-bulk__input-actions">
                     <button id="{{ idPrefix }}review-action" type="button" class="btn submit" data-mi-bulk-review>{{ 'Review movies'|t('movie-importer') }}</button>
                 </div>
@@ -26,38 +27,21 @@
                     <button id="{{ idPrefix }}edit-action" type="button" class="btn" data-mi-bulk-edit>{{ 'Edit pasted list'|t('movie-importer') }}</button>
                 </div>
                 <p class="mi-bulk__batch-status" data-mi-bulk-batch-status></p>
-                <div class="mi-bulk__summary" role="status" aria-live="polite" tabindex="-1" data-mi-bulk-summary></div>
-                <div class="mi-bulk__table-wrap" data-mi-bulk-table></div>
+                <div class="mi-bulk__review-tools">
+                    <div class="mi-bulk__summary" role="status" aria-live="polite" tabindex="-1" data-mi-bulk-summary></div>
+                    <button type="button" class="btn small mi-bulk__toggle hidden" aria-controls="{{ idPrefix }}review-results" aria-pressed="false" data-mi-bulk-toggle>{{ 'Show all movies'|t('movie-importer') }}</button>
+                </div>
+                <div id="{{ idPrefix }}review-results" class="mi-bulk__results">
+                    <div class="mi-bulk__table-wrap" data-mi-bulk-table></div>
+                    <p class="zilch mi-bulk__empty hidden" data-mi-bulk-empty>{{ 'No movies need your attention.'|t('movie-importer') }}</p>
+                </div>
                 <div class="mi-bulk__review-actions">
+                    <p class="mi-bulk__reimport-warning" data-mi-bulk-reimport-warning></p>
                     <button id="{{ idPrefix }}import-action" type="button" class="btn submit" disabled data-mi-bulk-import>{{ 'Import ready movies'|t('movie-importer') }}</button>
                 </div>
             </div>
         </div>
     {% else %}
-        <div class="mi-empty">
-            <p class="zilch">
-                {% if sectionMissing|default(false) %}
-                    {{ "The section Movie Importer was set to import into no longer exists."|t('movie-importer') }}
-                {% else %}
-                    {{ "Movie Importer isn’t set up yet."|t('movie-importer') }}
-                {% endif %}
-            </p>
-
-            <p class="mi-empty__help">
-                {% if canConfigure|default(false) %}
-                    {{ "Choose a destination section and entry type, then map the TMDB fields you want."|t('movie-importer') }}
-                {% else %}
-                    {{ "An administrator needs to choose a destination section and map the TMDB fields before movies can be imported."|t('movie-importer') }}
-                {% endif %}
-            </p>
-
-            {% if canConfigure|default(false) %}
-                <div class="mi-empty__action">
-                    <a class="btn submit" href="{{ settingsUrl }}">
-                        {{ "Go to settings"|t('movie-importer') }}
-                    </a>
-                </div>
-            {% endif %}
-        </div>
+        {% include "movie-importer/_unavailable" %}
     {% endif %}
 {% endblock %}

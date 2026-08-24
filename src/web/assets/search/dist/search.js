@@ -523,7 +523,7 @@
                             title: labelFor(result),
                         }),
                         function () {
-                            restartImport(li, result);
+                            restartImport(li, result, true);
                         },
                     ));
                 }
@@ -613,13 +613,16 @@
         // search restores the truth from the server. Threading the prior state
         // through renderResult() to repaint it would add a hidden field to the
         // result object for a transient, self-correcting display.
-        function restartImport(li, result) {
+        function restartImport(li, result, reimport) {
             // Swap the whole <li>, not just its contents: renderResult() builds its
             // own element and everything it wires up — the click handler, the poll,
             // the eventual resolveRow — closes over that one. Keeping the old <li>
             // and moving only the children would leave all of it pointing at a
             // detached node, and the retry would stall after "Importing…".
-            const fresh = renderResult(Object.assign({}, result, { imported: false }));
+            const fresh = renderResult(Object.assign({}, result, {
+                imported: false,
+                reimport: reimport === true,
+            }));
             li.replaceWith(fresh);
 
             const button = fresh.querySelector('button.mi-search__row');
@@ -751,6 +754,7 @@
                 MovieImporterImportTracker.submit({
                     tmdbId: result.tmdbId,
                     title: result.title || t('Untitled'),
+                    reimport: result.reimport === true,
                     isConnected: function () {
                         return li.isConnected;
                     },
@@ -775,7 +779,6 @@
                             },
                             message: t('Importing {title}…', { title: labelFor(result) }),
                         });
-                        runQueue();
                     },
                     onResolve: function (outcome) {
                         resolveRow(li, result, {

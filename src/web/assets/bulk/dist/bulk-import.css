@@ -23,6 +23,7 @@
 }
 
 .mi-bulk__help,
+.mi-bulk__session-note,
 .mi-bulk__count,
 .mi-bulk__input-status,
 .mi-bulk__batch-status,
@@ -32,9 +33,14 @@
 }
 
 .mi-bulk__help,
+.mi-bulk__session-note,
 .mi-bulk__count {
     color: var(--medium-text-color);
-    font-size: 12px;
+    font-size: 14px;
+}
+
+.mi-bulk__count {
+    font-variant-numeric: tabular-nums;
 }
 
 .mi-bulk__input-status {
@@ -50,6 +56,14 @@
 .mi-bulk__input-actions,
 .mi-bulk__review-actions {
     margin-top: 16px;
+}
+
+.mi-bulk__input-actions .btn,
+.mi-bulk__review-header .btn,
+.mi-bulk__review-actions .btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .mi-bulk__review-view {
@@ -75,8 +89,28 @@
     font-weight: 500;
 }
 
-.mi-bulk__table-wrap {
+.mi-bulk__review-tools {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.mi-bulk__review-tools .mi-bulk__summary {
+    margin-top: 0;
+}
+
+.mi-bulk__results {
     margin-top: 16px;
+}
+
+.mi-bulk__table-wrap {
+    margin-top: 0;
+}
+
+.mi-bulk__empty {
+    margin-top: 0;
 }
 
 .mi-bulk__table {
@@ -163,7 +197,7 @@
     margin: 3px 0 0;
     overflow: hidden;
     color: var(--medium-text-color);
-    font-size: 12px;
+    font-size: 14px;
     line-height: 1.4;
 }
 
@@ -190,6 +224,10 @@
 
 .mi-bulk__candidate + .mi-bulk__candidate {
     margin-top: 4px;
+}
+
+.mi-bulk__show-more {
+    margin-top: 8px;
 }
 
 .mi-bulk__candidate:focus-within {
@@ -238,6 +276,17 @@
     border-top: 1px solid var(--hairline-color, var(--gray-200));
 }
 
+.mi-bulk__reimport-warning {
+    max-width: 68ch;
+    margin: 0 0 12px;
+    color: var(--warning-color, var(--amber-700, var(--medium-text-color)));
+    font-weight: 500;
+}
+
+.mi-bulk__reimport-warning:empty {
+    display: none;
+}
+
 .mi-bulk :is(a, button, input, textarea):focus-visible,
 .mi-bulk__summary:focus-visible,
 .mi-bulk__batch-status:focus-visible {
@@ -259,8 +308,35 @@
 }
 
 @media (max-width: 600px) {
+    .mi-bulk .mi-bulk__input {
+        font-size: 16px;
+    }
+
     .mi-bulk__review-header {
         align-items: flex-start;
         flex-direction: column;
+    }
+
+    .mi-bulk__review-tools {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .mi-bulk__review-tools .mi-bulk__toggle,
+    .mi-bulk__show-more,
+    .mi-bulk__table.collapsed .mi-bulk__action > * {
+        box-sizing: border-box;
+        justify-content: center;
+        width: 100%;
+        margin-inline-end: 0;
+    }
+
+    .mi-bulk__candidate {
+        gap: 10px;
+        padding: 10px 8px;
+    }
+
+    .mi-bulk__candidate-label {
+        min-height: 44px;
     }
 }

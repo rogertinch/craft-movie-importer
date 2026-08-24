@@ -171,6 +171,11 @@
             });
         }
 
+        function row(key) {
+            const record = get(key);
+            return record ? snapshot(record) : null;
+        }
+
         function counts() {
             const result = {
                 total: order.length,
@@ -322,6 +327,7 @@
         recomputeOwnership();
 
         return {
+            row,
             rows,
             counts,
             begin,

@@ -39,15 +39,20 @@ it('renders labelled paste and review regions without inline behavior', function
     expect($html)->toContain('role="region" aria-labelledby="mi-bulk-fixed-input-label"');
     expect($html)->toContain('id="mi-bulk-fixed-input-label" for="mi-bulk-fixed-input"');
     expect($html)->toContain('for="mi-bulk-fixed-input"');
-    expect($html)->toContain('aria-describedby="mi-bulk-fixed-help mi-bulk-fixed-count mi-bulk-fixed-status"');
+    expect($html)->toContain('aria-describedby="mi-bulk-fixed-help mi-bulk-fixed-session mi-bulk-fixed-count mi-bulk-fixed-status"');
+    expect($html)->toContain('id="mi-bulk-fixed-session"');
     expect($html)->toContain('id="mi-bulk-fixed-count" data-mi-bulk-count');
-    expect($html)->toContain('id="mi-bulk-fixed-status" data-mi-bulk-status');
+    expect($html)->toContain('id="mi-bulk-fixed-status" role="alert" data-mi-bulk-status');
     expect($html)->toContain('data-mi-bulk-review');
     expect($html)->toContain('role="region" aria-labelledby="mi-bulk-fixed-review-heading" data-mi-bulk-review-view');
     expect($html)->toContain('id="mi-bulk-fixed-review-heading"');
     expect($html)->toContain('data-mi-bulk-edit');
     expect($html)->toContain('data-mi-bulk-batch-status');
     expect($html)->toContain('role="status" aria-live="polite" tabindex="-1" data-mi-bulk-summary');
+    expect($html)->toContain('class="mi-bulk__review-tools"');
+    expect($html)->toContain('aria-controls="mi-bulk-fixed-review-results" aria-pressed="false" data-mi-bulk-toggle');
+    expect($html)->toContain('id="mi-bulk-fixed-review-results" class="mi-bulk__results"');
+    expect($html)->toContain('data-mi-bulk-reimport-warning');
     expect($html)->toContain('data-mi-bulk-import');
     expect(substr_count($html, 'aria-live="polite"'))->toBe(1);
     expect($html)->not->toContain('<script');
@@ -97,6 +102,7 @@ it('registers every server-rendered bulk string in the English catalogue', funct
         'Bulk import',
         'Paste movies',
         'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.',
+        'Your pasted list and review choices stay in this browser tab until you queue them.',
         'Review movies',
         'Edit pasted list',
         'Import ready movies',

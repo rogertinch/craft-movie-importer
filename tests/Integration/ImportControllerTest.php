@@ -3,6 +3,7 @@
 use Craft;
 use tinch\movieimporter\controllers\ImportController;
 use tinch\movieimporter\jobs\ImportMovieJob;
+use tinch\movieimporter\tests\Integration\Support\Seeder;
 use tinch\movieimporter\tests\Integration\Support\CapturingQueue;
 use tinch\movieimporter\tests\Integration\Support\FakeRequest;
 use yii\web\BadRequestHttpException;
@@ -60,6 +61,33 @@ it('queues an ImportMovieJob and reports success for a valid tmdbId', function (
     expect($queue->pushed[0])->toBeInstanceOf(ImportMovieJob::class);
     expect($queue->pushed[0]->tmdbId)->toBe(990550);
     expect($queue->pushed[0]->movieTitle)->toBe('Fight Club');
+});
+
+it('refuses to overwrite an existing movie without explicit re-import consent', function () {
+    $entry = Seeder::movieEntry('Existing Fixture');
+    Seeder::movieLink(990550, (int)$entry->id);
+    [$controller, $queue] = ic_make(['tmdbId' => '990550', 'title' => 'Fight Club']);
+
+    $response = $controller->actionIndex();
+
+    expect($response->statusCode)->toBe(400);
+    expect($response->data['message'])->toBe('This movie is already imported. Select re-import to overwrite it.');
+    expect($queue->pushed)->toBe([]);
+});
+
+it('queues an existing movie when explicit re-import consent is present', function () {
+    $entry = Seeder::movieEntry('Existing Fixture');
+    Seeder::movieLink(990550, (int)$entry->id);
+    [$controller, $queue] = ic_make([
+        'tmdbId' => '990550',
+        'title' => 'Fight Club',
+        'reimport' => true,
+    ]);
+
+    $response = $controller->actionIndex();
+
+    expect($response->statusCode)->toBe(200);
+    expect($queue->pushed)->toHaveCount(1);
 });
 
 it('returns the queue job id so the row can resolve past "queued"', function () {

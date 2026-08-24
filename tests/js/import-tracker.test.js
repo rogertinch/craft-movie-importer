@@ -89,6 +89,7 @@ describe('shared import tracker', () => {
         window.Craft = {
             cp: {
                 announce: vi.fn(),
+                runQueue: vi.fn(),
             },
             sendActionRequest: vi.fn((method, action, options) => {
                 const request = deferred();
@@ -130,6 +131,7 @@ describe('shared import tracker', () => {
         await flushPromises();
         expect(firstRequest.onQueued).toHaveBeenCalledWith(17);
         expect(secondRequest.onQueued).toHaveBeenCalledWith(17);
+        expect(window.Craft.cp.runQueue).toHaveBeenCalledOnce();
 
         await nextStatusTick({ 550: { state: 'imported', editUrl: '/entries/1' } });
 
@@ -141,6 +143,30 @@ describe('shared import tracker', () => {
             editUrl: '/entries/1',
             jobId: 17,
         });
+    });
+
+    it('forwards explicit re-import consent to the import action', () => {
+        void tracker.submit(requestFor(550, vi.fn(), { reimport: true }));
+
+        expect(imports[0].options.data).toEqual({
+            reimport: true,
+            title: 'Movie 550',
+            tmdbId: 550,
+        });
+    });
+
+    it('rejects a malformed enqueue response and allows the movie to be retried', async () => {
+        const first = requestFor(550, vi.fn());
+        const firstPromise = tracker.submit(first);
+        const firstRejection = expect(firstPromise).rejects.toThrow('invalid import response');
+
+        imports[0].request.resolve({ data: {} });
+
+        await firstRejection;
+        expect(first.onSubmitError).toHaveBeenCalledOnce();
+
+        void tracker.submit(requestFor(550, vi.fn()));
+        expect(imports).toHaveLength(2);
     });
 
     it('rejects the shared submit promise after notifying live subscribers', async () => {
@@ -215,6 +241,21 @@ describe('shared import tracker', () => {
 
         expect(onResolve).toHaveBeenCalledOnce();
         expect(onResolve.mock.calls[0][0].state).toBe('imported');
+    });
+
+    it('does not overlap a status request when another movie starts polling', async () => {
+        tracker.watch(requestFor(550, vi.fn(), { jobId: 17 }));
+        const firstStatus = await beginNextStatusTick();
+
+        tracker.watch(requestFor(603, vi.fn(), { jobId: 18 }));
+        await vi.advanceTimersByTimeAsync(1200);
+
+        expect(statuses).toHaveLength(2);
+        expect(statuses[1].options.data.items).toEqual([{ tmdbId: 603, jobId: 18 }]);
+
+        firstStatus.request.resolve({ data: { statuses: { 550: { state: 'pending' } } } });
+        statuses[1].request.resolve({ data: { statuses: { 603: { state: 'pending' } } } });
+        await flushPromises();
     });
 
     it('resolves pending when the widening poll budget is exhausted', async () => {

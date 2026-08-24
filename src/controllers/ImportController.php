@@ -2,6 +2,7 @@
 
 namespace tinch\movieimporter\controllers;
 
+use Craft;
 use tinch\movieimporter\jobs\ImportMovieJob;
 use yii\web\Response;
 
@@ -23,12 +24,18 @@ class ImportController extends BaseController
         }
 
         $title = $this->request->getBodyParam('title');
+        $reimport = $this->request->getBodyParam('reimport', false) === true;
+        $existing = $this->linkedEntries([$tmdbId])[$tmdbId] ?? null;
+
+        if ($existing !== null && !$reimport) {
+            return $this->asFailure('This movie is already imported. Select re-import to overwrite it.');
+        }
 
         // The job id is what lets the CP row resolve past "queued": StatusController
         // needs it to tell a job that failed from one that is still waiting. Craft's
         // Queue::push() returns null if a plugin cancelled the push via the queue's
         // beforePush event, so this is nullable by contract, not by accident.
-        $jobId = \Craft::$app->getQueue()->push(new ImportMovieJob([
+        $jobId = Craft::$app->getQueue()->push(new ImportMovieJob([
             'tmdbId' => $tmdbId,
             'movieTitle' => is_string($title) ? $title : null,
         ]));

@@ -11,6 +11,8 @@
     const MAX_PREPARATION_REQUESTS = 3;
     const MAX_IMPORT_SUBMISSIONS = 3;
     const MAX_AUTOMATIC_RATE_LIMIT_RETRIES = 2;
+    const MAX_BULK_ROWS = 50;
+    const MAX_VISIBLE_CANDIDATES = 4;
     const requiredHooks = [
         '[data-mi-bulk-input-view]',
         '[data-mi-bulk-input]',
@@ -21,7 +23,10 @@
         '[data-mi-bulk-edit]',
         '[data-mi-bulk-batch-status]',
         '[data-mi-bulk-summary]',
+        '[data-mi-bulk-toggle]',
         '[data-mi-bulk-table]',
+        '[data-mi-bulk-empty]',
+        '[data-mi-bulk-reimport-warning]',
         '[data-mi-bulk-import]',
     ];
     let nextMountId = 1;
@@ -57,6 +62,10 @@
             : t('Movie Importer could not queue this movie. Please try again.');
     }
 
+    function invalidResponseMessage() {
+        return t('Movie Importer received an invalid response. Please try again.');
+    }
+
     function positiveRetryAfter(error) {
         const value = Number(responseData(error).retryAfter);
         return Number.isFinite(value) && value > 0 ? Math.ceil(value) : null;
@@ -80,13 +89,17 @@
 
         const inputView = root.querySelector('[data-mi-bulk-input-view]');
         const input = root.querySelector('[data-mi-bulk-input]');
+        const inputCount = root.querySelector('[data-mi-bulk-count]');
         const inputStatus = root.querySelector('[data-mi-bulk-status]');
         const reviewButton = root.querySelector('[data-mi-bulk-review]');
         const reviewView = root.querySelector('[data-mi-bulk-review-view]');
         const editButton = root.querySelector('[data-mi-bulk-edit]');
         const batchStatus = root.querySelector('[data-mi-bulk-batch-status]');
         const summary = root.querySelector('[data-mi-bulk-summary]');
+        const toggleButton = root.querySelector('[data-mi-bulk-toggle]');
         const tableContainer = root.querySelector('[data-mi-bulk-table]');
+        const emptyState = root.querySelector('[data-mi-bulk-empty]');
+        const reimportWarning = root.querySelector('[data-mi-bulk-reimport-warning]');
         const importButton = root.querySelector('[data-mi-bulk-import]');
         const reviewHeading = reviewView.querySelector('h2');
 
@@ -101,9 +114,54 @@
         let activeBatch = null;
         let importBatchMessage = '';
         let importScheduler = { active: 0, queue: [] };
+        let showAllRows = false;
         const candidatesByRow = new Map();
+        const expandedCandidateRows = new Set();
         const retryableRows = new Set();
         const automaticRetries = new Map();
+        const renderedRowSignatures = new Map();
+
+        function pastedRowCount(value) {
+            return value.replace(/\r\n?/g, '\n').split('\n').filter(function (line) {
+                return line.trim() !== '';
+            }).length;
+        }
+
+        function updateReviewAvailability(count) {
+            const busy = reviewButton.getAttribute('aria-busy') === 'true';
+            reviewButton.disabled = busy || count === 0 || count > MAX_BULK_ROWS;
+        }
+
+        function updateInputValidation() {
+            const count = pastedRowCount(input.value);
+            const tooMany = count > MAX_BULK_ROWS;
+
+            inputCount.textContent = t('{count} of {limit} movies', {
+                count: count,
+                limit: MAX_BULK_ROWS,
+            });
+            const validationMessage = tooMany
+                ? t('Paste no more than 50 movies at a time.')
+                : '';
+            if (inputStatus.textContent !== validationMessage) {
+                inputStatus.textContent = validationMessage;
+            }
+            if (tooMany) {
+                input.setAttribute('aria-invalid', 'true');
+            } else {
+                input.removeAttribute('aria-invalid');
+            }
+            updateReviewAvailability(count);
+        }
+
+        function reviewIsBusy() {
+            return activeBatch !== null || activeRequests !== 0 || preparationQueue.length !== 0
+                || pauseUntil > Date.now();
+        }
+
+        function updateEditAvailability() {
+            editButton.disabled = reviewIsBusy();
+        }
 
         function focusKey(key) {
             return [...tableContainer.querySelectorAll('[data-mi-bulk-focus]')]
@@ -116,6 +174,15 @@
             const target = preferredKey ? focusKey(preferredKey) : focusKey(previousKey);
             if (target) {
                 target.focus();
+                return;
+            }
+
+            if (preferredKey) {
+                const next = tableContainer.querySelector(
+                    '[data-mi-bulk-state="choose-match"] input[type="radio"], '
+                    + '[data-mi-bulk-state="invalid"] [data-mi-bulk-row-action]',
+                );
+                (next || summary).focus();
             }
         }
 
@@ -133,9 +200,14 @@
                 const poster = document.createElement('img');
                 poster.src = movie.poster;
                 poster.alt = '';
+                poster.loading = 'lazy';
+                poster.decoding = 'async';
                 poster.width = 46;
                 poster.height = 69;
                 poster.className = 'mi-bulk__poster';
+                poster.addEventListener('error', function () {
+                    poster.remove();
+                }, { once: true });
                 preview.appendChild(poster);
             }
 
@@ -158,9 +230,7 @@
         }
 
         function rowByKey(key) {
-            return model ? model.rows().find(function (row) {
-                return row.key === key;
-            }) : null;
+            return model ? model.row(key) : null;
         }
 
         function rowElement(key) {
@@ -176,10 +246,13 @@
             return row.importState !== null;
         }
 
-        function submittableRows() {
-            return model ? model.rows().filter(function (row) {
+        function submittableRows(rows) {
+            const reviewRows = rows === undefined
+                ? (model ? model.rows() : [])
+                : rows;
+            return reviewRows.filter(function (row) {
                 return row.state === 'ready' && row.selectable && row.importState === null;
-            }) : [];
+            });
         }
 
         function retryPreparation(key) {
@@ -192,6 +265,14 @@
         }
 
         function editPastedList() {
+            if (!model || reviewIsBusy()) {
+                return;
+            }
+
+            if (!window.confirm(t('Return to the pasted list? Your match choices and review progress will be cleared.'))) {
+                return;
+            }
+
             generation += 1;
             activeRequests = 0;
             preparationQueue = [];
@@ -205,33 +286,48 @@
             activeBatch = null;
             importBatchMessage = '';
             importScheduler = { active: 0, queue: [] };
+            showAllRows = false;
             candidatesByRow.clear();
+            expandedCandidateRows.clear();
             retryableRows.clear();
             automaticRetries.clear();
+            renderedRowSignatures.clear();
             inputStatus.textContent = '';
             batchStatus.textContent = '';
             summary.textContent = '';
             tableContainer.replaceChildren();
+            emptyState.classList.add('hidden');
+            toggleButton.classList.add('hidden');
+            toggleButton.setAttribute('aria-pressed', 'false');
+            toggleButton.textContent = t('Show all movies');
+            reimportWarning.textContent = '';
             importButton.disabled = true;
             importButton.textContent = t('Import {count, plural, =1{# ready movie} other{# ready movies}}', {
                 count: 0,
             });
-            reviewButton.disabled = false;
             reviewButton.removeAttribute('aria-busy');
             reviewView.classList.add('hidden');
             inputView.classList.remove('hidden');
+            updateInputValidation();
             input.focus();
         }
 
         function appendCandidateChoices(container, row, candidates) {
             const fieldset = document.createElement('fieldset');
+            const options = document.createElement('div');
             fieldset.className = 'mi-bulk__candidates';
             const legend = document.createElement('legend');
             legend.className = 'mi-bulk__candidate-legend';
             legend.textContent = t('Choose match');
             fieldset.appendChild(legend);
+            options.id = 'mi-bulk-' + mountId + '-' + row.key + '-candidates';
 
-            candidates.forEach(function (candidate, index) {
+            const expanded = expandedCandidateRows.has(row.key);
+            const visibleCandidates = expanded
+                ? candidates
+                : candidates.slice(0, MAX_VISIBLE_CANDIDATES);
+
+            visibleCandidates.forEach(function (candidate, index) {
                 const option = document.createElement('div');
                 const radio = document.createElement('input');
                 const label = document.createElement('label');
@@ -261,8 +357,29 @@
                 appendMovie(label, candidate);
                 option.appendChild(radio);
                 option.appendChild(label);
-                fieldset.appendChild(option);
+                options.appendChild(option);
             });
+
+            fieldset.appendChild(options);
+
+            if (!expanded && candidates.length > MAX_VISIBLE_CANDIDATES) {
+                const remaining = candidates.length - MAX_VISIBLE_CANDIDATES;
+                const showMore = document.createElement('button');
+                showMore.type = 'button';
+                showMore.className = 'btn small mi-bulk__show-more';
+                showMore.dataset.miBulkShowMore = '';
+                showMore.setAttribute('aria-controls', options.id);
+                showMore.setAttribute('aria-expanded', 'false');
+                showMore.textContent = t('Show {count, plural, =1{# more match} other{# more matches}}', {
+                    count: remaining,
+                });
+                showMore.addEventListener('click', function () {
+                    expandedCandidateRows.add(row.key);
+                    const firstRevealed = candidates[MAX_VISIBLE_CANDIDATES];
+                    renderTable('candidate:' + row.key + ':' + firstRevealed.tmdbId);
+                });
+                fieldset.appendChild(showMore);
+            }
 
             container.appendChild(fieldset);
         }
@@ -303,7 +420,7 @@
             });
 
             wrapper.appendChild(checkbox);
-            wrapper.appendChild(document.createTextNode(t('Re-import')));
+            wrapper.appendChild(document.createTextNode(t('Re-import and overwrite mapped fields')));
             container.appendChild(wrapper);
         }
 
@@ -466,26 +583,65 @@
             tableRow.appendChild(status);
             tableRow.appendChild(action);
             body.appendChild(tableRow);
+            return tableRow;
         }
 
-        function updateSummary() {
+        function rowRenderSignature(row) {
+            return JSON.stringify({
+                candidates: candidatesByRow.get(row.key) || [],
+                candidatesExpanded: expandedCandidateRows.has(row.key),
+                retryable: retryableRows.has(row.key),
+                row: row,
+            });
+        }
+
+        function rowNeedsAttention(row) {
+            if (row.importState !== null) {
+                return ['failed', 'pending'].includes(row.importState);
+            }
+
+            return ['resolving', 'choose-match', 'invalid'].includes(row.state);
+        }
+
+        function updateSummary(rows) {
             const counts = model.counts();
-            counts.ready = Math.min(counts.ready, submittableRows().length);
-            const signature = [counts.ready, counts.needsMatch, counts.invalid].join(':');
+            const excluded = counts.alreadyImported + counts.duplicate;
+            const signature = [
+                counts.total,
+                counts.ready,
+                counts.needsMatch,
+                excluded,
+                counts.resolving,
+                counts.invalid,
+            ].join(':');
 
             if (signature !== lastSummary) {
                 lastSummary = signature;
-                summary.textContent = t('{ready, plural, =1{# ready} other{# ready}}, {needsMatch, plural, =1{# needs a match} other{# need a match}}, {invalid, plural, =1{# invalid} other{# invalid}}.', {
+                summary.textContent = t('{total} total: {ready} ready, {needsReview, plural, =1{# needs review} other{# need review}}, {excluded} excluded, {resolving} resolving, {failed} failed.', {
+                    excluded: excluded,
+                    failed: counts.invalid,
+                    needsReview: counts.needsMatch,
                     ready: counts.ready,
-                    needsMatch: counts.needsMatch,
-                    invalid: counts.invalid,
+                    resolving: counts.resolving,
+                    total: counts.total,
                 });
             }
 
+            const readyCount = submittableRows(rows).length;
             importButton.textContent = t('Import {count, plural, =1{# ready movie} other{# ready movies}}', {
-                count: counts.ready,
+                count: readyCount,
             });
-            importButton.disabled = counts.ready === 0 || activeBatch !== null;
+            importButton.disabled = readyCount === 0 || activeBatch !== null;
+
+            const reimportCount = rows.filter(function (row) {
+                return row.reimport === true;
+            }).length;
+            reimportWarning.textContent = reimportCount === 0
+                ? ''
+                : t('{count, plural, =1{# re-import will overwrite mapped fields in the existing entry.} other{# re-imports will overwrite mapped fields in existing entries.}}', {
+                    count: reimportCount,
+                });
+            updateEditAvailability();
         }
 
         function announce(message, isConnected) {
@@ -525,8 +681,9 @@
             }
 
             activeBatch = null;
+            updateEditAvailability();
             if (batch.failed === 0) {
-                setImportBatchMessage(t('All {count} movies were queued. You can leave this page while Craft processes them.', {
+                setImportBatchMessage(t('All {count, plural, =1{# movie was queued. You can leave this page while Craft processes it.} other{# movies were queued. You can leave this page while Craft processes them.}}', {
                     count: batch.total,
                 }));
             } else {
@@ -642,6 +799,7 @@
             const options = {
                 tmdbId: current.movie.tmdbId,
                 title: current.movie.title || t('Untitled'),
+                reimport: current.reimport === true,
                 isConnected: function () {
                     const element = rowElement(task.key);
                     return importTaskIsCurrent(task) && Boolean(element && element.isConnected);
@@ -726,7 +884,8 @@
 
         function checkImportStatus(key, restoreFocus) {
             const row = rowByKey(key);
-            if (!row || row.importState !== 'pending' || !row.importData.jobId) {
+            if (!row || row.importState !== 'pending' || !row.importData.jobId
+                || row.importData.checking === true) {
                 return;
             }
 
@@ -776,11 +935,12 @@
                 total: ready.length,
             };
             activeBatch = batch;
+            showAllRows = true;
 
             ready.forEach(function (row) {
                 model.setImportState(row.key, 'queueing', { outcome: 'queueing' });
             });
-            setImportBatchMessage(t('Queueing {count} movies—keep this page open.', {
+            setImportBatchMessage(t('Queueing {count, plural, =1{# movie} other{# movies}}—keep this page open.', {
                 count: ready.length,
             }));
             renderTable();
@@ -804,35 +964,74 @@
             const previousFocusKey = activeElement && activeElement.dataset
                 ? activeElement.dataset.miBulkFocus
                 : null;
-            const table = document.createElement('table');
-            const head = document.createElement('thead');
-            const headingRow = document.createElement('tr');
-            const body = document.createElement('tbody');
+            let table = tableContainer.querySelector('.mi-bulk__table');
+            let body;
             const columnTitles = [t('Pasted line'), t('TMDB match'), t('Status'), t('Action')];
 
-            table.className = 'data fullwidth collapsible mi-bulk__table';
-            if (reviewHeading && reviewHeading.id) {
-                table.setAttribute('aria-labelledby', reviewHeading.id);
-            } else {
-                table.setAttribute('aria-label', t('Review movies'));
-            }
+            if (!table) {
+                table = document.createElement('table');
+                const head = document.createElement('thead');
+                const headingRow = document.createElement('tr');
+                body = document.createElement('tbody');
 
-            columnTitles.forEach(function (title) {
+                table.className = 'data fullwidth collapsible mi-bulk__table';
+                if (reviewHeading && reviewHeading.id) {
+                    table.setAttribute('aria-labelledby', reviewHeading.id);
+                } else {
+                    table.setAttribute('aria-label', t('Review movies'));
+                }
+
+                columnTitles.forEach(function (title) {
                     const heading = document.createElement('th');
                     heading.scope = 'col';
                     heading.textContent = title;
                     headingRow.appendChild(heading);
                 });
-            head.appendChild(headingRow);
+                head.appendChild(headingRow);
+                table.appendChild(head);
+                table.appendChild(body);
+                tableContainer.appendChild(table);
+            } else {
+                body = table.tBodies[0];
+            }
 
-            model.rows().forEach(function (row) {
-                appendReviewRow(body, row, columnTitles);
+            const allRows = model.rows();
+            const attentionRows = allRows.filter(rowNeedsAttention);
+            const visibleRows = showAllRows ? allRows : attentionRows;
+            const hiddenRowCount = allRows.length - attentionRows.length;
+
+            toggleButton.classList.toggle('hidden', hiddenRowCount === 0);
+            toggleButton.setAttribute('aria-pressed', showAllRows ? 'true' : 'false');
+            toggleButton.textContent = showAllRows
+                ? t('Show movies needing attention')
+                : t('Show all movies');
+            table.classList.toggle('hidden', visibleRows.length === 0);
+            emptyState.classList.toggle('hidden', visibleRows.length !== 0);
+
+            const existingRows = new Map([...body.querySelectorAll('[data-mi-bulk-row]')]
+                .map(function (element) {
+                    return [element.dataset.miBulkRow, element];
+                }));
+            const nextSignatures = new Map();
+            const rows = document.createDocumentFragment();
+            visibleRows.forEach(function (row) {
+                const signature = rowRenderSignature(row);
+                const existing = existingRows.get(row.key);
+
+                if (existing && renderedRowSignatures.get(row.key) === signature) {
+                    rows.appendChild(existing);
+                } else {
+                    appendReviewRow(rows, row, columnTitles);
+                }
+                nextSignatures.set(row.key, signature);
             });
 
-            table.appendChild(head);
-            table.appendChild(body);
-            tableContainer.replaceChildren(table);
-            updateSummary();
+            body.replaceChildren(rows);
+            renderedRowSignatures.clear();
+            nextSignatures.forEach(function (signature, key) {
+                renderedRowSignatures.set(key, signature);
+            });
+            updateSummary(allRows);
             focusAfterRender(preferredFocusKey, previousFocusKey);
         }
 
@@ -875,8 +1074,12 @@
                 return;
             }
 
+            announce(t('TMDB asked Movie Importer to slow down. Movie review is paused briefly.'), function () {
+                return requestGeneration === generation && root.isConnected;
+            });
+
             pauseTimer = window.setInterval(function () {
-                if (requestGeneration !== generation) {
+                if (requestGeneration !== generation || !root.isConnected) {
                     window.clearInterval(pauseTimer);
                     pauseTimer = null;
                     return;
@@ -887,6 +1090,9 @@
                     pauseTimer = null;
                     pauseUntil = 0;
                     updatePauseMessage();
+                    announce(t('Retrying movie review now.'), function () {
+                        return requestGeneration === generation && root.isConnected;
+                    });
                     pumpPreparation();
                     return;
                 }
@@ -942,7 +1148,7 @@
 
             Craft.sendActionRequest('POST', action, { data })
                 .then(function (response) {
-                    if (requestGeneration !== generation) {
+                    if (requestGeneration !== generation || !root.isConnected) {
                         return;
                     }
 
@@ -952,7 +1158,11 @@
                     if (row.kind === 'tmdb-id') {
                         const resolved = response.data && response.data.movie;
                         if (resolved) {
-                            model.applyExact(row.key, resolved);
+                            const updated = model.applyExact(row.key, resolved);
+                            if (!updated || !updated.movie) {
+                                retryableRows.add(row.key);
+                                model.fail(row.key, invalidResponseMessage());
+                            }
                         } else {
                             model.fail(row.key, t('No TMDB movie was found for this ID.'));
                         }
@@ -965,13 +1175,18 @@
                             model.fail(row.key, t('No matches were found.'));
                         } else {
                             const updated = model.applyCandidates(row.key, results);
-                            candidatesByRow.set(row.key, updated.candidates);
+                            if (!updated || updated.candidates.length === 0) {
+                                retryableRows.add(row.key);
+                                model.fail(row.key, invalidResponseMessage());
+                            } else {
+                                candidatesByRow.set(row.key, updated.candidates);
+                            }
                         }
                     }
                     renderTable();
                 })
                 .catch(function (error) {
-                    if (requestGeneration === generation) {
+                    if (requestGeneration === generation && root.isConnected) {
                         handlePreparationFailure(row, error, requestGeneration);
                     }
                 })
@@ -981,12 +1196,16 @@
                     }
 
                     activeRequests -= 1;
+                    if (!root.isConnected) {
+                        return;
+                    }
                     pumpPreparation();
+                    updateEditAvailability();
                 });
         }
 
         function pumpPreparation() {
-            if (!model || pauseUntil > Date.now()) {
+            if (!root.isConnected || !model || pauseUntil > Date.now()) {
                 return;
             }
 
@@ -1015,9 +1234,13 @@
                     return;
                 }
 
-                const rows = response.data && Array.isArray(response.data.rows)
-                    ? response.data.rows
-                    : [];
+                const rows = response.data && response.data.rows;
+                if (!Array.isArray(rows) || rows.length === 0) {
+                    reviewButton.removeAttribute('aria-busy');
+                    inputStatus.textContent = invalidResponseMessage();
+                    updateReviewAvailability(pastedRowCount(input.value));
+                    return;
+                }
                 model = window.MovieImporterBulkModel.create(rows);
                 activeRequests = 0;
                 preparationQueue = rows.filter(function (row) {
@@ -1031,9 +1254,12 @@
                 activeBatch = null;
                 importBatchMessage = '';
                 importScheduler = { active: 0, queue: [] };
+                showAllRows = false;
                 candidatesByRow.clear();
+                expandedCandidateRows.clear();
                 retryableRows.clear();
                 automaticRetries.clear();
+                renderedRowSignatures.clear();
                 batchStatus.textContent = '';
                 inputView.classList.add('hidden');
                 reviewView.classList.remove('hidden');
@@ -1045,15 +1271,21 @@
                     return;
                 }
 
-                reviewButton.disabled = false;
                 reviewButton.removeAttribute('aria-busy');
                 inputStatus.textContent = errorMessage(error);
+                updateReviewAvailability(pastedRowCount(input.value));
             });
         }
 
+        input.addEventListener('input', updateInputValidation);
+        toggleButton.addEventListener('click', function () {
+            showAllRows = !showAllRows;
+            renderTable();
+        });
         reviewButton.addEventListener('click', beginReview);
         editButton.addEventListener('click', editPastedList);
         importButton.addEventListener('click', beginImport);
+        updateInputValidation();
     }
 
     document.querySelectorAll('[data-movie-importer-bulk]').forEach(boot);

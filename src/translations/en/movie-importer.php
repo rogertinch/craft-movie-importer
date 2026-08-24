@@ -161,12 +161,15 @@ return [
     'Paste movies' => 'Paste movies',
     'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.'
         => 'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.',
+    'Your pasted list and review choices stay in this browser tab until you queue them.'
+        => 'Your pasted list and review choices stay in this browser tab until you queue them.',
     'Review movies' => 'Review movies',
+    'No movies need your attention.' => 'No movies need your attention.',
     'Edit pasted list' => 'Edit pasted list',
     'Import ready movies' => 'Import ready movies',
     'Action' => 'Action',
-    'All {count} movies were queued. You can leave this page while Craft processes them.'
-        => 'All {count} movies were queued. You can leave this page while Craft processes them.',
+    'All {count, plural, =1{# movie was queued. You can leave this page while Craft processes it.} other{# movies were queued. You can leave this page while Craft processes them.}}'
+        => 'All {count, plural, =1{# movie was queued. You can leave this page while Craft processes it.} other{# movies were queued. You can leave this page while Craft processes them.}}',
     'Already imported' => 'Already imported',
     'Check status' => 'Check status',
     'Check status for {title}' => 'Check status for {title}',
@@ -183,25 +186,39 @@ return [
     'Invalid' => 'Invalid',
     'Movie Importer could not queue this movie. Please try again.'
         => 'Movie Importer could not queue this movie. Please try again.',
+    'Movie Importer received an invalid response. Please try again.'
+        => 'Movie Importer received an invalid response. Please try again.',
     'No matches were found.' => 'No matches were found.',
     'No TMDB movie was found for this ID.' => 'No TMDB movie was found for this ID.',
     'Nothing imported' => 'Nothing imported',
+    'Paste no more than 50 movies at a time.' => 'Paste no more than 50 movies at a time.',
     'Pasted line' => 'Pasted line',
     'Queued/importing' => 'Queued/importing',
     'Queueing' => 'Queueing',
-    'Queueing {count} movies—keep this page open.' => 'Queueing {count} movies—keep this page open.',
+    'Queueing {count, plural, =1{# movie} other{# movies}}—keep this page open.'
+        => 'Queueing {count, plural, =1{# movie} other{# movies}}—keep this page open.',
     'Ready' => 'Ready',
     'Re-import' => 'Re-import',
+    'Re-import and overwrite mapped fields' => 'Re-import and overwrite mapped fields',
     'Re-import {title}: mapped fields will be overwritten.' => 'Re-import {title}: mapped fields will be overwritten.',
     'Resolving' => 'Resolving',
     'Retry' => 'Retry',
     'Retry import' => 'Retry import',
     'Retry importing {title}' => 'Retry importing {title}',
     'Retry resolving {title}' => 'Retry resolving {title}',
+    'Retrying movie review now.' => 'Retrying movie review now.',
+    'Return to the pasted list? Your match choices and review progress will be cleared.'
+        => 'Return to the pasted list? Your match choices and review progress will be cleared.',
+    'Show all movies' => 'Show all movies',
+    'Show movies needing attention' => 'Show movies needing attention',
+    'Show {count, plural, =1{# more match} other{# more matches}}'
+        => 'Show {count, plural, =1{# more match} other{# more matches}}',
     'Status' => 'Status',
     'Still processing' => 'Still processing',
     'TMDB asked Movie Importer to slow down. Retrying in {seconds} seconds.'
         => 'TMDB asked Movie Importer to slow down. Retrying in {seconds} seconds.',
+    'TMDB asked Movie Importer to slow down. Movie review is paused briefly.'
+        => 'TMDB asked Movie Importer to slow down. Movie review is paused briefly.',
     'TMDB match' => 'TMDB match',
     'Unable to resolve this movie. Please try again.' => 'Unable to resolve this movie. Please try again.',
     'Untitled' => 'Untitled',
@@ -209,6 +226,11 @@ return [
     '{ready, plural, =1{# ready} other{# ready}}, {needsMatch, plural, =1{# needs a match} other{# need a match}}, {invalid, plural, =1{# invalid} other{# invalid}}.'
         => '{ready, plural, =1{# ready} other{# ready}}, {needsMatch, plural, =1{# needs a match} other{# need a match}}, {invalid, plural, =1{# invalid} other{# invalid}}.',
     '{title}: {state}' => '{title}: {state}',
+    '{count} of {limit} movies' => '{count} of {limit} movies',
+    '{count, plural, =1{# re-import will overwrite mapped fields in the existing entry.} other{# re-imports will overwrite mapped fields in existing entries.}}'
+        => '{count, plural, =1{# re-import will overwrite mapped fields in the existing entry.} other{# re-imports will overwrite mapped fields in existing entries.}}',
+    '{total} total: {ready} ready, {needsReview, plural, =1{# needs review} other{# need review}}, {excluded} excluded, {resolving} resolving, {failed} failed.'
+        => '{total} total: {ready} ready, {needsReview, plural, =1{# needs review} other{# need review}}, {excluded} excluded, {resolving} resolving, {failed} failed.',
 
     // Scalar option groups (MappingOptionsBuilder::SCALAR_GROUPS) and the
     // destination/API warnings added by the 2026-08-18 critique fixes.

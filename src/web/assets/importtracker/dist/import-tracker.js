@@ -98,9 +98,11 @@
         pruneDetached();
 
         const items = [];
+        const tickAt = nowMs();
         active.forEach(function (entry) {
-            if (entry.dueAt !== null) {
+            if (entry.dueAt !== null && entry.dueAt <= tickAt) {
                 items.push({ tmdbId: entry.tmdbId, jobId: entry.jobId });
+                entry.dueAt = null;
             }
         });
 
@@ -214,16 +216,28 @@
         active.set(entry.tmdbId, entry);
 
         entry.submitPromise = Craft.sendActionRequest('POST', 'movie-importer/import', {
-            data: { tmdbId: options.tmdbId, title: options.title },
+            data: {
+                reimport: options.reimport === true,
+                tmdbId: options.tmdbId,
+                title: options.title,
+            },
         }).then(function (response) {
-            entry.jobId = response.data.jobId || null;
+            if (!response || !response.data
+                || !Object.prototype.hasOwnProperty.call(response.data, 'jobId')) {
+                throw new Error('Movie Importer received an invalid import response.');
+            }
+
+            entry.jobId = response.data.jobId;
             entry.subscribers.forEach(function (current) {
                 if (typeof current.onQueued === 'function') {
                     current.onQueued(entry.jobId);
                 }
             });
+            if (Craft.cp && typeof Craft.cp.runQueue === 'function') {
+                Craft.cp.runQueue();
+            }
             start(entry);
-        }, function (error) {
+        }).catch(function (error) {
             active.delete(entry.tmdbId);
             pruneSubscribers(entry);
             entry.subscribers.forEach(function (current) {

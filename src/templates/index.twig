@@ -16,31 +16,7 @@
            pane as a tinted shadowless inset — an inset panel around an empty
            state is a box for the sake of a box. Craft's own empty states sit
            bare in the content area (see settings/plugins/index.twig). #}
-        <div class="mi-empty">
-            <p class="zilch">
-                {% if sectionMissing|default(false) %}
-                    {{ "The section Movie Importer was set to import into no longer exists."|t('movie-importer') }}
-                {% else %}
-                    {{ "Movie Importer isn’t set up yet."|t('movie-importer') }}
-                {% endif %}
-            </p>
-
-            <p class="mi-empty__help">
-                {% if canConfigure|default(false) %}
-                    {{ "Choose a destination section and entry type, then map the TMDB fields you want."|t('movie-importer') }}
-                {% else %}
-                    {{ "An administrator needs to choose a destination section and map the TMDB fields before movies can be imported."|t('movie-importer') }}
-                {% endif %}
-            </p>
-
-            {% if canConfigure|default(false) %}
-                <div class="mi-empty__action">
-                    <a class="btn submit" href="{{ settingsUrl }}">
-                        {{ "Go to settings"|t('movie-importer') }}
-                    </a>
-                </div>
-            {% endif %}
-        </div>
+        {% include "movie-importer/_unavailable" %}
     {% endif %}
 {% endblock %}
 

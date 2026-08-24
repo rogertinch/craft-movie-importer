@@ -46,13 +46,13 @@ class BulkController extends BaseController
             return $this->asFailure('A valid TMDB ID is required.');
         }
 
-        $normalizedTmdbId = ltrim((string)$rawTmdbId, '0');
-        if (strlen($normalizedTmdbId) > strlen((string)PHP_INT_MAX)
-            || (strlen($normalizedTmdbId) === strlen((string)PHP_INT_MAX)
-                && strcmp($normalizedTmdbId, (string)PHP_INT_MAX) > 0)) {
+        $tmdbIdString = (string)$rawTmdbId;
+        if (strlen($tmdbIdString) > strlen((string)PHP_INT_MAX)
+            || (strlen($tmdbIdString) === strlen((string)PHP_INT_MAX)
+                && strcmp($tmdbIdString, (string)PHP_INT_MAX) > 0)) {
             return $this->asFailure('A valid TMDB ID is required.');
         }
-        $tmdbId = (int)$normalizedTmdbId;
+        $tmdbId = (int)$tmdbIdString;
 
         try {
             $movie = Plugin::$plugin->getTmdb()->getMoviePreview($tmdbId);
