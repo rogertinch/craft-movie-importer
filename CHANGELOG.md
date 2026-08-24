@@ -1,6 +1,6 @@
 # Release Notes for Movie Importer
 
-## 1.4.0 - Unreleased
+## 1.4.0 - 2026-08-24
 
 ### Added
 - Bulk import up to 50 movies from a pasted list of titles, optional title years, TMDB IDs or

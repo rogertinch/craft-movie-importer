@@ -13,3 +13,4 @@
 /package.json             export-ignore
 /package-lock.json        export-ignore
 /eslint.config.mjs        export-ignore
+/vitest.config.mjs        export-ignore

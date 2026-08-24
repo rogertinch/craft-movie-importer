@@ -66,6 +66,8 @@ The pasted list and review choices live temporarily in this browser tab; they ar
 batch. Keep the page open while the ready rows are being submitted. After Movie Importer confirms
 that they are queued, you can leave the page and Craft’s queue will continue processing them.
 
+## Field mapping
+
 Once you choose a section and entry type, the settings screen lists every field on it in a
 mapping table, grouped the same way as the entry's own edit screen. The entry's title is
 always the first row — it isn't something you map, since Movie Importer always writes the
