@@ -3,6 +3,7 @@
 use craft\web\View;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\web\assets\bulk\BulkAsset;
+use tinch\movieimporter\web\assets\importtracker\ImportTrackerAsset;
 
 /**
  * bulk.twig extends Craft's CP layout, which needs a full CP request context.
@@ -57,6 +58,7 @@ it('ships and publishes the bulk asset files declared by its bundle', function (
 
     expect($bundle->css)->toBe(['bulk-import.css']);
     expect($bundle->js)->toBe(['bulk-model.js', 'bulk-import.js']);
+    expect($bundle->depends)->toContain(ImportTrackerAsset::class);
 
     foreach ([...$bundle->css, ...$bundle->js] as $file) {
         $path = $bundle->sourcePath . '/' . $file;

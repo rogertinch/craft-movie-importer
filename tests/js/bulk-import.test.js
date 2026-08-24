@@ -96,7 +96,11 @@ function movie(tmdbId, title, year, overrides = {}) {
 }
 
 describe('bulk review preparation', () => {
+    let announcements;
+    let importSubmissions;
+    let maximumImportSubmissions;
     let requests;
+    let statusChecks;
     let maximumPreparationRequests;
 
     function callsFor(action) {
@@ -148,8 +152,53 @@ describe('bulk review preparation', () => {
         return document.querySelector(`[data-mi-bulk-row="${key}"]`);
     }
 
+    function activeImportSubmissions() {
+        return importSubmissions.filter((submission) => !submission.settled).length;
+    }
+
+    function clickImportReady() {
+        const button = document.querySelector('[data-mi-bulk-import]');
+        button.focus();
+        button.click();
+    }
+
+    function resolveImportSubmission(submission, jobId) {
+        submission.options.onQueued(jobId);
+        submission.settled = true;
+        submission.operation.resolve();
+    }
+
+    function rejectImportSubmission(submission, message) {
+        const error = { response: { data: { message }, status: 500 } };
+        submission.options.onSubmitError(error);
+        submission.settled = true;
+        submission.operation.reject(error);
+    }
+
+    async function prepareExactMovies(movies) {
+        paste(movies.map((item) => item.tmdbId).join('\n'));
+        clickReview();
+        resolveParse(movies.map((item, index) => parsedRow(index + 1, {
+            tmdbId: item.tmdbId,
+        })));
+        await flushPromises();
+
+        let resolved = 0;
+        while (resolved < movies.length) {
+            const request = preparationCalls()[resolved];
+            expect(request, `Preparation request ${resolved + 1} should start`).toBeDefined();
+            resolve(request, { movie: movies[resolved] });
+            resolved += 1;
+            await flushPromises();
+        }
+    }
+
     beforeEach(() => {
+        announcements = [];
+        importSubmissions = [];
+        maximumImportSubmissions = 0;
         requests = [];
+        statusChecks = [];
         maximumPreparationRequests = 0;
         document.body.innerHTML = fixture();
 
@@ -170,6 +219,24 @@ describe('bulk review preparation', () => {
                 return operation.promise;
             }),
         };
+        window.MovieImporterImportTracker = {
+            announce: vi.fn((options) => {
+                announcements.push(options);
+            }),
+            submit: vi.fn((options) => {
+                const operation = deferred();
+                const submission = { operation, options, settled: false };
+                importSubmissions.push(submission);
+                maximumImportSubmissions = Math.max(
+                    maximumImportSubmissions,
+                    activeImportSubmissions(),
+                );
+                return operation.promise;
+            }),
+            watch: vi.fn((options) => {
+                statusChecks.push(options);
+            }),
+        };
         delete window.MovieImporterBulkModel;
 
         expect(() => loadScript(modelPath)).not.toThrow();
@@ -180,6 +247,7 @@ describe('bulk review preparation', () => {
         vi.useRealTimers();
         delete window.Craft;
         delete window.MovieImporterBulkModel;
+        delete window.MovieImporterImportTracker;
         document.body.innerHTML = '';
     });
 
@@ -395,5 +463,268 @@ describe('bulk review preparation', () => {
         expect(summary.getAttribute('aria-live')).toBe('polite');
         expect(summary.textContent).toBe('1 ready, 0 need a match, 0 invalid.');
         expect(document.activeElement).toBe(summary);
+    });
+
+    it('submits only ready and opted-in rows from the reviewed snapshot', async () => {
+        paste('550\nAlien\n0\n603\nhttps://www.themoviedb.org/movie/550');
+        clickReview();
+        resolveParse([
+            parsedRow(1, { tmdbId: 550 }),
+            parsedRow(2, { title: 'Alien' }),
+            parsedRow(3, { original: '0', kind: 'invalid', error: 'TMDB IDs must be positive integers.' }),
+            parsedRow(4, { tmdbId: 603 }),
+            parsedRow(5, { tmdbId: 550, duplicateOf: 'line-1' }),
+        ]);
+        await flushPromises();
+
+        resolve(callsFor('movie-importer/bulk/movie')[0], {
+            movie: movie(550, 'Fight Club', '1999'),
+        });
+        resolve(callsFor('movie-importer/search')[0], {
+            results: [movie(348, 'Alien', '1979')],
+        });
+        resolve(callsFor('movie-importer/bulk/movie')[1], {
+            movie: movie(603, 'The Matrix', '1999', {
+                editUrl: '/admin/entries/movies/18-the-matrix',
+                imported: true,
+            }),
+        });
+        await flushPromises();
+
+        row('line-4').querySelector('input[type="checkbox"]').click();
+        clickImportReady();
+
+        expect(importSubmissions.map((submission) => submission.options.tmdbId)).toEqual([550, 603]);
+        expect(importSubmissions.map((submission) => submission.options.title)).toEqual([
+            'Fight Club',
+            'The Matrix',
+        ]);
+        expect(row('line-2').textContent).toContain('Choose match');
+        expect(row('line-3').textContent).toContain('Invalid');
+        expect(row('line-5').textContent).toContain('Duplicate');
+        expect(row('line-4').querySelector('input[type="checkbox"]').disabled).toBe(true);
+        expect(document.activeElement).toBe(document.querySelector('[data-mi-bulk-batch-status]'));
+        expect(document.querySelector('[data-mi-bulk-batch-status]').textContent)
+            .toBe('Queueing 2 movies—keep this page open.');
+    });
+
+    it('locks the selected match while its snapshotted row is queueing', async () => {
+        paste('Alien');
+        clickReview();
+        resolveParse([parsedRow(1, { title: 'Alien' })]);
+        await flushPromises();
+        resolve(preparationCalls()[0], {
+            results: [movie(348, 'Alien', '1979')],
+        });
+        await flushPromises();
+
+        row('line-1').querySelector('input[type="radio"]').click();
+        clickImportReady();
+
+        expect(importSubmissions.map((submission) => submission.options.tmdbId)).toEqual([348]);
+        expect(row('line-1').querySelector('input[type="radio"]').disabled).toBe(true);
+        expect(row('line-1').textContent).toContain('Queueing');
+    });
+
+    it('keeps at most three import submissions active while filling freed slots', async () => {
+        await prepareExactMovies([
+            movie(1, 'One', '2001'),
+            movie(2, 'Two', '2002'),
+            movie(3, 'Three', '2003'),
+            movie(4, 'Four', '2004'),
+            movie(5, 'Five', '2005'),
+        ]);
+
+        clickImportReady();
+
+        expect(importSubmissions).toHaveLength(3);
+        expect(activeImportSubmissions()).toBe(3);
+        resolveImportSubmission(importSubmissions[0], 101);
+        await flushPromises();
+
+        expect(importSubmissions).toHaveLength(4);
+        expect(activeImportSubmissions()).toBe(3);
+        resolveImportSubmission(importSubmissions[1], 102);
+        await flushPromises();
+
+        expect(importSubmissions).toHaveLength(5);
+        expect(maximumImportSubmissions).toBe(3);
+
+        resolveImportSubmission(importSubmissions[2], 103);
+        resolveImportSubmission(importSubmissions[3], 104);
+        resolveImportSubmission(importSubmissions[4], 105);
+        await flushPromises();
+
+        expect(document.querySelector('[data-mi-bulk-batch-status]').textContent)
+            .toBe('All 5 movies were queued. You can leave this page while Craft processes them.');
+    });
+
+    it('keeps queueing siblings after a failed post and offers a row-local retry', async () => {
+        await prepareExactMovies([
+            movie(1, 'One', '2001'),
+            movie(2, 'Two', '2002'),
+            movie(3, 'Three', '2003'),
+            movie(4, 'Four', '2004'),
+        ]);
+        clickImportReady();
+
+        rejectImportSubmission(importSubmissions[0], 'Craft could not queue One.');
+        await flushPromises();
+
+        expect(importSubmissions).toHaveLength(4);
+        expect(row('line-1').textContent).toContain('Import failed');
+        expect(row('line-1').textContent).toContain('Craft could not queue One.');
+        expect(row('line-1').querySelector('button').textContent).toBe('Retry import');
+
+        resolveImportSubmission(importSubmissions[1], 102);
+        resolveImportSubmission(importSubmissions[2], 103);
+        resolveImportSubmission(importSubmissions[3], 104);
+        await flushPromises();
+
+        expect(document.querySelector('[data-mi-bulk-batch-status]').textContent)
+            .toBe('3 queued, 1 could not be queued.');
+
+        const retry = row('line-1').querySelector('button');
+        retry.focus();
+        retry.click();
+
+        expect(importSubmissions).toHaveLength(5);
+        expect(importSubmissions[4].options.tmdbId).toBe(1);
+        expect(row('line-2').textContent).toContain('Queued/importing');
+
+        resolveImportSubmission(importSubmissions[4], 105);
+        await flushPromises();
+        importSubmissions[4].options.onResolve({
+            editUrl: '/admin/entries/movies/1-one',
+            error: null,
+            jobId: 105,
+            state: 'imported',
+        });
+
+        expect(document.activeElement).toBe(row('line-1').querySelector('a'));
+        expect(row('line-2').textContent).toContain('Queued/importing');
+    });
+
+    it('renders imported entries and announces each terminal row outcome', async () => {
+        await prepareExactMovies([movie(550, 'Fight Club', '1999')]);
+        clickImportReady();
+        resolveImportSubmission(importSubmissions[0], 17);
+        await flushPromises();
+
+        importSubmissions[0].options.onResolve({
+            editUrl: '/admin/entries/movies/17-fight-club',
+            error: null,
+            jobId: 17,
+            state: 'imported',
+        });
+
+        const editLink = row('line-1').querySelector('a');
+        expect(row('line-1').textContent).toContain('Imported');
+        expect(editLink.getAttribute('href')).toBe('/admin/entries/movies/17-fight-club');
+        expect(announcements.at(-1).message).toBe('Fight Club (1999): Imported');
+        expect(announcements.at(-1).isConnected()).toBe(true);
+    });
+
+    it('keeps failed and nothing-imported outcomes distinct and retryable', async () => {
+        await prepareExactMovies([
+            movie(1, 'One', '2001'),
+            movie(2, 'Two', '2002'),
+        ]);
+        clickImportReady();
+        resolveImportSubmission(importSubmissions[0], 101);
+        resolveImportSubmission(importSubmissions[1], 102);
+        await flushPromises();
+
+        importSubmissions[0].options.onResolve({
+            editUrl: null,
+            error: 'TMDB was unavailable.',
+            jobId: 101,
+            state: 'failed',
+        });
+        importSubmissions[1].options.onResolve({
+            editUrl: null,
+            error: null,
+            jobId: 102,
+            state: 'nothing-imported',
+        });
+
+        expect(row('line-1').textContent).toContain('Import failed');
+        expect(row('line-1').textContent).toContain('TMDB was unavailable.');
+        expect(row('line-2').textContent).toContain('Nothing imported');
+        expect(row('line-1').querySelector('button').textContent).toBe('Retry import');
+        expect(row('line-2').querySelector('button').textContent).toBe('Retry import');
+    });
+
+    it('checks a timed-out job without submitting or running the queue again', async () => {
+        await prepareExactMovies([movie(550, 'Fight Club', '1999')]);
+        clickImportReady();
+        resolveImportSubmission(importSubmissions[0], 17);
+        await flushPromises();
+        importSubmissions[0].options.onResolve({
+            editUrl: null,
+            error: null,
+            jobId: 17,
+            state: 'pending',
+        });
+
+        const check = row('line-1').querySelector('button');
+        expect(row('line-1').textContent).toContain('Still processing');
+        expect(check.textContent).toBe('Check status');
+        check.focus();
+        check.click();
+
+        expect(row('line-1').textContent).toContain('Checking…');
+        expect(statusChecks).toHaveLength(1);
+        expect(statusChecks[0]).toMatchObject({ jobId: 17, tmdbId: 550 });
+        expect(importSubmissions).toHaveLength(1);
+        expect(callsFor('queue/run')).toHaveLength(0);
+
+        statusChecks[0].onResolve({
+            editUrl: '/admin/entries/movies/17-fight-club',
+            error: null,
+            jobId: 17,
+            state: 'imported',
+        });
+
+        expect(row('line-1').textContent).toContain('Imported');
+        expect(document.activeElement).toBe(row('line-1').querySelector('a'));
+    });
+
+    it('ignores a preparation response that arrives after editing the pasted list', async () => {
+        paste('550');
+        clickReview();
+        resolveParse([parsedRow(1, { tmdbId: 550 })]);
+        await flushPromises();
+        const staleRequest = preparationCalls()[0];
+
+        document.querySelector('[data-mi-bulk-edit]').click();
+        resolve(staleRequest, { movie: movie(550, 'Fight Club', '1999') });
+        await flushPromises();
+
+        expect(document.querySelector('[data-mi-bulk-input-view]').classList.contains('hidden')).toBe(false);
+        expect(document.querySelector('[data-mi-bulk-review-view]').classList.contains('hidden')).toBe(true);
+        expect(document.querySelector('[data-mi-bulk-table]').children).toHaveLength(0);
+        expect(document.querySelector('[data-mi-bulk-import]').disabled).toBe(true);
+    });
+
+    it('ignores import callbacks that arrive after editing the pasted list', async () => {
+        await prepareExactMovies([movie(550, 'Fight Club', '1999')]);
+        clickImportReady();
+        const staleSubmission = importSubmissions[0];
+
+        document.querySelector('[data-mi-bulk-edit]').click();
+        resolveImportSubmission(staleSubmission, 17);
+        await flushPromises();
+        staleSubmission.options.onResolve({
+            editUrl: '/admin/entries/movies/17-fight-club',
+            error: null,
+            jobId: 17,
+            state: 'imported',
+        });
+
+        expect(document.querySelector('[data-mi-bulk-input-view]').classList.contains('hidden')).toBe(false);
+        expect(document.querySelector('[data-mi-bulk-review-view]').classList.contains('hidden')).toBe(true);
+        expect(document.querySelector('[data-mi-bulk-table]').children).toHaveLength(0);
+        expect(announcements.some((item) => item.message.includes('Fight Club'))).toBe(false);
     });
 });
