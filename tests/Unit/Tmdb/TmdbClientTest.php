@@ -51,6 +51,26 @@ it('sends the api key as a query parameter', function () {
     $uri = (string)$history[0]['request']->getUri();
     expect($uri)->toContain('api_key=test-key');
     expect($uri)->toContain('query=fight%20club');
+    expect($uri)->not()->toContain('primary_release_year');
+});
+
+it('adds primary_release_year only when supplied', function () {
+    $history = [];
+    $client = clientReturning([new Response(200, [], '{"results":[]}')], $history);
+
+    $client->search('Alien', 10, 1979);
+
+    expect((string)$history[0]['request']->getUri())
+        ->toContain('primary_release_year=1979');
+});
+
+it('fetches an exact preview without import-only appended payloads', function () {
+    $history = [];
+    $body = file_get_contents(__DIR__ . '/../../fixtures/movie-550.json');
+    $client = clientReturning([new Response(200, [], $body)], $history);
+
+    expect($client->getMoviePreview(550)->title)->toBe('Fight Club');
+    expect((string)$history[0]['request']->getUri())->not()->toContain('append_to_response');
 });
 
 it('returns a movie detail DTO', function () {

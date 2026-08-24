@@ -22,9 +22,15 @@ final class TmdbClient
     /**
      * @return list<MovieSearchResult>
      */
-    public function search(string $query, int $limit = 10): array
+    public function search(string $query, int $limit = 10, ?int $year = null): array
     {
-        $data = $this->get('search/movie', ['query' => $query]);
+        $params = ['query' => $query];
+
+        if ($year !== null) {
+            $params['primary_release_year'] = $year;
+        }
+
+        $data = $this->get('search/movie', $params);
 
         $results = array_map(
             static fn(array $row): MovieSearchResult => MovieSearchResult::fromArray($row),
@@ -32,6 +38,11 @@ final class TmdbClient
         );
 
         return array_slice(array_values($results), 0, $limit);
+    }
+
+    public function getMoviePreview(int $tmdbId): MovieSearchResult
+    {
+        return MovieSearchResult::fromArray($this->get("movie/{$tmdbId}"));
     }
 
     public function getMovie(int $tmdbId): MovieDetail
