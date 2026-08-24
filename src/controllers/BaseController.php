@@ -8,6 +8,8 @@ use craft\models\Section;
 use craft\web\Controller;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\records\LinkRecord;
+use tinch\movieimporter\tmdb\dto\MovieSearchResult;
+use Throwable;
 use yii\web\ForbiddenHttpException;
 
 abstract class BaseController extends Controller
@@ -126,5 +128,46 @@ abstract class BaseController extends Controller
         }
 
         return $linked;
+    }
+
+    /**
+     * Resolve a list of TMDB results into the consistent CP preview payload.
+     * Poster and imported-link enrichment are deliberately best-effort: a
+     * successful TMDB response still gives editors usable rows when either
+     * supporting dependency is temporarily unavailable.
+     *
+     * @param list<MovieSearchResult> $movies
+     * @return list<array{tmdbId:int,title:string,year:?string,poster:?string,overview:string,imported:bool,editUrl:?string}>
+     */
+    protected function moviePreviews(array $movies): array
+    {
+        $linkedEntries = [];
+        if ($movies !== []) {
+            try {
+                $linkedEntries = $this->linkedEntries(array_column($movies, 'tmdbId'));
+            } catch (Throwable $e) {
+                Craft::error("Movie Importer link lookup failed: {$e->getMessage()}", __METHOD__);
+            }
+        }
+
+        return array_map(function (MovieSearchResult $movie) use ($linkedEntries): array {
+            try {
+                $poster = Plugin::$plugin->getTmdbConfig()->imageUrl($movie->posterPath, 'w92', 'poster');
+            } catch (Throwable) {
+                $poster = null;
+            }
+
+            $entry = $linkedEntries[$movie->tmdbId] ?? null;
+
+            return [
+                'tmdbId' => $movie->tmdbId,
+                'title' => $movie->title,
+                'year' => $movie->releaseDate !== null ? substr($movie->releaseDate, 0, 4) : null,
+                'poster' => $poster,
+                'overview' => $movie->overview,
+                'imported' => $entry !== null,
+                'editUrl' => $entry?->getCpEditUrl(),
+            ];
+        }, $movies);
     }
 }

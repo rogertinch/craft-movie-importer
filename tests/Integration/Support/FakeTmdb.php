@@ -22,8 +22,22 @@ final class FakeTmdb
 {
     public static function inject(string $responseJson): void
     {
-        $mock = new MockHandler([new Response(200, [], $responseJson)]);
-        $client = new Client(['handler' => HandlerStack::create($mock)]);
+        self::injectResponses([new Response(200, [], $responseJson)]);
+    }
+
+    /**
+     * @param list<Response|\Throwable> $responses
+     * @param list<array<string,mixed>>|null $history
+     */
+    public static function injectResponses(array $responses, ?array &$history = null): void
+    {
+        $stack = HandlerStack::create(new MockHandler($responses));
+
+        if ($history !== null) {
+            $stack->push(\GuzzleHttp\Middleware::history($history));
+        }
+
+        $client = new Client(['handler' => $stack]);
         $tmdb = new TmdbClient($client, 'test-key');
 
         // Private since PHP 8.1 needs no setAccessible() — that call is itself

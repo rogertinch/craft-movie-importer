@@ -5,6 +5,7 @@ namespace tinch\movieimporter\controllers;
 use Craft;
 use Throwable;
 use tinch\movieimporter\Plugin;
+use tinch\movieimporter\tmdb\TmdbRateLimitException;
 use yii\web\Response;
 
 class SearchController extends BaseController
@@ -16,86 +17,31 @@ class SearchController extends BaseController
 
         $query = trim((string)$this->request->getBodyParam('query', ''));
 
+        $rawYear = $this->request->getBodyParam('year');
+        if ($rawYear === null || (is_scalar($rawYear) && trim((string)$rawYear) === '')) {
+            $year = null;
+        } elseif (!is_scalar($rawYear) || preg_match('/^\d{4}$/D', (string)$rawYear) !== 1) {
+            return $this->asFailure('A four-digit release year is required.');
+        } else {
+            $year = (int)$rawYear;
+        }
+
         if ($query === '') {
             return $this->asJson(['results' => []]);
         }
 
         try {
-            $results = Plugin::$plugin->getTmdb()->search($query);
+            $results = Plugin::$plugin->getTmdb()->search($query, year: $year);
+        } catch (TmdbRateLimitException $e) {
+            Craft::error("TMDB search failed: {$e->getMessage()}", __METHOD__);
+
+            return $this->asFailure($e->getMessage(), ['retryAfter' => $e->retryAfter]);
         } catch (Throwable $e) {
             Craft::error("TMDB search failed: {$e->getMessage()}", __METHOD__);
 
             return $this->asFailure($e->getMessage());
         }
 
-        // A small poster thumbnail helps disambiguate same-titled results, but
-        // it is best-effort: resolving the image base URL hits the (cached)
-        // /configuration endpoint, and a hiccup there must not fail a search
-        // that already succeeded.
-        $config = Plugin::$plugin->getTmdbConfig();
-        $posterUrl = static function (?string $path) use ($config): ?string {
-            try {
-                return $config->imageUrl($path, 'w92', 'poster');
-            } catch (Throwable) {
-                return null;
-            }
-        };
-
-        // Flag titles already imported (into the primary site, matching the
-        // import's own dedup) so the editor sees it before clicking, not only
-        // after — one indexed query over the batch of returned ids, plus one
-        // element query to turn those links into edit URLs so an imported row
-        // points at the entry itself rather than at a section index. Best-effort
-        // like the poster above: a lookup failure leaves rows un-flagged rather
-        // than failing a search that already succeeded.
-        $editUrls = [];
-        if ($results !== []) {
-            try {
-                $editUrls = $this->editUrls(array_column($results, 'tmdbId'));
-            } catch (Throwable $e) {
-                Craft::error("Movie Importer link lookup failed: {$e->getMessage()}", __METHOD__);
-            }
-        }
-
-        $payload = array_map(static fn($result): array => [
-            'tmdbId' => $result->tmdbId,
-            'title' => $result->title,
-            'year' => $result->releaseDate !== null ? substr($result->releaseDate, 0, 4) : null,
-            'poster' => $posterUrl($result->posterPath),
-            'overview' => $result->overview,
-            'imported' => array_key_exists($result->tmdbId, $editUrls),
-            'editUrl' => $editUrls[$result->tmdbId] ?? null,
-        ], $results);
-
-        return $this->asJson(['results' => $payload]);
-    }
-
-    /**
-     * Edit URLs for whichever of these TMDB ids are already imported, keyed by
-     * TMDB id. Entries are fetched with ->status(null) for the same reason
-     * ImportService uses it: imports land disabled, and ElementQuery defaults to
-     * enabled-only, so without it a freshly imported title would look unimported.
-     *
-     * A link whose element has been hard-deleted yields no entry and is dropped,
-     * which correctly re-offers the title for import.
-     *
-     * The value is nullable: Element::getCpEditUrl() returns null for an element
-     * with no editable CP URL, and a key present with a null value still means
-     * "imported" — only the destination is missing.
-     *
-     * @param list<int> $tmdbIds
-     * @return array<int, string|null>
-     */
-    protected function editUrls(array $tmdbIds): array
-    {
-        $urls = [];
-
-        foreach ($this->linkedEntries($tmdbIds) as $tmdbId => $entry) {
-            if ($entry !== null) {
-                $urls[$tmdbId] = $entry->getCpEditUrl();
-            }
-        }
-
-        return $urls;
+        return $this->asJson(['results' => $this->moviePreviews($results)]);
     }
 }

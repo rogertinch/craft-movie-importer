@@ -6,6 +6,7 @@ use tinch\movieimporter\records\LinkRecord;
 use tinch\movieimporter\tests\Integration\Support\FakeRequest;
 use tinch\movieimporter\tests\Integration\Support\FakeTmdb;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
+use GuzzleHttp\Psr7\Response;
 
 function sc_make(array $body): SearchController
 {
@@ -97,4 +98,30 @@ it('returns a failure response when the TMDB search throws', function () {
 
     expect($response->statusCode)->toBe(400);
     expect($response->data['message'])->toBeString()->not->toBe('');
+});
+
+it('passes a four-digit release year to TMDB', function () {
+    $history = [];
+    FakeTmdb::injectResponses([new Response(200, [], sc_searchBody([550 => 'Alien']))], $history);
+    FakeTmdb::injectConfig();
+
+    sc_make(['query' => 'Alien', 'year' => '1979'])->actionIndex();
+
+    expect((string)$history[0]['request']->getUri())->toContain('primary_release_year=1979');
+});
+
+it('rejects a release year that is not four digits', function () {
+    $response = sc_make(['query' => 'Alien', 'year' => '79'])->actionIndex();
+
+    expect($response->statusCode)->toBe(400);
+    expect($response->data['message'])->toBe('A four-digit release year is required.');
+});
+
+it('returns retry-after when TMDB rate limits search', function () {
+    FakeTmdb::injectResponses([new Response(429, ['Retry-After' => '7'], '{}')]);
+
+    $response = sc_make(['query' => 'Alien'])->actionIndex();
+
+    expect($response->statusCode)->toBe(400);
+    expect($response->data['retryAfter'])->toBe(7);
 });
