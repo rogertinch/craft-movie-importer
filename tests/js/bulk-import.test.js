@@ -591,9 +591,11 @@ describe('bulk review preparation', () => {
         expect(importSubmissions).toHaveLength(5);
         expect(importSubmissions[4].options.tmdbId).toBe(1);
         expect(row('line-2').textContent).toContain('Queued/importing');
+        expect(document.querySelector('[data-mi-bulk-batch-status]').textContent).toBe('');
 
         resolveImportSubmission(importSubmissions[4], 105);
         await flushPromises();
+        expect(document.querySelector('[data-mi-bulk-batch-status]').textContent).toBe('');
         importSubmissions[4].options.onResolve({
             editUrl: '/admin/entries/movies/1-one',
             error: null,
@@ -603,6 +605,31 @@ describe('bulk review preparation', () => {
 
         expect(document.activeElement).toBe(row('line-1').querySelector('a'));
         expect(row('line-2').textContent).toContain('Queued/importing');
+        expect(document.querySelector('[data-mi-bulk-batch-status]').textContent).toBe('');
+    });
+
+    it('does not restore a settled aggregate banner when a retry post fails again', async () => {
+        await prepareExactMovies([
+            movie(1, 'One', '2001'),
+            movie(2, 'Two', '2002'),
+        ]);
+        clickImportReady();
+        rejectImportSubmission(importSubmissions[0], 'First queue failure.');
+        resolveImportSubmission(importSubmissions[1], 102);
+        await flushPromises();
+
+        expect(document.querySelector('[data-mi-bulk-batch-status]').textContent)
+            .toBe('1 queued, 1 could not be queued.');
+
+        const retry = row('line-1').querySelector('button');
+        retry.click();
+        expect(document.querySelector('[data-mi-bulk-batch-status]').textContent).toBe('');
+
+        rejectImportSubmission(importSubmissions[2], 'Second queue failure.');
+        await flushPromises();
+
+        expect(row('line-1').textContent).toContain('Second queue failure.');
+        expect(document.querySelector('[data-mi-bulk-batch-status]').textContent).toBe('');
     });
 
     it('renders imported entries and announces each terminal row outcome', async () => {
@@ -623,6 +650,35 @@ describe('bulk review preparation', () => {
         expect(editLink.getAttribute('href')).toBe('/admin/entries/movies/17-fight-club');
         expect(announcements.at(-1).message).toBe('Fight Club (1999): Imported');
         expect(announcements.at(-1).isConnected()).toBe(true);
+    });
+
+    it('keeps a delayed row announcement connected across a sibling rerender', async () => {
+        await prepareExactMovies([
+            movie(1, 'One', '2001'),
+            movie(2, 'Two', '2002'),
+        ]);
+        clickImportReady();
+        resolveImportSubmission(importSubmissions[0], 101);
+        resolveImportSubmission(importSubmissions[1], 102);
+        await flushPromises();
+
+        importSubmissions[0].options.onResolve({
+            editUrl: '/admin/entries/movies/1-one',
+            error: null,
+            jobId: 101,
+            state: 'imported',
+        });
+        const firstAnnouncement = announcements.find((item) => item.message === 'One (2001): Imported');
+        expect(firstAnnouncement.isConnected()).toBe(true);
+
+        importSubmissions[1].options.onResolve({
+            editUrl: null,
+            error: 'Two failed.',
+            jobId: 102,
+            state: 'failed',
+        });
+
+        expect(firstAnnouncement.isConnected()).toBe(true);
     });
 
     it('keeps failed and nothing-imported outcomes distinct and retryable', async () => {
@@ -688,6 +744,47 @@ describe('bulk review preparation', () => {
 
         expect(row('line-1').textContent).toContain('Imported');
         expect(document.activeElement).toBe(row('line-1').querySelector('a'));
+    });
+
+    it('keeps a status check subscribed across a sibling checking rerender', async () => {
+        await prepareExactMovies([
+            movie(1, 'One', '2001'),
+            movie(2, 'Two', '2002'),
+        ]);
+        clickImportReady();
+        resolveImportSubmission(importSubmissions[0], 101);
+        resolveImportSubmission(importSubmissions[1], 102);
+        await flushPromises();
+        importSubmissions[0].options.onResolve({
+            editUrl: null,
+            error: null,
+            jobId: 101,
+            state: 'pending',
+        });
+        importSubmissions[1].options.onResolve({
+            editUrl: null,
+            error: null,
+            jobId: 102,
+            state: 'pending',
+        });
+
+        row('line-1').querySelector('button').click();
+        expect(statusChecks).toHaveLength(1);
+        expect(statusChecks[0].isConnected()).toBe(true);
+
+        row('line-2').querySelector('button').click();
+        expect(statusChecks).toHaveLength(2);
+        expect(statusChecks[0].isConnected()).toBe(true);
+
+        statusChecks[0].onResolve({
+            editUrl: '/admin/entries/movies/1-one',
+            error: null,
+            jobId: 101,
+            state: 'imported',
+        });
+
+        expect(row('line-1').textContent).toContain('Imported');
+        expect(row('line-2').textContent).toContain('Checking…');
     });
 
     it('ignores a preparation response that arrives after editing the pasted list', async () => {

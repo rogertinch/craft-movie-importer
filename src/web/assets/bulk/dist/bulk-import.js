@@ -162,6 +162,11 @@
             return tableContainer.querySelector('[data-mi-bulk-row="' + key + '"]');
         }
 
+        function rowIsConnected(key, expectedGeneration) {
+            const element = rowElement(key);
+            return generation === expectedGeneration && Boolean(element && element.isConnected);
+        }
+
         function importIsLocked(row) {
             return row.importState !== null;
         }
@@ -478,8 +483,13 @@
             importBatchMessage = message;
             batchStatus.textContent = message;
             announce(message, function () {
-                return root.isConnected;
+                return root.isConnected && importBatchMessage === message;
             });
+        }
+
+        function clearImportBatchMessage() {
+            importBatchMessage = '';
+            batchStatus.textContent = '';
         }
 
         function batchRowSettled(batch, key, queued) {
@@ -530,8 +540,9 @@
         }
 
         function announceImportOutcome(row) {
-            const element = rowElement(row.key);
-            if (!element) {
+            const key = row.key;
+            const outcomeGeneration = generation;
+            if (!rowIsConnected(key, outcomeGeneration)) {
                 return;
             }
 
@@ -539,7 +550,7 @@
                 state: stateLabel(row),
                 title: labelFor(row.movie),
             }), function () {
-                return element.isConnected;
+                return rowIsConnected(key, outcomeGeneration);
             });
         }
 
@@ -688,6 +699,7 @@
                 return;
             }
 
+            clearImportBatchMessage();
             model.setImportState(key, 'queueing', { outcome: 'queueing' });
             renderTable();
             if (restoreFocus) {
@@ -714,12 +726,11 @@
                 summary.focus();
             }
 
-            const element = rowElement(key);
             MovieImporterImportTracker.watch({
                 tmdbId: row.movie.tmdbId,
                 jobId: jobId,
                 isConnected: function () {
-                    return generation === checkGeneration && element.isConnected;
+                    return rowIsConnected(key, checkGeneration);
                 },
                 onResolve: function (outcome) {
                     if (generation === checkGeneration && rowByKey(key)) {
