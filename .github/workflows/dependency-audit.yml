@@ -1,0 +1,41 @@
+name: Dependency audit
+
+on:
+  schedule:
+    - cron: '17 14 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    name: Resolve and audit PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.4', '8.5']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, intl, pdo_mysql, gd, bcmath, dom, curl, zip, iconv
+          tools: composer:v2
+          coverage: none
+      - run: composer --no-plugins --no-scripts validate --strict
+      # This library ships without a lock. Resolve on the runner without
+      # installing code or relaxing Composer's advisory blocking policy.
+      - run: composer --no-plugins --no-scripts update --no-install --no-interaction
+      - run: composer --no-plugins --no-scripts audit --locked
+
+  javascript:
+    name: Audit JavaScript tooling
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 'lts/*'
+      - run: npm audit --package-lock-only
