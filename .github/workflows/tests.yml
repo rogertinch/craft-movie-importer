@@ -164,3 +164,13 @@ jobs:
 
       - name: Run integration suite
         run: composer test:integration
+
+      - name: Race three imports on the disposable Craft database
+        env:
+          MITEST_DISPOSABLE_DATABASE: craft
+        run: php tests/ci/concurrent-import.php
+
+      - name: Interrupt and recover a file queue upload
+        env:
+          MITEST_DISPOSABLE_DATABASE: craft
+        run: php tests/ci/interrupted-import.php
