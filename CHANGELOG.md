@@ -1,5 +1,46 @@
 # Release Notes for Movie Importer
 
+## Unreleased
+
+### Changed
+- Fetch only the movie details needed for mapped roles and artwork. Existing PHP callers
+  of `getMovie()` still receive credits and images by default.
+- Batch reads for linked genres, people and unchanged headshots on repeat imports.
+- Queue workers reserve five minutes per movie and allow time for saving before starting
+  optional downloads. Review the worker limits in the README before upgrading.
+- Search, the Entries slideout and Bulk review explain when updates go live, which values
+  change and when existing files replace manual selections.
+- Settings lists file overrides and distinguishes cached image sizes from a connection check.
+- Drain pending imports before upgrading. Run Craft migrations for schema 1.1.1, verify
+  destinations on the source environment, re-save settings and restart queue workers.
+  Jobs from earlier versions require fresh approval. See the README upgrade instructions.
+- Require Guzzle 7.19.1 or newer in the 7.x series for the HTTP proxy security fix.
+- Search and Bulk import now show the submitting editor’s recent results after a reload.
+- New settings saves use portable section and entry type UIDs. Legacy references remain readable.
+- The control panel identifies the primary site, shows TMDB credits and tracks each submission
+  separately. The internal jobId response now contains a private status token.
+
+### Fixed
+- Limit failed image configuration lookups to one per operation. Keep search results
+  usable during outages and allow the next search or job to recover.
+- Retry transient movie detail failures before saving. Show the remaining wait in the
+  control panel if TMDB asks the worker to pause longer than it can wait.
+- Validate movie IDs, search terms and pasted lists before contacting TMDB or queueing work.
+- Distinguish missing movies, rejected credentials, throttling and temporary outages.
+  Skip remote calls when the key is missing.
+- Limit failure messages to safe descriptions and log the stage, reason and reference.
+- Keep hidden rows connected to status tracking. Count only eligible movies and re-imports
+  for the next submission, and separate queued work from completed imports.
+- Check the editor’s permissions and the reviewed destination before importing. Prevent
+  duplicate deliveries and stale refreshes from overwriting another editor’s changes.
+- Serialize concurrent imports by source ID and save each element with its TMDB link.
+- Record pending asset uploads so a retry does not create a duplicate after an interrupted
+  file write. Review and reconcile flagged files before retrying.
+- Refresh permissions in long-lived workers and recover from early browser polling timers.
+- Reject invalid movie identities and titles before writing. Skip malformed optional metadata.
+- Ignore late search responses, preserve alternate bulk matches and reset overwrite approval
+  when the selection changes. Support announcements on earlier Craft control panels.
+
 ## 1.4.0 - 2026-08-24
 
 ### Added

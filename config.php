@@ -5,15 +5,17 @@
  *
  * Anything set here wins over what is saved on the settings screen — Craft's
  * Plugins::createPlugin() merges this file over the stored settings, PER
- * TOP-LEVEL KEY. Note the screen does not grey the overridden field out, so a
- * value set here silently beats what an editor types there; prefer setting
- * only what you really want pinned per environment.
+ * TOP-LEVEL KEY. Settings lists the names of file overrides. Only pin what
+ * you need and use an environment reference for apiKey. A literal value is
+ * never shown in the form. Review the Project Config diff after saving.
  *
  * Every property on tinch\movieimporter\models\Settings can be overridden this
- * way — apiKey, defaultSectionId, defaultEntryTypeHandle, movieMap, imageMap,
- * posterSize, backdropSize, genreSectionId, genreEntryTypeHandle,
- * peopleSectionId, peopleEntryTypeHandle, and more — but the API key is the
- * one usually worth pinning.
+ * way. Prefer defaultSectionUid and defaultEntryTypeUid for the movie
+ * destination. Use genreSectionUid, genreEntryTypeUid, peopleSectionUid and
+ * peopleEntryTypeUid for related entries. Use UIDs from the same Project
+ * Config across environments. Existing SectionId and EntryTypeHandle file
+ * overrides still win over saved settings. If both formats are supplied in
+ * this file, the UID wins. Field mappings still use field handles.
  *
  * relationMap maps a Craft field handle on the movie entry type to what it
  * receives, and covers BOTH genre and credit relations in one vocabulary:
