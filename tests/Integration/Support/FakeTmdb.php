@@ -20,6 +20,13 @@ use tinch\movieimporter\tmdb\TmdbConfig;
  */
 final class FakeTmdb
 {
+    public static function injectMovie(int $id, string $json): void
+    {
+        $movie = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        $movie['id'] = $id;
+        self::inject(json_encode($movie, JSON_THROW_ON_ERROR));
+    }
+
     public static function inject(string $responseJson): void
     {
         self::injectResponses([new Response(200, [], $responseJson)]);

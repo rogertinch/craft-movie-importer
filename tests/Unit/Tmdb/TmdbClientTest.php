@@ -128,6 +128,49 @@ it('redacts api key from connection errors and keeps them in hierarchy', functio
         $this->fail('Expected TmdbException');
     } catch (TmdbException $e) {
         expect($e->getMessage())->not()->toContain('test-key');
-        expect($e->getMessage())->toContain('[redacted]');
+        expect($e->getMessage())->not->toContain('api_key', 'append_to_response', 'https://');
     }
 });
+
+it('rejects unusable movie details before mapping', function (string $body) {
+    $client = clientReturning([new Response(200, [], $body)]);
+    $client->getMovie(550);
+})->with(['{"id":43,"title":"Other"}', '{"id":550,"title":"  "}', '{"id":550,"title":[]}', '{"id":550,"title":"Test","runtime":"oops"}'])
+    ->throws(TmdbException::class);
+
+it('refuses to preview a different resource', function () {
+    clientReturning([new Response(200, [], '{"id":2,"title":"Other"}')])->getMoviePreview(1);
+})->throws(TmdbException::class);
+
+it('distinguishes invalid search data from empty results', function () {
+    clientReturning([new Response(200, [], '{}')])->search('Alien');
+})->throws(TmdbException::class);
+
+it('drops broken nested metadata without losing valid movie fields', function () {
+    $body = '{"id":1,"title":"Film","release_date":"2020-02-31","genres":[{},null,{"id":5,"name":"Drama"}],"credits":{"cast":[{"id":-5,"name":"Bad"}]}}';
+    $movie = clientReturning([new Response(200, [], $body)])->getMovie(1);
+    expect($movie->releaseDate)->toBeNull()->and($movie->genres)->toHaveCount(1)->and($movie->credits)->toBe([]);
+});
+
+it('keeps diagnostic text and payloads out of translated transport exceptions', function ($status) {
+    $sentinel = 'PRIVATE_SENTINEL /private/path SQL SELECT Bearer token';
+    $response = $status === 0
+        ? new ConnectException($sentinel, new Request('GET', 'https://example.test/'))
+        : new Response($status, [], json_encode(['status_message' => $sentinel]));
+    try {
+        clientReturning([$response])->getMovie(550);
+        $this->fail('Expected the client to reject the response');
+    } catch (TmdbException $e) {
+        expect($e->getMessage())->not->toContain('PRIVATE_SENTINEL')
+            ->and($e->getPrevious())->toBeNull();
+    }
+})->with([0, 401, 404, 429, 500]);
+
+it('rejects empty credentials without contacting the remote service', function ($key) {
+    $history = [];
+    $stack = HandlerStack::create(new MockHandler([new Response(200, [], '{"results":[]}')]));
+    $stack->push(GuzzleHttp\Middleware::history($history));
+    $client = new TmdbClient(new Client(['handler' => $stack]), $key);
+    expect(fn() => $client->search('Alien'))->toThrow(TmdbAuthException::class);
+    expect($history)->toHaveCount(0);
+})->with(['', '  ', '$MISSING_KEY', '${MISSING_KEY}']);

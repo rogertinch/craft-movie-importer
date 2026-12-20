@@ -8,6 +8,7 @@ use tinch\movieimporter\tmdb\dto\DownloadedImage;
 
 final class ImageDownloader
 {
+    public const TIMEOUT = 15;
     private const EXTENSIONS = [
         'image/jpeg' => 'jpg',
         'image/png' => 'png',

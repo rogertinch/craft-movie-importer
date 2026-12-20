@@ -20,7 +20,7 @@ final class MovieSearchResult
         return new self(
             tmdbId: (int)$data['id'],
             title: (string)($data['title'] ?? ''),
-            releaseDate: self::nullify($data['release_date'] ?? null),
+            releaseDate: self::releaseDate($data['release_date'] ?? null),
             posterPath: self::nullify($data['poster_path'] ?? null),
             overview: self::nullify($data['overview'] ?? null),
         );

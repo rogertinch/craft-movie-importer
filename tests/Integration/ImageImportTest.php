@@ -35,7 +35,7 @@ function ii_configure(): void
 beforeEach(function () {
     ii_configure();
     FakeImages::wipeUploads();
-    FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
+    FakeTmdb::injectMovie(II_TMDB_ID, FakeTmdb::fixture('movie-550.json'));
     FakeTmdb::injectConfig();
 });
 
@@ -123,7 +123,7 @@ it('reuses the existing asset on re-import instead of downloading again', functi
     // `expect($second->warnings)->toBe([])` below, not a thrown exception
     // reaching this test. A dedup test that leaves a response queued passes
     // whether or not dedup works.
-    FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
+    FakeTmdb::injectMovie(II_TMDB_ID, FakeTmdb::fixture('movie-550.json'));
     FakeTmdb::injectConfig();
     FakeImages::inject();
 
@@ -153,7 +153,7 @@ it('re-downloads after the asset is hard-deleted, via the links FK cascade', fun
         ->where(['tmdbId' => II_TMDB_ID, 'type' => LinkRecord::TYPE_POSTER])->exists())
         ->toBeFalse();
 
-    FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
+    FakeTmdb::injectMovie(II_TMDB_ID, FakeTmdb::fixture('movie-550.json'));
     FakeTmdb::injectConfig();
     FakeImages::inject(FakeImages::pngResponse());
 
@@ -197,7 +197,7 @@ it('re-downloads after the asset is soft-deleted, reusing (not duplicating) the 
     expect($survivingLink)->not->toBeNull();
     expect((int)$survivingLink->id)->toBe($firstLinkId);
 
-    FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
+    FakeTmdb::injectMovie(II_TMDB_ID, FakeTmdb::fixture('movie-550.json'));
     FakeTmdb::injectConfig();
     FakeImages::inject(FakeImages::pngResponse());
 
@@ -216,7 +216,7 @@ it('re-downloads after the asset is soft-deleted, reusing (not duplicating) the 
 it('imports poster, backdrop and logo in one pass with independent link rows', function () {
     // movie-550.json carries NO images key, so logoPath() returns null and the
     // logo would be silently skipped — the body has to be built with a logo.
-    FakeTmdb::inject(FakeTmdb::movieWithLogos([
+    FakeTmdb::injectMovie(II_TMDB_ID, FakeTmdb::movieWithLogos([
         ['file_path' => '/logo-en.png', 'iso_639_1' => 'en', 'vote_average' => 6.7],
     ]));
     FakeTmdb::injectConfig();

@@ -33,6 +33,15 @@ final class MovieDetail
     ) {
     }
 
+    /** @return list<array> */
+    private static function namedRows(mixed $rows): array
+    {
+        return array_values(array_filter(is_array($rows) ? $rows : [], static fn($row) =>
+            is_array($row) && is_int($row['id'] ?? null) && $row['id'] > 0 && $row['id'] <= 2147483647
+            && self::nullify($row['name'] ?? null) !== null
+        ));
+    }
+
     public static function fromArray(array $data): self
     {
         return new self(
@@ -40,17 +49,14 @@ final class MovieDetail
             title: (string)($data['title'] ?? ''),
             originalTitle: self::nullify($data['original_title'] ?? null),
             overview: self::nullify($data['overview'] ?? null),
-            releaseDate: self::nullify($data['release_date'] ?? null),
+            releaseDate: self::releaseDate($data['release_date'] ?? null),
             runtime: isset($data['runtime']) ? (int)$data['runtime'] : null,
             tagline: self::nullify($data['tagline'] ?? null),
             voteAverage: isset($data['vote_average']) ? (float)$data['vote_average'] : null,
             posterPath: self::nullify($data['poster_path'] ?? null),
             backdropPath: self::nullify($data['backdrop_path'] ?? null),
             imdbId: self::nullify($data['imdb_id'] ?? null),
-            genres: array_values(array_map(
-                static fn(array $genre): Genre => Genre::fromArray($genre),
-                $data['genres'] ?? [],
-            )),
+            genres: array_map(Genre::fromArray(...), self::namedRows($data['genres'] ?? [])),
             logos: self::logosFrom($data),
             voteCount: isset($data['vote_count']) ? (int)$data['vote_count'] : null,
             budget: self::nullifyZero($data['budget'] ?? null),
@@ -87,8 +93,9 @@ final class MovieDetail
     {
         $logos = [];
 
-        foreach ($data['images']['logos'] ?? [] as $row) {
-            if (!is_array($row)) {
+        $rows = $data['images']['logos'] ?? [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            if (!is_array($row) || !is_string($row['file_path'] ?? null)) {
                 continue;
             }
 
@@ -114,16 +121,8 @@ final class MovieDetail
         $credits = [];
 
         foreach (['cast', 'crew'] as $kind) {
-            foreach ($data['credits'][$kind] ?? [] as $row) {
-                if (!is_array($row)) {
-                    continue;
-                }
-
-                $credit = $kind === 'cast' ? Credit::cast($row) : Credit::crew($row);
-
-                if ($credit->personId !== 0 && $credit->name !== '') {
-                    $credits[] = $credit;
-                }
+            foreach (self::namedRows($data['credits'][$kind] ?? []) as $row) {
+                $credits[] = $kind === 'cast' ? Credit::cast($row) : Credit::crew($row);
             }
         }
 

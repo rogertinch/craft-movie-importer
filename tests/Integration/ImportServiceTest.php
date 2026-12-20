@@ -10,12 +10,7 @@ use tinch\movieimporter\tests\Integration\Support\FakeTmdb;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
 use tinch\movieimporter\tests\Integration\Support\SettingsReset;
 
-// The movie-550.json fixture holds Fight Club's data (tagline "Mischief. Mayhem.
-// Soap."), but we import under a SYNTHETIC id: the links table is keyed on the
-// import() argument, not the fixture, and the testsite's real phase-4 rows
-// (which include the canonical id 550) live outside the per-test transaction.
-// A synthetic id keeps create-vs-update deterministic. The MockHandler ignores
-// the request URL, so getMovie() still returns the 550 fixture body.
+// Keep the requested ID and fixture identity in the reserved test range.
 const IS_TMDB_ID = 990550;
 
 function is_configure(): void
@@ -34,7 +29,7 @@ function is_configure(): void
 
 beforeEach(function () {
     is_configure();
-    FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::fixture('movie-550.json'));
 });
 
 it('creates a disabled entry with the mapped scalar and writes a movie link', function () {
@@ -55,7 +50,7 @@ it('creates a disabled entry with the mapped scalar and writes a movie link', fu
 it('updates in place on re-import via the status(null) lookup — no duplicate', function () {
     $svc = new ImportService();
     $first = $svc->import(IS_TMDB_ID);
-    FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));   // queue a second response
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::fixture('movie-550.json'));   // queue a second response
     $second = $svc->import(IS_TMDB_ID);
 
     expect($first->status)->toBe(ImportResult::STATUS_CREATED);
@@ -71,7 +66,7 @@ it('skips a mapping whose field is now relational, with a warning, and still sav
     // whose type changed after the map was saved. resolveMappableField must skip
     // it with a warning rather than silently dropping the value.
     Plugin::$plugin->getSettings()->movieMap = [Seeder::GENRES_FIELD => 'tagline'];
-    FakeTmdb::inject(FakeTmdb::fixture('movie-550.json'));
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::fixture('movie-550.json'));
 
     $result = (new ImportService())->import(IS_TMDB_ID);
 
@@ -87,7 +82,7 @@ it('imports genres end-to-end into the mapped section when configured', function
     $s->genreFieldHandle = Seeder::GENRES_FIELD;
     // Synthetic genre ids so resolution creates in the seeded section rather than
     // reusing the testsite's real phase-4 genre links.
-    FakeTmdb::inject(FakeTmdb::movieWithGenres([990101 => 'Zgenre One', 990102 => 'Zgenre Two']));
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::movieWithGenres([990101 => 'Zgenre One', 990102 => 'Zgenre Two']));
 
     $result = (new ImportService())->import(IS_TMDB_ID);
 
@@ -118,7 +113,7 @@ it('keeps a disabled hand-related genre on re-import', function () {
     $s->genreSectionId = Seeder::genresSectionId();
     $s->genreEntryTypeHandle = Seeder::genresEntryTypeHandle();
     $s->genreFieldHandle = Seeder::GENRES_FIELD;
-    FakeTmdb::inject(FakeTmdb::movieWithGenres([990101 => 'Zgenre One']));
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::movieWithGenres([990101 => 'Zgenre One']));
 
     $first = (new ImportService())->import(IS_TMDB_ID);
     expect($first->isSuccess())->toBeTrue();
@@ -139,7 +134,7 @@ it('keeps a disabled hand-related genre on re-import', function () {
     $entry->setFieldValue(Seeder::GENRES_FIELD, [...$existingIds, $handAdded->id]);
     expect(Craft::$app->getElements()->saveElement($entry))->toBeTrue();
 
-    FakeTmdb::inject(FakeTmdb::movieWithGenres([990101 => 'Zgenre One'])); // queue a second response
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::movieWithGenres([990101 => 'Zgenre One'])); // queue a second response
     $second = (new ImportService())->import(IS_TMDB_ID);
     expect($second->isSuccess())->toBeTrue();
     expect($second->elementId)->toBe($first->elementId);
@@ -164,7 +159,7 @@ it('records a warning but still creates the entry when a logo cannot be download
     // The driving test for the logo spec: before it exists no download is
     // attempted and no warning appears. It also pins the phase-3 rule that an
     // image failure is a warning, never an import failure.
-    FakeTmdb::inject(FakeTmdb::movieWithLogos([
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::movieWithLogos([
         ['file_path' => '/logo-en.png', 'iso_639_1' => 'en', 'vote_average' => 6.7],
     ]));
     FakeTmdb::injectUnreachableConfig();
@@ -185,7 +180,7 @@ it('relates genres through relationMap rather than genreFieldHandle', function (
     $s->genreEntryTypeHandle = Seeder::genresEntryTypeHandle();
     // No genreFieldHandle at all — the new key must stand on its own.
     $s->relationMap = [Seeder::GENRES_FIELD => Settings::ROLE_GENRE];
-    FakeTmdb::inject(FakeTmdb::movieWithGenres([990101 => 'Zgenre One']));
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::movieWithGenres([990101 => 'Zgenre One']));
 
     $result = (new ImportService())->import(IS_TMDB_ID);
 
@@ -207,7 +202,7 @@ it('relates genres to every field mapped to the genre role', function () {
         Seeder::GENRES_FIELD => Settings::ROLE_GENRE,
         Seeder::GENRES_FIELD_ALT => Settings::ROLE_GENRE,
     ];
-    FakeTmdb::inject(FakeTmdb::movieWithGenres([990101 => 'Zgenre One', 990102 => 'Zgenre Two']));
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::movieWithGenres([990101 => 'Zgenre One', 990102 => 'Zgenre Two']));
 
     $result = (new ImportService())->import(IS_TMDB_ID);
     $entry = Entry::find()->id($result->elementId)->status(null)->one();
@@ -226,7 +221,7 @@ it('still relates genres for an install that only has the legacy key', function 
     $s->genreEntryTypeHandle = Seeder::genresEntryTypeHandle();
     $s->relationMap = [];
     $s->genreFieldHandle = Seeder::GENRES_FIELD;
-    FakeTmdb::inject(FakeTmdb::movieWithGenres([990101 => 'Zgenre One']));
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::movieWithGenres([990101 => 'Zgenre One']));
 
     $result = (new ImportService())->import(IS_TMDB_ID);
     $entry = Entry::find()->id($result->elementId)->status(null)->one();

@@ -100,7 +100,7 @@ it('relates each role slot to its own mapped field', function () {
         Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director',
         Seeder::PEOPLE_WRITERS_FIELD => 'dept:Writing',
     ];
-    FakeTmdb::inject(pi_movieWithCredits());
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits());
 
     $result = (new ImportService())->import(PI_TMDB_ID);
 
@@ -124,7 +124,7 @@ it('relates the same role to every field mapped to it', function () {
         Seeder::PEOPLE_CAST_FIELD => 'cast',
         Seeder::PEOPLE_WRITERS_FIELD => 'cast',
     ];
-    FakeTmdb::inject(pi_movieWithCredits());
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits());
 
     $result = (new ImportService())->import(PI_TMDB_ID);
 
@@ -141,7 +141,7 @@ it('does nothing when people are not configured', function () {
     // relationMap stays empty (pi_configure()'s default) even though
     // peopleSectionId/peopleEntryTypeHandle are set — applyPeople() is a
     // no-op unless all three are configured together.
-    FakeTmdb::inject(pi_movieWithCredits());
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits());
 
     $result = (new ImportService())->import(PI_TMDB_ID);
 
@@ -157,7 +157,7 @@ it('warns when a mapped people field is not an entries field', function () {
     // and the field must be filtered out BEFORE resolving, so no person entry
     // gets created for a field that is then skipped.
     Plugin::$plugin->getSettings()->relationMap = [Seeder::TEXT_FIELD => 'job:Director'];
-    FakeTmdb::inject(pi_movieWithCredits());
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits());
 
     $result = (new ImportService())->import(PI_TMDB_ID);
 
@@ -169,7 +169,7 @@ it('warns when a mapped people field is not an entries field', function () {
 
 it('union-merges rather than replacing, so a hand-added person survives', function () {
     Plugin::$plugin->getSettings()->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
-    FakeTmdb::inject(pi_movieWithCredits());
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits());
 
     $first = (new ImportService())->import(PI_TMDB_ID);
     expect($first->isSuccess())->toBeTrue();
@@ -191,7 +191,7 @@ it('union-merges rather than replacing, so a hand-added person survives', functi
     $entry->setFieldValue(Seeder::PEOPLE_CAST_FIELD, [...$existingIds, $handAdded->id]);
     expect(Craft::$app->getElements()->saveElement($entry))->toBeTrue();
 
-    FakeTmdb::inject(pi_movieWithCredits()); // queue a second response
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits()); // queue a second response
     $second = (new ImportService())->import(PI_TMDB_ID);
 
     expect($second->isSuccess())->toBeTrue();
@@ -209,7 +209,7 @@ it('keeps a disabled hand-related person on re-import', function () {
     // status(null) call guards against. Without it, this test fails: the
     // hand-added cameo is dropped on the second import.
     Plugin::$plugin->getSettings()->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
-    FakeTmdb::inject(pi_movieWithCredits());
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits());
 
     $first = (new ImportService())->import(PI_TMDB_ID);
     expect($first->isSuccess())->toBeTrue();
@@ -232,7 +232,7 @@ it('keeps a disabled hand-related person on re-import', function () {
     $entry->setFieldValue(Seeder::PEOPLE_CAST_FIELD, [...$existingIds, $handAdded->id]);
     expect(Craft::$app->getElements()->saveElement($entry))->toBeTrue();
 
-    FakeTmdb::inject(pi_movieWithCredits()); // queue a second response
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits()); // queue a second response
     $second = (new ImportService())->import(PI_TMDB_ID);
     expect($second->isSuccess())->toBeTrue();
     expect($second->elementId)->toBe($first->elementId);
@@ -251,7 +251,7 @@ it('warns, and imports nobody, when a mapped role has no people section', functi
     // is covered by the empty-relationMap test above, which stays silent.
     Plugin::$plugin->getSettings()->peopleSectionId = null;
     Plugin::$plugin->getSettings()->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
-    FakeTmdb::inject(pi_movieWithCredits());
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits());
 
     $result = (new ImportService())->import(PI_TMDB_ID);
 
@@ -266,7 +266,7 @@ it('warns, and imports nobody, when a mapped role has no person entry type', fun
     // are required by applyPeople(), so both must report rather than no-op.
     Plugin::$plugin->getSettings()->peopleEntryTypeHandle = null;
     Plugin::$plugin->getSettings()->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
-    FakeTmdb::inject(pi_movieWithCredits());
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits());
 
     $result = (new ImportService())->import(PI_TMDB_ID);
 
@@ -279,7 +279,7 @@ it('warns, and imports nobody, when a mapped role has no person entry type', fun
 it('never fails the import when people cannot resolve', function () {
     Plugin::$plugin->getSettings()->peopleSectionId = 999999; // no such section
     Plugin::$plugin->getSettings()->relationMap = [Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director'];
-    FakeTmdb::inject(pi_movieWithCredits());
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits());
 
     $result = (new ImportService())->import(PI_TMDB_ID);
 
@@ -301,7 +301,7 @@ it('still relates people for an install that only has the legacy peopleMap key',
         Seeder::PEOPLE_CAST_FIELD => 'cast',
         Seeder::PEOPLE_DIRECTOR_FIELD => 'job:Director',
     ];
-    FakeTmdb::inject(pi_movieWithCredits());
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits());
 
     $result = (new ImportService())->import(PI_TMDB_ID);
 

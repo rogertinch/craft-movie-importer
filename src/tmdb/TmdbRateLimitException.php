@@ -2,10 +2,10 @@
 
 namespace tinch\movieimporter\tmdb;
 
-class TmdbRateLimitException extends TmdbException
+class TmdbRateLimitException extends TmdbTransientException
 {
-    public function __construct(string $message, public readonly int $retryAfter = 1)
+    public function __construct(string $message, int $retryAfter = 1)
     {
-        parent::__construct($message);
+        parent::__construct($message, $retryAfter, 429);
     }
 }
