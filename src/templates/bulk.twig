@@ -8,7 +8,11 @@
     {% if section is defined and section %}
         {% set idPrefix = idPrefix ?? "mi-bulk-#{random(999999)}-" %}
 
-        <div class="mi-bulk pane" data-movie-importer-bulk>
+        <div class="mi-bulk pane" data-movie-importer-bulk data-mi-primary-site="{{ craft.app.sites.primarySite.id }}">
+            <p class="light">{{ "Imports go to {site}, the primary site."|t('movie-importer', { site: craft.app.sites.primarySite.name }) }}</p>
+            {% for warning in siteWarnings ?? [] %}
+                <p class="warning">{{ warning }}</p>
+            {% endfor %}
             <div class="mi-bulk__input-view" role="region" aria-labelledby="{{ idPrefix }}input-label" data-mi-bulk-input-view>
                 <label class="mi-bulk__label" id="{{ idPrefix }}input-label" for="{{ idPrefix }}input">{{ 'Paste movies'|t('movie-importer') }}</label>
                 <textarea class="text fullwidth mi-bulk__input" id="{{ idPrefix }}input" rows="10" maxlength="10000"
@@ -36,12 +40,17 @@
                     <p class="zilch mi-bulk__empty hidden" data-mi-bulk-empty>{{ 'No movies need your attention.'|t('movie-importer') }}</p>
                 </div>
                 <div class="mi-bulk__review-actions">
-                    <p class="mi-bulk__reimport-warning" data-mi-bulk-reimport-warning></p>
-                    <button id="{{ idPrefix }}import-action" type="button" class="btn submit" disabled data-mi-bulk-import>{{ 'Import ready movies'|t('movie-importer') }}</button>
+                    {% include "movie-importer/_import-rules" %}
+                    <p id="{{ idPrefix }}overwrite" class="mi-bulk__reimport-warning" data-mi-bulk-reimport-warning></p>
+                    <button id="{{ idPrefix }}import-action" type="button" class="btn submit" disabled aria-describedby="{{ idPrefix }}rules {{ idPrefix }}overwrite" data-mi-bulk-import>{{ 'Import ready movies'|t('movie-importer') }}</button>
                 </div>
             </div>
         </div>
     {% else %}
         {% include "movie-importer/_unavailable" %}
     {% endif %}
+    {% if recentImports ?? [] %}
+        {% include "movie-importer/_recent" %}
+    {% endif %}
+    {% include "movie-importer/_credits" %}
 {% endblock %}

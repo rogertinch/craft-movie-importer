@@ -4,6 +4,7 @@ namespace tinch\movieimporter\services;
 
 use Craft;
 use craft\elements\Entry;
+use craft\elements\User;
 use craft\helpers\Db;
 use craft\models\Section;
 use Throwable;
@@ -27,7 +28,7 @@ use yii\base\Component;
  */
 final class GenreRelationService extends Component
 {
-    use FlattensModelErrors;
+    public ?User $actor = null;
 
     public function resolveIds(MovieDetail $movie, Settings $settings, int $siteId): GenreResolution
     {
@@ -42,6 +43,10 @@ final class GenreRelationService extends Component
 
             if ($section === null) {
                 return new GenreResolution([], ['Skipped genres: the configured genre section no longer exists.']);
+            }
+
+            if (!in_array($siteId, $section->getSiteIds(), true)) {
+                return new GenreResolution([], [Craft::t('movie-importer', ImportAccess::GENRE_SITE_ERROR)]);
             }
 
             $entryTypeId = null;
@@ -59,16 +64,28 @@ final class GenreRelationService extends Component
             $ids = [];
             $warnings = [];
 
+            try {
+                $existing = ImportAccess::linkedRelations(
+                    array_column($movie->genres, 'id'), LinkRecord::TYPE_GENRE, $section->id, $entryTypeId, $siteId, $this->actor,
+                );
+            } catch (Throwable) {
+                $existing = []; // Fall back to the individual locked reads.
+            }
             foreach ($movie->genres as $genre) {
-                $id = $this->resolveOne($genre, $section, $entryTypeId, $siteId, $warnings);
+                $id = $existing[$genre->id]->id ?? LinkRecord::locked(
+                    $genre->id, LinkRecord::TYPE_GENRE, $siteId,
+                    function () use ($genre, $section, $entryTypeId, $siteId, &$warnings) {
+                        return $this->resolveOne($genre, $section, $entryTypeId, $siteId, $warnings);
+                    },
+                );
                 if ($id !== null) {
                     $ids[] = $id;
                 }
             }
 
             return new GenreResolution($ids, $warnings);
-        } catch (Throwable $e) {
-            return new GenreResolution([], ["Could not resolve genres: {$e->getMessage()}"]);
+        } catch (Throwable) {
+            return new GenreResolution([], ["Could not resolve genres."]);
         }
     }
 
@@ -88,7 +105,17 @@ final class GenreRelationService extends Component
 
             if ($link !== null) {
                 $existing = Entry::find()->id($link->elementId)->siteId($siteId)->status(null)->one();
+                if (!$existing && LinkRecord::liveTargets([$link->elementId])) {
+                    $warnings[] = 'Skipped an unresolved genre link.';
+                    return null;
+                }
                 if ($existing !== null) {
+                    if (!ImportAccess::matches($existing, $section->id, $entryTypeId, $siteId)
+                        || ($this->actor && !Craft::$app->getElements()->canView($existing, $this->actor))) {
+                        $warnings[] = 'Skipped an inaccessible or moved genre entry.';
+                        return null;
+                    }
+
                     return (int)$existing->id;
                 }
             }
@@ -104,8 +131,10 @@ final class GenreRelationService extends Component
                 ->one();
 
             if ($adopted !== null) {
-                if (!$this->writeLink($genre->id, (int)$adopted->id, $siteId, $link)) {
-                    $warnings[] = "Related the \"{$genre->name}\" genre but could not record its link; re-import may duplicate it.";
+                if (($this->actor && !Craft::$app->getElements()->canView($adopted, $this->actor))
+                    || !LinkRecord::write($genre->id, $adopted->id, LinkRecord::TYPE_GENRE, $siteId, $link)) {
+                    $warnings[] = 'The existing genre could not be linked.';
+                    return null;
                 }
                 return (int)$adopted->id;
             }
@@ -118,32 +147,30 @@ final class GenreRelationService extends Component
             $entry->enabled = true;
             $entry->title = $genre->name;
 
+            if ($this->actor) {
+                if (!ImportAccess::writable($entry, $this->actor)) {
+                    $warnings[] = 'You cannot create this genre entry.';
+                    return null;
+                }
+                $entry->setAuthor($this->actor);
+            }
+
             try {
-                $saved = Craft::$app->getElements()->saveElement($entry);
-            } catch (Throwable $e) {
-                $warnings[] = "Could not create the \"{$genre->name}\" genre entry: {$e->getMessage()}";
+                $saved = LinkRecord::saveEntry($entry, $genre->id, LinkRecord::TYPE_GENRE, $link);
+            } catch (Throwable) {
+                $warnings[] = "Could not create the \"{$genre->name}\" genre entry.";
                 return null;
             }
 
             if (!$saved) {
-                $warnings[] = "Could not create the \"{$genre->name}\" genre entry: " .
-                    implode('; ', $this->flattenErrors($entry->getErrors()));
+                $warnings[] = "Could not create the \"{$genre->name}\" genre entry. Validation failed.";
                 return null;
             }
 
-            if (!$this->writeLink($genre->id, (int)$entry->id, $siteId, $link)) {
-                $warnings[] = "Created the \"{$genre->name}\" genre entry but could not record its link; re-import may duplicate it.";
-            }
-
             return (int)$entry->id;
-        } catch (Throwable $e) {
-            $warnings[] = "Could not resolve the \"{$genre->name}\" genre: {$e->getMessage()}";
+        } catch (Throwable) {
+            $warnings[] = "Could not resolve the \"{$genre->name}\" genre.";
             return null;
         }
-    }
-
-    private function writeLink(int $tmdbId, int $elementId, int $siteId, ?LinkRecord $existing): bool
-    {
-        return LinkRecord::write($tmdbId, $elementId, LinkRecord::TYPE_GENRE, $siteId, $existing);
     }
 }

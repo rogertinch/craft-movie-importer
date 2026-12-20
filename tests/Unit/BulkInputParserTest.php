@@ -75,3 +75,24 @@ it('returns the complete row payload', function () {
         'error' => null,
     ]);
 });
+
+it('normalizes pasted leading zeros within the storage range and rejects overflow', function () {
+    $rows = (new BulkInputParser())->parse("0002147483647\nhttps://themoviedb.org/movie/002147483647\n2147483648\nhttps://themoviedb.org/movie/2147483648");
+    expect($rows[0]->tmdbId)->toBe(2147483647)
+        ->and($rows[1]->duplicateOf)->toBe('line-1')
+        ->and($rows[2]->kind)->toBe('invalid')
+        ->and($rows[3]->kind)->toBe('invalid');
+});
+
+it('limits titles after removing the optional prefix or year', function () {
+    $title = str_repeat('映', 150);
+    $rows = (new BulkInputParser())->parse("$title (1989)\ntitle: $title!\n$title! (1990)\n$title!");
+    expect($rows[0]->title)->toBe($title)
+        ->and(array_column($rows, 'kind'))->toBe(['title', 'invalid', 'invalid', 'invalid']);
+});
+
+it('bounds the entire paste including blank lines', function () {
+    $parser = new BulkInputParser();
+    expect($parser->parse(str_repeat("\n", 9999) . '1')[0]->tmdbId)->toBe(1);
+    $parser->parse(str_repeat("\n", 10000) . '1');
+})->throws(LengthException::class);

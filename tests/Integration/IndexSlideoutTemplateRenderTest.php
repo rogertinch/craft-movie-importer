@@ -57,3 +57,9 @@ it('includes the same search partial the nav page uses', function () {
 it('gives the slideout an accessible name', function () {
     expect(ist_render())->toContain('New Movie Import entry');
 });
+
+it('explains the publishing and overwrite rules to authors in IndexSlideoutTemplate', function () {
+    $html = ist_render();
+    expect($html)->toContain('data-mi-import-rules', 'New movies start disabled', 'new people and genres start enabled',
+        'live entries', 'title', 'Missing values', 'linked files', 'manual headshots');
+});

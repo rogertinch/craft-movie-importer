@@ -50,14 +50,17 @@
 
     function errorMessage(error) {
         const data = responseData(error);
-        return typeof data.message === 'string' && data.message !== ''
+        return error?.response?.status === 400
+            && ['invalid', 'configuration', 'unavailable', 'throttled'].includes(data.reason)
+            && typeof data.message === 'string' && data.message !== ''
             ? data.message
             : t('Unable to resolve this movie. Please try again.');
     }
 
     function submissionErrorMessage(error) {
         const data = responseData(error);
-        return typeof data.message === 'string' && data.message !== ''
+        return error?.response?.status === 400 && data.reason === 'submission'
+            && typeof data.message === 'string' && data.message !== ''
             ? data.message
             : t('Movie Importer could not queue this movie. Please try again.');
     }
@@ -115,7 +118,6 @@
         let importBatchMessage = '';
         let importScheduler = { active: 0, queue: [] };
         let showAllRows = false;
-        const candidatesByRow = new Map();
         const expandedCandidateRows = new Set();
         const retryableRows = new Set();
         const automaticRetries = new Map();
@@ -246,15 +248,6 @@
             return row.importState !== null;
         }
 
-        function submittableRows(rows) {
-            const reviewRows = rows === undefined
-                ? (model ? model.rows() : [])
-                : rows;
-            return reviewRows.filter(function (row) {
-                return row.state === 'ready' && row.selectable && row.importState === null;
-            });
-        }
-
         function retryPreparation(key) {
             automaticRetries.set(key, 0);
             retryableRows.delete(key);
@@ -287,7 +280,6 @@
             importBatchMessage = '';
             importScheduler = { active: 0, queue: [] };
             showAllRows = false;
-            candidatesByRow.clear();
             expandedCandidateRows.clear();
             retryableRows.clear();
             automaticRetries.clear();
@@ -408,10 +400,14 @@
             wrapper.className = 'mi-bulk__reimport';
 
             checkbox.type = 'checkbox';
+            const rules = root.querySelector('[data-mi-import-rules]');
+            if (rules) {
+                checkbox.setAttribute('aria-describedby', rules.id);
+            }
             checkbox.checked = row.reimport;
             checkbox.disabled = importIsLocked(row);
             checkbox.dataset.miBulkFocus = reimportFocusKey;
-            checkbox.setAttribute('aria-label', t('Re-import {title}: mapped fields will be overwritten.', {
+            checkbox.setAttribute('aria-label', t('Re-import {title} and overwrite its title and mapped values', {
                 title: labelFor(row.movie),
             }));
             checkbox.addEventListener('change', function () {
@@ -420,7 +416,7 @@
             });
 
             wrapper.appendChild(checkbox);
-            wrapper.appendChild(document.createTextNode(t('Re-import and overwrite mapped fields')));
+            wrapper.appendChild(document.createTextNode(t('Re-import and overwrite the title and mapped values')));
             container.appendChild(wrapper);
         }
 
@@ -465,7 +461,7 @@
                     queued: 'Queued/importing',
                     imported: 'Imported',
                     failed: 'Import failed',
-                    pending: 'Still processing',
+                    pending: 'Completion unconfirmed',
                 };
                 return t(importLabels[row.importState] || 'Import failed');
             }
@@ -498,6 +494,11 @@
 
             if (row.importState === 'imported') {
                 appendEditLink(container, row, data.editUrl);
+                if (data.warning) {
+                    const note = document.createElement('p');
+                    note.textContent = t('Saved with warnings. Review the entry and ask an administrator to check the logs.');
+                    container.appendChild(note);
+                }
                 return;
             }
 
@@ -508,6 +509,9 @@
                     container.appendChild(reason);
                 }
 
+                if (data.needsReview) {
+                    return;
+                }
                 const retry = document.createElement('button');
                 retry.type = 'button';
                 retry.className = 'btn small';
@@ -545,7 +549,7 @@
             const match = cell(columnTitles[1]);
             const status = cell(columnTitles[2]);
             const action = cell(columnTitles[3]);
-            const candidates = candidatesByRow.get(row.key) || [];
+            const candidates = row.candidates;
 
             tableRow.dataset.miBulkRow = row.key;
             tableRow.dataset.miBulkState = row.importState || row.state;
@@ -571,10 +575,12 @@
                 action.textContent = t('Duplicate of pasted line {line}.', {
                     line: duplicateLine(row),
                 });
+            } else if (row.movie && row.movie.blocked) {
+                action.textContent = t('This linked entry is unavailable for re-import.');
             } else if (row.movie && row.movie.imported) {
                 appendEditLink(action, row);
                 appendReimport(action, row);
-            } else if (row.state === 'invalid') {
+            } else if (row.state === 'invalid' && row.failureReason !== 'configuration') {
                 appendInvalidAction(action, row);
             }
 
@@ -588,7 +594,6 @@
 
         function rowRenderSignature(row) {
             return JSON.stringify({
-                candidates: candidatesByRow.get(row.key) || [],
                 candidatesExpanded: expandedCandidateRows.has(row.key),
                 retryable: retryableRows.has(row.key),
                 row: row,
@@ -603,7 +608,7 @@
             return ['resolving', 'choose-match', 'invalid'].includes(row.state);
         }
 
-        function updateSummary(rows) {
+        function updateSummary() {
             const counts = model.counts();
             const excluded = counts.alreadyImported + counts.duplicate;
             const signature = [
@@ -612,33 +617,52 @@
                 counts.needsMatch,
                 excluded,
                 counts.resolving,
-                counts.invalid,
+                counts.invalid + counts.failed,
+                counts.queueing,
+                counts.queued,
+                counts.pending,
+                counts.imported,
+                counts.nothingImported,
             ].join(':');
 
             if (signature !== lastSummary) {
                 lastSummary = signature;
-                summary.textContent = t('{total} total: {ready} ready, {needsReview, plural, =1{# needs review} other{# need review}}, {excluded} excluded, {resolving} resolving, {failed} failed.', {
+                const parts = [t('{total} total: {ready} ready, {needsReview, plural, =1{# needs review} other{# need review}}, {excluded} excluded, {resolving} resolving, {failed} failed.', {
                     excluded: excluded,
-                    failed: counts.invalid,
+                    failed: counts.invalid + counts.failed,
                     needsReview: counts.needsMatch,
                     ready: counts.ready,
                     resolving: counts.resolving,
                     total: counts.total,
-                });
+                })];
+                if (counts.queueing) {
+                    parts.push(t('{count} submitting.', { count: counts.queueing }));
+                }
+                if (counts.queued) {
+                    parts.push(t('{count} queued or importing.', { count: counts.queued }));
+                }
+                if (counts.imported) {
+                    parts.push(t('{count} imported.', { count: counts.imported }));
+                }
+                if (counts.pending) {
+                    parts.push(t('{count} unconfirmed.', { count: counts.pending }));
+                }
+                if (counts.nothingImported) {
+                    parts.push(t('{count} no longer found on TMDB.', { count: counts.nothingImported }));
+                }
+                summary.textContent = parts.join(' ');
             }
 
-            const readyCount = submittableRows(rows).length;
+            const readyCount = counts.ready;
             importButton.textContent = t('Import {count, plural, =1{# ready movie} other{# ready movies}}', {
                 count: readyCount,
             });
             importButton.disabled = readyCount === 0 || activeBatch !== null;
 
-            const reimportCount = rows.filter(function (row) {
-                return row.reimport === true;
-            }).length;
+            const reimportCount = counts.reimports;
             reimportWarning.textContent = reimportCount === 0
                 ? ''
-                : t('{count, plural, =1{# re-import will overwrite mapped fields in the existing entry.} other{# re-imports will overwrite mapped fields in existing entries.}}', {
+                : t('{count, plural, =1{# re-import will update an existing entry.} other{# re-imports will update existing entries.}} Changes to live movies can appear immediately.', {
                     count: reimportCount,
                 });
             updateEditAvailability();
@@ -683,7 +707,7 @@
             activeBatch = null;
             updateEditAvailability();
             if (batch.failed === 0) {
-                setImportBatchMessage(t('All {count, plural, =1{# movie was queued. You can leave this page while Craft processes it.} other{# movies were queued. You can leave this page while Craft processes them.}}', {
+                setImportBatchMessage(t('{count, plural, =1{# movie was queued. You can leave this page while Craft processes it.} other{All # movies were queued. You can leave this page while Craft processes them.}}', {
                     count: batch.total,
                 }));
             } else {
@@ -743,6 +767,7 @@
             if (state === 'imported') {
                 model.setImportState(key, 'imported', {
                     editUrl: result.editUrl || null,
+                    warning: result.reason === 'warnings',
                     jobId: jobId,
                     outcome: state,
                 });
@@ -755,13 +780,22 @@
             } else {
                 model.setImportState(key, 'failed', {
                     error: result.error || null,
+                    needsReview: Boolean(result.retryAfter)
+                        || ['conflict', 'permission', 'expired', 'interrupted', 'configuration', 'invalid-response', 'throttled'].includes(result.reason),
                     jobId: jobId,
                     outcome: state,
                 });
             }
 
+            const leavingBanner = !activeBatch && document.activeElement === batchStatus;
+            if (!activeBatch && importBatchMessage !== '') {
+                clearImportBatchMessage();
+            }
             const updated = rowByKey(key);
             renderTable(restoreFocus ? importFocusKey(updated) : null);
+            if (leavingBanner) {
+                summary.focus();
+            }
             announceImportOutcome(updated);
         }
 
@@ -800,9 +834,11 @@
                 tmdbId: current.movie.tmdbId,
                 title: current.movie.title || t('Untitled'),
                 reimport: current.reimport === true,
+                review: current.movie.review,
+                primarySiteId: root.dataset.miPrimarySite,
                 isConnected: function () {
-                    const element = rowElement(task.key);
-                    return importTaskIsCurrent(task) && Boolean(element && element.isConnected);
+                    // Filtering the table removes the row node, not the subscription.
+                    return root.isConnected && importTaskIsCurrent(task);
                 },
                 onQueued: function (jobId) {
                     if (!importTaskIsCurrent(task)) {
@@ -920,7 +956,7 @@
                 return;
             }
 
-            const ready = submittableRows();
+            const ready = model.readyRows();
             if (ready.length === 0) {
                 return;
             }
@@ -1031,7 +1067,7 @@
             nextSignatures.forEach(function (signature, key) {
                 renderedRowSignatures.set(key, signature);
             });
-            updateSummary(allRows);
+            updateSummary();
             focusAfterRender(preferredFocusKey, previousFocusKey);
         }
 
@@ -1119,10 +1155,20 @@
                 return;
             }
 
-            const status = error && error.response ? error.response.status : null;
-            if (row.kind === 'tmdb-id' && status === 400) {
+            const reason = responseData(error).reason;
+            if (row.kind === 'tmdb-id' && reason === 'not-found') {
                 retryableRows.delete(row.key);
                 model.fail(row.key, t('No TMDB movie was found for this ID.'));
+            } else if (reason === 'configuration' || reason === 'invalid') {
+                retryableRows.delete(row.key);
+                model.fail(row.key, errorMessage(error), null, reason);
+                if (reason === 'configuration') {
+                    // The remaining rows use the same key. Leave requests already in flight alone.
+                    preparationQueue.splice(0).forEach(function (key) {
+                        retryableRows.delete(key);
+                        model.fail(key, errorMessage(error), null, reason);
+                    });
+                }
             } else {
                 retryableRows.add(row.key);
                 model.fail(row.key, errorMessage(error));
@@ -1164,22 +1210,23 @@
                                 model.fail(row.key, invalidResponseMessage());
                             }
                         } else {
-                            model.fail(row.key, t('No TMDB movie was found for this ID.'));
+                            retryableRows.add(row.key);
+                            model.fail(row.key, invalidResponseMessage());
                         }
                     } else {
                         const results = response.data && Array.isArray(response.data.results)
                             ? response.data.results
-                            : [];
-                        if (results.length === 0) {
-                            candidatesByRow.delete(row.key);
+                            : null;
+                        if (results === null) {
+                            retryableRows.add(row.key);
+                            model.fail(row.key, invalidResponseMessage());
+                        } else if (results.length === 0) {
                             model.fail(row.key, t('No matches were found.'));
                         } else {
                             const updated = model.applyCandidates(row.key, results);
                             if (!updated || updated.candidates.length === 0) {
                                 retryableRows.add(row.key);
                                 model.fail(row.key, invalidResponseMessage());
-                            } else {
-                                candidatesByRow.set(row.key, updated.candidates);
                             }
                         }
                     }
@@ -1255,7 +1302,6 @@
                 importBatchMessage = '';
                 importScheduler = { active: 0, queue: [] };
                 showAllRows = false;
-                candidatesByRow.clear();
                 expandedCandidateRows.clear();
                 retryableRows.clear();
                 automaticRetries.clear();

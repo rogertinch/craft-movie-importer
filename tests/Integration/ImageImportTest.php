@@ -34,13 +34,13 @@ function ii_configure(): void
 
 beforeEach(function () {
     ii_configure();
-    FakeImages::wipeUploads();
+    $this->startingFiles = FakeImages::snapshot();
     FakeTmdb::injectMovie(II_TMDB_ID, FakeTmdb::fixture('movie-550.json'));
     FakeTmdb::injectConfig();
 });
 
 afterEach(function () {
-    FakeImages::wipeUploads();
+    FakeImages::removeNewFixtures($this->startingFiles);
 
     // Settings is a singleton whose mutations aren't rolled back with the
     // DB transaction (ii_configure()'s comment above says the same for the
@@ -48,6 +48,7 @@ afterEach(function () {
     // a mapping this file set, on top of the suite's pre-existing order
     // dependence around defaultSectionId/imageMap in other files.
     Plugin::$plugin->getSettings()->imageMap = [];
+    SettingsReset::people(Plugin::$plugin->getSettings());
 });
 
 /** The one related asset on a field, as a saved Asset element. */
@@ -330,3 +331,169 @@ it('warns and cleans up the temp file when the field has no upload location', fu
     // real logic that nothing else in either suite executes.
     expect(glob(sys_get_temp_dir() . '/tmdb-img-*') ?: [])->toBe($before);
 });
+
+it('does not upload an asset when Craft denies the initiating user save access', function () {
+    $actor = Craft::$app->getUser()->getIdentity();
+    Craft::$app->getUser()->setIdentity(\craft\elements\User::find()->admin(true)->one());
+    $elements = Craft::$app->getElements();
+    $deny = static function (\craft\events\AuthorizationCheckEvent $event) {
+        if ($event->element instanceof Asset) {
+            $event->authorized = false;
+        }
+    };
+    $elements->on(\craft\services\Elements::EVENT_AUTHORIZE_SAVE, $deny);
+    try {
+        Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+        FakeImages::inject(FakeImages::pngResponse());
+        $result = (new ImportService())->import(II_TMDB_ID);
+        expect($result->status)->toBe(ImportResult::STATUS_CREATED);
+        expect(LinkRecord::findOne(['type' => 'poster', 'tmdbId' => II_TMDB_ID]))->toBeNull();
+        expect($result->warnings)->not->toBeEmpty();
+    } finally {
+        $elements->off(\craft\services\Elements::EVENT_AUTHORIZE_SAVE, $deny);
+        Craft::$app->getUser()->setIdentity($actor);
+    }
+});
+
+it('leaves no new file or asset when the image link fails', function () {
+    Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+    FakeImages::inject(FakeImages::pngResponse());
+    $stop = static function (\yii\base\ModelEvent $event) {
+        if ($event->sender->type === 'poster') {
+            $event->isValid = false;
+        }
+    };
+    \yii\base\Event::on(LinkRecord::class, LinkRecord::EVENT_BEFORE_INSERT, $stop);
+    try {
+        $result = (new ImportService())->import(II_TMDB_ID);
+        expect($result->status)->toBe(ImportResult::STATUS_CREATED);
+        expect(Asset::find()->volumeId(Seeder::uploadsVolumeId())->filename('tmdb-' . II_TMDB_ID . '-poster*')->status(null)->exists())->toBeFalse();
+        expect(FakeImages::snapshot())->toBe($this->startingFiles);
+    } finally {
+        \yii\base\Event::off(LinkRecord::class, LinkRecord::EVENT_BEFORE_INSERT, $stop);
+    }
+});
+
+it('records the uploader when the approved actor can upload to the volume', function () {
+    $previous = Craft::$app->getUser()->getIdentity();
+    $actor = \craft\elements\User::find()->admin(true)->one();
+    Craft::$app->getUser()->setIdentity($actor);
+    try {
+        Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+        FakeImages::inject(FakeImages::pngResponse());
+        $result = (new ImportService())->import(II_TMDB_ID);
+        expect($result->warnings)->toBe([]);
+        expect(ii_relatedAsset($result->elementId, Seeder::IMG_POSTER_FIELD)->uploaderId)->toBe($actor->id);
+    } finally {
+        Craft::$app->getUser()->setIdentity($previous);
+    }
+});
+
+it('retains an upload record if the storage adapter cannot confirm removal', function (string $mode) {
+    $volume = new class extends \craft\models\Volume {
+        public string $mode;
+        public bool $deleteCalled = false;
+
+        public function fileExists(string $path): bool
+        {
+            return true;
+        }
+
+        public function getFileStream(string $uriPath)
+        {
+            $stream = fopen('php://memory', 'r+');
+            fwrite($stream, $this->mode === 'replaced' ? 'editorial replacement' : FakeImages::png());
+            rewind($stream);
+            return $stream;
+        }
+
+        public function deleteFile(string $path): void
+        {
+            $this->deleteCalled = true;
+            if ($this->mode === 'exception') {
+                throw new RuntimeException('Storage rejected deletion');
+            }
+        }
+    };
+    $volume->mode = $mode;
+    $volume->uid = \craft\helpers\StringHelper::UUID();
+    $record = \tinch\movieimporter\records\PendingUpload::start(
+        II_TMDB_ID, 'poster', Craft::$app->getSites()->getPrimarySite()->id, $volume, 'image.png',
+        dirname(__DIR__) . '/fixtures/pixel.png',
+    );
+    if ($mode === 'exception') {
+        expect(fn() => $record->compensate($volume))->toThrow(RuntimeException::class);
+    } else {
+        $record->compensate($volume);
+    }
+    expect($volume->deleteCalled)->toBe($mode !== 'replaced');
+    expect($record::findOne($record->id))->not->toBeNull();
+})->with(['exception', 'replaced', 'still visible']);
+
+it('never removes an existing same-name poster when a new link fails', function () {
+    Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+    FakeImages::inject(FakeImages::pngResponse());
+    $path = Seeder::uploadsPath() . '/tmdb-' . II_TMDB_ID . '-poster.png';
+    $file = fopen($path, 'xb');
+    if (!$file) {
+        throw new RuntimeException('This isolated fixture already exists.');
+    }
+    fwrite($file, 'Independent poster');
+    fclose($file);
+    $before = FakeImages::snapshot();
+    $reject = static function (\yii\base\ModelEvent $event) {
+        if ($event->sender->type === 'poster') {
+            $event->isValid = false;
+        }
+    };
+    \yii\base\Event::on(LinkRecord::class, LinkRecord::EVENT_BEFORE_INSERT, $reject);
+    try {
+        $result = (new ImportService())->import(II_TMDB_ID);
+        expect($result->warnings)->not->toBeEmpty();
+        expect(file_get_contents($path))->toBe('Independent poster');
+        expect(FakeImages::snapshot())->toBe($before);
+        expect(\tinch\movieimporter\records\PendingUpload::findOne(['tmdbId' => II_TMDB_ID]))->toBeNull();
+    } finally {
+        \yii\base\Event::off(LinkRecord::class, LinkRecord::EVENT_BEFORE_INSERT, $reject);
+        if (is_file($path) && file_get_contents($path) === 'Independent poster') {
+            unlink($path);
+        }
+    }
+});
+
+it('requests only mapped movie expansions in one detail GET', function (bool $credits, bool $logo, ?string $expected, bool $legacy) {
+    $settings = Plugin::$plugin->getSettings();
+    $settings->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster', Seeder::IMG_BACKDROP_FIELD => 'backdrop'];
+    $settings->movieMap = [Seeder::TEXT_FIELD => 'tagline'];
+    $data = ['id' => II_TMDB_ID, 'title' => 'Test', 'tagline' => 'Mapped', 'poster_path' => '/poster.jpg'];
+    if ($credits) {
+        $settings->peopleSectionId = Seeder::peopleSectionId();
+        $settings->peopleEntryTypeHandle = Seeder::peopleEntryTypeHandle();
+        $settings->{$legacy ? 'peopleMap' : 'relationMap'} = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+        $data['credits'] = ['cast' => [['id' => 976321, 'name' => 'Test Person']]];
+    }
+    if ($logo) {
+        $settings->imageMap[Seeder::IMG_LOGO_FIELD] = 'logo';
+        $data['images'] = ['logos' => [['file_path' => '/logo.png', 'iso_639_1' => 'en']]];
+    }
+    $history = [];
+    FakeTmdb::injectResponses([new GuzzleHttp\Psr7\Response(200, [], json_encode($data, JSON_THROW_ON_ERROR))], $history);
+    FakeImages::inject(FakeImages::pngResponse(), FakeImages::pngResponse());
+    $result = (new ImportService())->import(II_TMDB_ID);
+    expect($result->warnings)->toBe([])->and($history)->toHaveCount(1);
+    $request = $history[0]['request'];
+    parse_str($request->getUri()->getQuery(), $params);
+    expect($request->getMethod())->toBe('GET')
+        ->and($params['append_to_response'] ?? null)->toBe($expected);
+    $entry = Entry::find()->id($result->elementId)->status(null)->one();
+    expect((string)$entry->getFieldValue(Seeder::TEXT_FIELD))->toBe('Mapped')
+        ->and($entry->getFieldValue(Seeder::IMG_POSTER_FIELD)->ids())->toHaveCount(1)
+        ->and($entry->getFieldValue(Seeder::PEOPLE_CAST_FIELD)->ids())->toHaveCount((int)$credits)
+        ->and($entry->getFieldValue(Seeder::IMG_LOGO_FIELD)->ids())->toHaveCount((int)$logo);
+})->with([
+    [false, false, null, false],
+    [true, false, 'credits', false],
+    [false, true, 'images', false],
+    [true, true, 'credits,images', false],
+    [true, false, 'credits', true],
+]);

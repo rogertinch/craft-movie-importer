@@ -3,8 +3,14 @@
 namespace tinch\movieimporter\controllers;
 
 use Craft;
+use craft\helpers\DateTimeHelper;
 use craft\helpers\UrlHelper;
+use tinch\movieimporter\models\ImportState;
+use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\Plugin;
+use tinch\movieimporter\records\ImportAttempt;
+use tinch\movieimporter\services\ImportAccess;
+use tinch\movieimporter\services\ImportFailure;
 use tinch\movieimporter\web\assets\bulk\BulkAsset;
 use tinch\movieimporter\web\assets\search\SearchAsset;
 use yii\web\Response;
@@ -41,7 +47,7 @@ class DefaultController extends BaseController
 
     private function renderPage(string $template, string $selectedTab, string $assetBundle): Response
     {
-        $settings = Plugin::$plugin->getSettings();
+        $settings = Plugin::$plugin->getSettings()->resolved();
         $section = $this->destinationSection();
 
         // The unavailable state is static markup. Publishing an asset bundle
@@ -52,15 +58,65 @@ class DefaultController extends BaseController
 
         return $this->renderTemplate($template, [
             'section' => $section,
+            'siteWarnings' => $section ? ImportAccess::siteWarnings($settings) : [],
+            'recentImports' => $section ? $this->recentImports($settings) : [],
             'tabs' => $this->pageTabs(),
             'selectedTab' => $selectedTab,
             // Distinguishes "never set up" from "the section it pointed at is
             // gone", because the fix differs: pick one, versus pick a new one.
-            'sectionMissing' => $section === null && $settings->defaultSectionId !== null,
+            'sectionMissing' => $section === null && ($settings->defaultSectionId !== null || $settings->defaultSectionUid),
             'canConfigure' => $this->canConfigure(),
             'settingsUrl' => UrlHelper::cpUrl('settings/plugins/movie-importer'),
             'reviewUrl' => $this->reviewUrl(),
         ]);
+    }
+
+    /**
+     * Recover outcomes without browser storage. One row per film from the
+     * user's last 50 submissions, with no API calls or queue payloads.
+     */
+    private function recentImports(Settings $settings): array
+    {
+        $actor = Craft::$app->getUser()->getIdentity();
+        if (!$actor || !ImportAccess::allowed($actor, $this->destinationSection())) {
+            return [];
+        }
+        try {
+            $latest = [];
+            $completed = [];
+            foreach (ImportAttempt::visibleTo($actor->id)->orderBy(['id' => SORT_DESC])->limit(50)->all() as $attempt) {
+                $id = (int)$attempt->tmdbId;
+                if (isset($latest[$id])) {
+                    continue;
+                }
+                $latest[$id] = $attempt;
+                if ($attempt->state === ImportState::IMPORTED) {
+                    $completed[] = $id;
+                }
+            }
+            $entries = $completed ? $this->linkedEntries($completed) : [];
+            $rows = [];
+            foreach ($latest as $id => $attempt) {
+                $entry = null;
+                $outcome = $attempt->outcome();
+                if ($attempt->state === ImportState::IMPORTED) {
+                    $entry = $this->completedEntry($attempt, $entries[$id] ?? null, $settings, $actor);
+                    if (!$entry) {
+                        $outcome = ['state' => ImportState::UNKNOWN];
+                    }
+                }
+                $rows[] = $outcome + [
+                    'tmdbId' => $id,
+                    'submitted' => DateTimeHelper::toDateTime($attempt->dateCreated),
+                    'title' => $entry?->title,
+                    'editUrl' => $entry?->getCpEditUrl(),
+                ];
+            }
+            return $rows;
+        } catch (\Throwable) {
+            ImportFailure::report('recent', 'unavailable');
+            return [];
+        }
     }
 
     /**

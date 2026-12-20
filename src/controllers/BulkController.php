@@ -8,8 +8,7 @@ use Throwable;
 use tinch\movieimporter\models\BulkInputRow;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\services\BulkInputParser;
-use tinch\movieimporter\tmdb\TmdbNotFoundException;
-use tinch\movieimporter\tmdb\TmdbRateLimitException;
+use tinch\movieimporter\services\MovieInput;
 use yii\web\Response;
 
 class BulkController extends BaseController
@@ -21,13 +20,13 @@ class BulkController extends BaseController
 
         $input = $this->request->getRequiredBodyParam('input');
         if (!is_string($input)) {
-            return $this->asFailure('Pasted movies must be text.');
+            return $this->asFailure(Craft::t('movie-importer', 'Pasted movies must be text.'), ['reason' => 'invalid']);
         }
 
         try {
             $rows = (new BulkInputParser())->parse($input);
         } catch (LengthException $e) {
-            return $this->asFailure($e->getMessage());
+            return $this->asFailure(Craft::t('movie-importer', $e->getMessage()), ['reason' => 'invalid']);
         }
 
         return $this->asJson(['rows' => array_map(
@@ -41,31 +40,15 @@ class BulkController extends BaseController
         $this->requirePostRequest();
         $this->requireAcceptsJson();
 
-        $rawTmdbId = $this->request->getRequiredBodyParam('tmdbId');
-        if (!is_scalar($rawTmdbId) || preg_match('/^[1-9]\d*$/D', (string)$rawTmdbId) !== 1) {
-            return $this->asFailure('A valid TMDB ID is required.');
+        $tmdbId = MovieInput::id($this->request->getRequiredBodyParam('tmdbId'));
+        if ($tmdbId === null) {
+            return $this->asFailure(Craft::t('movie-importer', 'A valid TMDB ID is required.'), ['reason' => 'invalid']);
         }
-
-        $tmdbIdString = (string)$rawTmdbId;
-        if (strlen($tmdbIdString) > strlen((string)PHP_INT_MAX)
-            || (strlen($tmdbIdString) === strlen((string)PHP_INT_MAX)
-                && strcmp($tmdbIdString, (string)PHP_INT_MAX) > 0)) {
-            return $this->asFailure('A valid TMDB ID is required.');
-        }
-        $tmdbId = (int)$tmdbIdString;
 
         try {
             $movie = Plugin::$plugin->getTmdb()->getMoviePreview($tmdbId);
-        } catch (TmdbNotFoundException $e) {
-            return $this->asFailure($e->getMessage());
-        } catch (TmdbRateLimitException $e) {
-            Craft::error("TMDB movie preview failed: {$e->getMessage()}", __METHOD__);
-
-            return $this->asFailure($e->getMessage(), ['retryAfter' => $e->retryAfter]);
         } catch (Throwable $e) {
-            Craft::error("TMDB movie preview failed: {$e->getMessage()}", __METHOD__);
-
-            return $this->asFailure($e->getMessage());
+            return $this->tmdbFailure($e, $tmdbId);
         }
 
         return $this->asJson(['movie' => $this->moviePreviews([$movie])[0]]);

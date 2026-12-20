@@ -231,7 +231,8 @@
                 $button = null;
             }
 
-            if (!isDestinationSource(index, sectionHandle)) {
+            if (!isDestinationSource(index, sectionHandle)
+                || String(index.siteId ?? Craft.siteId) !== template.dataset.miPrimarySite) {
                 return;
             }
 

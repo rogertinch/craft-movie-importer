@@ -1,0 +1,37 @@
+<details class="readable" data-mi-recent>
+    <summary>{{ 'Your recent imports'|t('movie-importer') }}</summary>
+    <p class="light">{{ 'Latest result per movie from your last 50 submissions in the past seven days. Reload the page to check again.'|t('movie-importer') }}</p>
+    <table class="data fullwidth">
+        <thead><tr>
+            <th scope="col">{{ 'Movie'|t('movie-importer') }}</th>
+            <th scope="col">{{ 'Submitted'|t('movie-importer') }}</th>
+            <th scope="col">{{ 'Status'|t('movie-importer') }}</th>
+        </tr></thead>
+        <tbody>
+            {% for row in recentImports %}
+                <tr>
+                    <th scope="row">
+                        {% if row.editUrl %}<a href="{{ row.editUrl }}">{{ row.title ?: 'Untitled'|t('movie-importer') }}</a> {% endif %}
+                        TMDB #{{ row.tmdbId }}
+                    </th>
+                    <td>{{ row.submitted|datetime('short') }}</td>
+                    <td>
+                        {% if row.error ?? null %}
+                            {{ row.error }}
+                        {% elseif row.state == 'imported' %}
+                            {{ (row.reason ?? null) == 'warnings' ? 'Saved with warnings. Review the entry and ask an administrator to check the logs.'|t('movie-importer') : 'Imported'|t('movie-importer') }}
+                        {% elseif row.state == 'failed' %}
+                            {{ 'Import failed'|t('movie-importer') }}
+                        {% elseif row.state == 'nothing-imported' %}
+                            {{ 'Nothing imported'|t('movie-importer') }}
+                        {% elseif row.state == 'pending' %}
+                            {{ 'Awaiting completion'|t('movie-importer') }}
+                        {% else %}
+                            {{ 'Completion unconfirmed'|t('movie-importer') }}
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</details>

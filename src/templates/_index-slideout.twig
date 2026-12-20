@@ -11,6 +11,7 @@
    action: the markup stays one partial rendered through the same code path the
    nav page uses, and there is no fetch, CSRF or error path to get wrong. #}
 <template data-movie-importer-slideout
+          data-mi-primary-site="{{ craft.app.sites.primarySite.id }}"
           data-mi-section-handle="{{ sectionHandle }}"
           data-mi-heading="{{ 'New Movie Import entry'|t('movie-importer') }}">
     {# reviewUrl is null here deliberately, not merely unset: this mount opens

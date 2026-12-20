@@ -2,9 +2,14 @@
 
 namespace tinch\movieimporter\records;
 
+use Craft;
 use craft\db\ActiveRecord;
+use craft\elements\Entry;
+use craft\records\Element;
 use DateTime;
+use RuntimeException;
 use tinch\movieimporter\models\ImageMap;
+use tinch\movieimporter\models\ImportState;
 
 /**
  * @property int $id
@@ -26,6 +31,68 @@ class LinkRecord extends ActiveRecord
     public const TYPE_POSTER = ImageMap::TYPE_POSTER;
     public const TYPE_BACKDROP = ImageMap::TYPE_BACKDROP;
     public const TYPE_LOGO = ImageMap::TYPE_LOGO;
+
+    /**
+     * A missing primary-site query result can still be a live element on
+     * another site, or of another type. Only a deleted target is replaceable.
+     *
+     * @return array<int, true>
+     */
+    public static function liveTargets(array $ids): array
+    {
+        if (!$ids) {
+            return [];
+        }
+        $live = Element::find()->select('id')->where(['id' => array_values($ids), 'dateDeleted' => null])->column();
+        return array_fill_keys($live, true);
+    }
+
+    /** Scope the read, decision and write to one source identity across workers. */
+    public static function locked(int $tmdbId, string $type, int $siteId, callable $work): mixed
+    {
+        $key = "movie-importer:$siteId:$type:$tmdbId";
+        $mutex = Craft::$app->getMutex();
+        if (!$mutex->acquire($key, 10)) {
+            throw new RuntimeException('Another import is still using this record.');
+        }
+        try {
+            return $work();
+        } finally {
+            $mutex->release($key);
+        }
+    }
+
+    /** Element, permanent identity and successful outcome share one short transaction. */
+    public static function saveEntry(
+        Entry $entry,
+        int $tmdbId,
+        string $type,
+        ?self $link,
+        ?ImportAttempt $attempt = null,
+        bool $warnings = false,
+    ): bool {
+        $db = Craft::$app->getDb();
+        // Independent entry inserts can contend on InnoDB gap locks when
+        // Craft replaces author rows. Scope isolation to this transaction.
+        $tx = $db->beginTransaction($db->getIsMysql() ? \yii\db\Transaction::READ_COMMITTED : null);
+        try {
+            if (!Craft::$app->getElements()->saveElement($entry)) {
+                $tx->rollBack();
+                return false;
+            }
+            if (!self::write($tmdbId, $entry->id, $type, $entry->siteId, $link)) {
+                throw new RuntimeException('Could not save the TMDB link.');
+            }
+            $attempt?->finish(ImportState::IMPORTED, $entry->id, $warnings ? 'warnings' : null);
+            $tx->commit();
+            return true;
+        } catch (\Throwable $e) {
+            if ($tx->getIsActive()) {
+                $tx->rollBack();
+            }
+            throw $e;
+        }
+    }
 
     public static function tableName(): string
     {

@@ -75,7 +75,7 @@
         'nothing-imported': { modifier: 'mi-search__state--failed', icon: ICONS.alert, label: 'Nothing imported' },
         // Pending is the state that actually requires the user to do something,
         // so it cannot be the only one rendered as plain caption grey.
-        pending: { modifier: 'mi-search__state--waiting', icon: ICONS.alert, label: 'Still queued' },
+        pending: { modifier: 'mi-search__state--waiting', icon: ICONS.alert, label: 'Completion unconfirmed' },
     };
 
     /**
@@ -86,9 +86,12 @@
      * swallow the feedback. Extract defensively and fall back to a clear line.
      */
     function errorMessage(error) {
-        const message = error && error.response && error.response.data
-            && error.response.data.message;
-        return message || t('Something went wrong. Please check your connection and try again.');
+        const data = error?.response?.data;
+        const known = ['invalid', 'configuration', 'unavailable', 'throttled', 'submission'];
+        if (error?.response?.status === 400 && known.includes(data?.reason) && typeof data.message === 'string') {
+            return data.message;
+        }
+        return t('Something went wrong. Please check your connection and try again.');
     }
 
     /**
@@ -242,6 +245,13 @@
         return body;
     }
 
+    function addRefreshWarning(row) {
+        const warning = document.createElement('span');
+        warning.className = 'mi-search__detail';
+        warning.textContent = t('Re-import replaces the title and mapped values. Changes to live movies can appear immediately.');
+        row.querySelector('.mi-search__body').appendChild(warning);
+    }
+
     function actionButton(label, ariaLabel, onClick) {
         const button = document.createElement('button');
         button.type = 'button';
@@ -267,6 +277,7 @@
 
         // Ids have to be unique per mount, because two instances can be on the
         // page at once and aria-describedby is a document-wide reference.
+        const rules = root.querySelector('[data-mi-import-rules]');
         const idPrefix = root.dataset.miIdPrefix || 'movie-importer-';
 
         let timer = null;
@@ -312,7 +323,7 @@
 
         // Three classes of message share one slot, so the slot has to distinguish
         // them: an error is not a quieter version of a hint.
-        function setStatus(message, variant) {
+        function setStatus(message, variant, canRetry = true) {
             status.className = 'mi-search__status'
                 + (variant === 'error' ? ' mi-search__status--error' : '');
             status.innerHTML = variant === 'error' ? ICONS.alert : '';
@@ -322,7 +333,7 @@
             text.textContent = message;
             status.appendChild(text);
 
-            if (variant === 'error' && lastQuery) {
+            if (variant === 'error' && lastQuery && canRetry) {
                 const retry = document.createElement('button');
                 retry.type = 'button';
                 retry.className = 'mi-search__retry';
@@ -440,6 +451,9 @@
          *                             resolve must not also silence the host refresh.
          */
         function resolveRow(li, result, options) {
+            if (options.review) {
+                result.review = options.review;
+            }
             const state = options.state;
             const editUrl = options.editUrl;
             const restoreFocus = options.restoreFocus;
@@ -462,19 +476,18 @@
             stateEl.appendChild(document.createTextNode(t(spec.label)));
             row.appendChild(stateEl);
 
-            // Name the cause. "Import failed" with no reason leaves retrying as the
-            // only move, which is useless against a bad API key or an unmappable
-            // field; "Still queued" after ~40s almost always means no queue runner
-            // ever claimed the job, which the code knew and never said.
-            const detail = state === 'failed'
-                ? (options.error || null)
-                : (state === 'pending' ? t('No queue runner has picked this up yet.') : null);
+            let detail = options.error || null;
+            if (result.blocked) {
+                detail = t('This linked entry is unavailable for re-import.');
+            } else if (options.reason === 'warnings') {
+                detail = t('Saved with warnings. Review the entry and ask an administrator to check the logs.');
+            } else if (state === 'pending') {
+                detail = t('Completion is unconfirmed. Check again before resubmitting.');
+            }
 
             if (detail) {
                 const note = document.createElement('span');
                 note.className = 'mi-search__detail';
-                // Same reasoning as the synopsis: a queue failure reason can
-                // carry a message from TMDB in any language.
                 note.dir = 'auto';
                 note.textContent = detail;
                 row.querySelector('.mi-search__body').appendChild(note);
@@ -500,41 +513,27 @@
                 link.setAttribute('aria-label', t('Edit entry for {title}', { title: labelFor(result) }));
                 actions.appendChild(link);
 
-                // A second step, and one the product's own principles ask for:
-                // PRODUCT.md wants a re-import to be reachable rather than
-                // avoided. Until now the interface made it impossible — an editor
-                // whose film changed on TMDB had no path at all.
-                //
-                // The accessible name says what the import ACTUALLY does, which
-                // is not the reassurance it is tempting to write. A first draft
-                // promised "fields you have edited are not cleared"; that is
-                // false. ImportService is explicit — "a non-null TMDB value
-                // overwrites local edits" (ImportService.php) — and
-                // MappingService::resolveScalars() skips only NULL values, so
-                // every mapped field with a value, and the title unconditionally,
-                // is rewritten from TMDB. What genuinely survives is everything
-                // OUTSIDE the mapping. "Say what actually happened" is a stated
-                // principle here; a comforting label on a destructive-ish action
-                // is the exact failure it exists to prevent.
                 if (state === 'imported') {
-                    actions.appendChild(actionButton(
+                    addRefreshWarning(row);
+                    const refresh = actionButton(
                         t('Re-import'),
-                        t('Re-import {title}: mapped fields are overwritten with the latest TMDB values. Fields you have not mapped are left alone.', {
-                            title: labelFor(result),
-                        }),
+                        t('Re-import {title}', { title: labelFor(result) }),
                         function () {
                             restartImport(li, result, true);
                         },
-                    ));
+                    );
+                    if (rules) {
+                        refresh.setAttribute('aria-describedby', rules.id);
+                    }
+                    actions.appendChild(refresh);
                 }
-            } else if (state === 'failed') {
-                // A failed import is usually transient — a TMDB hiccup or a rate
-                // limit — so the useful action is to queue it again, not to explain.
+            } else if (state === 'failed' && !options.retryAfter
+                && !['conflict', 'permission', 'expired', 'interrupted', 'configuration', 'invalid-response', 'throttled'].includes(options.reason)) {
                 actions.appendChild(actionButton(
                     t('Retry import'),
                     t('Retry importing {title}', { title: labelFor(result) }),
                     function () {
-                        restartImport(li, result);
+                        restartImport(li, result, result.reimport === true);
                     },
                 ));
             } else if (state === 'pending') {
@@ -603,16 +602,6 @@
          * retry is the same code path as the original click rather than a parallel
          * one that can drift from it.
          */
-        //
-        // One accepted rough edge: if the POST itself fails, the click handler's
-        // catch restores the row to its actionable "Import" presentation — which
-        // for a row that arrived here from `imported` briefly loses the
-        // "Imported" record and its edit link. Left alone deliberately. The
-        // editor gets an explicit error alongside it, the entry is untouched,
-        // clicking Import again is the same safe update path, and the next
-        // search restores the truth from the server. Threading the prior state
-        // through renderResult() to repaint it would add a hidden field to the
-        // result object for a transient, self-correcting display.
         function restartImport(li, result, reimport) {
             // Swap the whole <li>, not just its contents: renderResult() builds its
             // own element and everything it wires up — the click handler, the poll,
@@ -646,6 +635,9 @@
                 onResolve: function (outcome) {
                     resolveRow(li, result, {
                         state: outcome.state,
+                        review: outcome.review,
+                        reason: outcome.reason,
+                        retryAfter: outcome.retryAfter,
                         error: outcome.error,
                         editUrl: outcome.editUrl,
                         restoreFocus: hadFocus,
@@ -715,10 +707,15 @@
             // shouldn't read a plot summary before each choice) but is reachable on
             // demand as a description, so disambiguating two same-titled films
             // doesn't require sight.
+            // Avoid reading the full policy for every candidate in a result list.
+            const descriptions = rules && result.reimport ? [rules.id] : [];
             if (result.overview) {
                 const overviewId = idPrefix + 'overview-' + result.tmdbId;
                 button.querySelector('.mi-search__overview').id = overviewId;
-                button.setAttribute('aria-describedby', overviewId);
+                descriptions.unshift(overviewId);
+            }
+            if (descriptions.length) {
+                button.setAttribute('aria-describedby', descriptions.join(' '));
             }
 
             button.addEventListener('keydown', function (event) {
@@ -755,6 +752,8 @@
                     tmdbId: result.tmdbId,
                     title: result.title || t('Untitled'),
                     reimport: result.reimport === true,
+                    review: result.review,
+                    primarySiteId: root.dataset.miPrimarySite,
                     isConnected: function () {
                         return li.isConnected;
                     },
@@ -783,6 +782,9 @@
                     onResolve: function (outcome) {
                         resolveRow(li, result, {
                             state: outcome.state,
+                            review: outcome.review,
+                            reason: outcome.reason,
+                            retryAfter: outcome.retryAfter,
                             error: outcome.error,
                             editUrl: outcome.editUrl,
                             restoreFocus: hadFocus,
@@ -795,8 +797,13 @@
                         button.disabled = false;
                         button.removeAttribute('aria-busy');
                         state.className = 'mi-search__state mi-search__state--cta';
-                        state.textContent = t('Import');
-                        button.setAttribute('aria-label', t('Import {title}', { title: labelFor(result) }));
+                        state.textContent = t(result.reimport ? 'Re-import' : 'Import');
+                        if (result.reimport && !button.querySelector('.mi-search__detail')) {
+                            addRefreshWarning(button);
+                        }
+                        button.setAttribute('aria-label', result.reimport
+                            ? t('Re-import {title}', { title: labelFor(result) })
+                            : t('Import {title}', { title: labelFor(result) }));
                         Craft.cp.displayError(errorMessage(error));
                     },
                 }).catch(function () {});
@@ -858,13 +865,16 @@
                 }
                 clearResults();
                 const message = errorMessage(error);
-                setStatus(message, 'error');
+                const reason = error?.response?.data?.reason;
+                setStatus(message, 'error', !['invalid', 'configuration'].includes(reason));
                 Craft.cp.displayError(message);
             });
         }
 
         input.addEventListener('input', function () {
             window.clearTimeout(timer);
+            // Invalidate in-flight results before the next debounce timer starts.
+            latestRequest += 1;
             const query = input.value.trim();
 
             // The moment the box stops matching what is on screen, those rows are
@@ -920,9 +930,12 @@
                 if (action) {
                     action.focus();
                 }
-                Craft.cp.announce(t('{title} is already imported.', {
-                    title: top.querySelector('.mi-search__title').textContent.trim(),
-                }));
+                MovieImporterImportTracker.announce({
+                    isConnected: () => root.isConnected,
+                    message: t('{title} is already imported.', {
+                        title: top.querySelector('.mi-search__title').textContent.trim(),
+                    }),
+                });
             } else if (event.key === 'Escape' && input.value !== '') {
                 event.preventDefault();
                 // Rung 2 of the Escape ladder: clear the box. Only an *empty* box

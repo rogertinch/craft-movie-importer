@@ -143,3 +143,9 @@ it('includes every registered bulk client string in the English catalogue', func
         expect($translations)->toHaveKey($string);
     }
 });
+
+it('explains the publishing and overwrite rules to authors in BulkTemplate', function () {
+    $html = bit_render(['section' => true, 'idPrefix' => 'review-']);
+    expect($html)->toContain('data-mi-import-rules', 'New movies start disabled', 'new people and genres start enabled',
+        'live entries', 'title', 'Missing values', 'linked files', 'manual headshots');
+});

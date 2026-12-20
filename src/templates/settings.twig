@@ -1,13 +1,16 @@
 {% import "_includes/forms" as forms %}
 
-{# TMDB's attribution requirement, and the name links out as their branding
-   guidelines expect. max-width because settings prose is otherwise uncapped and
-   Craft's own field instructions sit at a comfortable measure. #}
-<p class="light mi-measure">
-    {{ "This product uses the {tmdb} API but is not endorsed or certified by {tmdb}."|t('movie-importer', {
-        tmdb: '<a href="https://www.themoviedb.org" rel="noopener" target="_blank">TMDB</a>',
-    })|raw }}
-</p>
+{% include "movie-importer/_credits" %}
+{% for warning in siteWarnings ?? [] %}
+    <p class="warning">{{ warning }}</p>
+{% endfor %}
+
+{% if overrideKeys ?? [] %}
+    <p class="warning">
+        {{ "Settings in config/movie-importer.php take precedence here. Change these in the file to update this environment."|t('movie-importer') }}
+        <code>{{ overrideKeys|join(', ') }}</code>
+    </p>
+{% endif %}
 
 {{ forms.autosuggestField({
     label: "TMDB API key"|t('movie-importer'),
@@ -20,19 +23,10 @@
     errors: settings.getErrors('apiKey'),
 }) }}
 
-{# The screen knows the key is bad and used to say nothing: settingsHtml()
-   substitutes TmdbConfig::fallbackSizes() when the /configuration call throws,
-   and those fallbacks look exactly like live values. Combined with
-   Settings::validateApiKeyIsEnvReference() checking only the $VAR *shape*, a
-   developer could typo an env var name, save cleanly, leave, and find out when
-   an editor's import failed. The message is TMDB's own (already redacted of the
-   key by TmdbClient), so it names the actual cause. #}
 {% if tmdbError %}
-    <div class="readable">
-        <blockquote class="note warning">
-            {{ "Couldn’t reach TMDB with this key, so the image sizes below are defaults rather than TMDB’s own list. Check that the environment variable is set in this environment. ({error})"|t('movie-importer', { error: tmdbError }) }}
-        </blockquote>
-    </div>
+    <p class="warning">{{ tmdbError }} {{ "Using default image sizes."|t('movie-importer') }}</p>
+{% else %}
+    <p class="light">{{ "Image sizes do not verify your API key. They may be cached for a day. After saving, search for a movie to test the connection."|t('movie-importer') }}</p>
 {% endif %}
 
 {# Built once and reused by the genre-section select further down, which was
@@ -42,7 +36,7 @@
 {% for section in craft.app.entries.getAllSections() %}
     {% set allSectionOptions = allSectionOptions|merge([{
         label: section.name,
-        value: section.id,
+        value: section.uid,
     }]) %}
 {% endfor %}
 
@@ -51,9 +45,9 @@
 {{ forms.selectField({
     label: "Destination section"|t('movie-importer'),
     id: 'defaultSectionId',
-    name: 'defaultSectionId',
+    name: 'defaultSectionUid',
     options: sectionOptions,
-    value: settings.defaultSectionId,
+    value: settings.defaultSectionId ? craft.app.entries.getSectionById(settings.defaultSectionId).uid ?? '' : '',
 }) }}
 
 {% set entryTypeOptions = [{ label: '', value: '' }] %}
@@ -65,7 +59,7 @@
     {% for entryType in selectedSection.getEntryTypes() %}
         {% set entryTypeOptions = entryTypeOptions|merge([{
             label: entryType.name,
-            value: entryType.handle,
+            value: entryType.uid,
         }]) %}
     {% endfor %}
 {% endif %}
@@ -73,9 +67,9 @@
 {{ forms.selectField({
     label: "Entry type"|t('movie-importer'),
     id: 'defaultEntryTypeHandle',
-    name: 'defaultEntryTypeHandle',
+    name: 'defaultEntryTypeUid',
     options: entryTypeOptions,
-    value: settings.defaultEntryTypeHandle,
+    value: settings.defaultEntryTypeHandle ? craft.app.entries.getEntryTypeByHandle(settings.defaultEntryTypeHandle).uid ?? '' : '',
 }) }}
 
 {# Everything below the next rule is rendered from the SAVED entry type, so the
@@ -124,15 +118,7 @@
    the tables, which genuinely describe the saved entry type, go stale. #}
 <h2>{{ "Import mapping"|t('movie-importer') }}</h2>
 
-{# The table below carries four row kinds now — scalar, image, genre and
-   credit — and only the first two are true "overwrite on every import".
-   Genre and credit rows go through GenreRelationService/PersonRelationService,
-   which UNION-MERGE: a hand-added relation survives re-import (the
-   status(null) fix phase 7 shipped specifically to keep that true). Saying
-   only "overwriting what is there" here would tell an admin mapping a Cast
-   field that doing so wipes relations they added by hand, which is false and
-   the opposite of what the code guarantees. #}
-<p class="light mi-measure">{{ "Each row below is one of your fields — choose which TMDB value it receives. A field mapped to a value or an image is refreshed from TMDB on every import, overwriting what is there. A field mapped to genres or credits instead adds relations without removing ones you added by hand. A field left on “—” is never touched."|t('movie-importer') }}</p>
+<p class="light mi-measure">{{ "Choose a TMDB value for each field you want to update. Re-import updates the existing entry, including its title and mapped values. Missing values are skipped. Existing linked files are reused. Genres and credits are added without removing manual relations. Leave a field on “—” to keep it untouched."|t('movie-importer') }}</p>
 
 {% if not selectedSection %}
     <p class="light">{{ "Select a section to configure import mapping."|t('movie-importer') }}</p>
@@ -276,9 +262,9 @@
 {{ forms.selectField({
     label: "Genre section"|t('movie-importer'),
     id: 'genreSectionId',
-    name: 'genreSectionId',
+    name: 'genreSectionUid',
     options: genreSectionOptions,
-    value: settings.genreSectionId,
+    value: settings.genreSectionId ? craft.app.entries.getSectionById(settings.genreSectionId).uid ?? '' : '',
 }) }}
 
 {% set genreSection = settings.genreSectionId
@@ -288,16 +274,16 @@
 {% set genreTypeOptions = [{ label: '—', value: '' }] %}
 {% if genreSection %}
     {% for entryType in genreSection.getEntryTypes() %}
-        {% set genreTypeOptions = genreTypeOptions|merge([{ label: entryType.name, value: entryType.handle }]) %}
+        {% set genreTypeOptions = genreTypeOptions|merge([{ label: entryType.name, value: entryType.uid }]) %}
     {% endfor %}
 {% endif %}
 
 {{ forms.selectField({
     label: "Genre entry type"|t('movie-importer'),
     id: 'genreEntryTypeHandle',
-    name: 'genreEntryTypeHandle',
+    name: 'genreEntryTypeUid',
     options: genreTypeOptions,
-    value: settings.genreEntryTypeHandle,
+    value: settings.genreEntryTypeHandle ? craft.app.entries.getEntryTypeByHandle(settings.genreEntryTypeHandle).uid ?? '' : '',
 }) }}
 
 {# Where person entries are created. Same section list as the destination and
@@ -307,9 +293,9 @@
 {{ forms.selectField({
     label: "People section"|t('movie-importer'),
     id: 'peopleSectionId',
-    name: 'peopleSectionId',
+    name: 'peopleSectionUid',
     options: peopleSectionOptions,
-    value: settings.peopleSectionId,
+    value: settings.peopleSectionId ? craft.app.entries.getSectionById(settings.peopleSectionId).uid ?? '' : '',
 }) }}
 
 {% set peopleSection = settings.peopleSectionId
@@ -325,7 +311,7 @@
 {% set peopleType = null %}
 {% if peopleSection %}
     {% for entryType in peopleSection.getEntryTypes() %}
-        {% set peopleTypeOptions = peopleTypeOptions|merge([{ label: entryType.name, value: entryType.handle }]) %}
+        {% set peopleTypeOptions = peopleTypeOptions|merge([{ label: entryType.name, value: entryType.uid }]) %}
         {% if entryType.handle == settings.peopleEntryTypeHandle %}
             {% set peopleType = entryType %}
         {% endif %}
@@ -335,9 +321,9 @@
 {{ forms.selectField({
     label: "Person entry type"|t('movie-importer'),
     id: 'peopleEntryTypeHandle',
-    name: 'peopleEntryTypeHandle',
+    name: 'peopleEntryTypeUid',
     options: peopleTypeOptions,
-    value: settings.peopleEntryTypeHandle,
+    value: settings.peopleEntryTypeHandle ? craft.app.entries.getEntryTypeByHandle(settings.peopleEntryTypeHandle).uid ?? '' : '',
 }) }}
 
 {# .readable, or Craft's note styling never lands — see the stale note above.
@@ -389,7 +375,7 @@
 
 {{ forms.selectField({
     label: "Headshot field"|t('movie-importer'),
-    instructions: "The Assets field on the person entry type that receives their TMDB headshot. Leave on “—” to import people without photos."|t('movie-importer'),
+    instructions: "Choose an Assets field on the person entry type. Importing a credit can replace a manually selected headshot, even on an existing person. Leave on “—” to keep manual photos."|t('movie-importer'),
     id: 'personImageFieldHandle',
     name: 'personImageFieldHandle',
     options: headshotOptions,
@@ -444,12 +430,9 @@
 {% for section in craft.app.entries.getAllSections() %}
     {% set sectionTypes = [] %}
     {% for et in section.getEntryTypes() %}
-        {% set sectionTypes = sectionTypes|merge([{ value: et.handle, label: et.name }]) %}
+        {% set sectionTypes = sectionTypes|merge([{ value: et.uid, label: et.name }]) %}
     {% endfor %}
-    {# Key with an 's' prefix, NOT a bare section.id: Twig's merge is array_merge(),
-       which renumbers integer keys (5,12 → 0,1), which would break the JS lookup by
-       section id. A string key survives merge untouched. #}
-    {% set typesBySection = typesBySection|merge({ ('s' ~ section.id): sectionTypes }) %}
+    {% set typesBySection = typesBySection|merge({ ('s' ~ section.uid): sectionTypes }) %}
 {% endfor %}
 
 {# The same trick one level down, for the one select driven by a SECOND field
@@ -459,11 +442,7 @@
    saving — leaving the select describing a layout that is no longer selected.
    Emitting Assets fields per entry type lets the same wireCascade() handle it,
    rather than bolting a second mechanism (or an AJAX endpoint) onto the screen.
-
-   Keyed 't' ~ handle for the reason typesBySection prefixes 's': Twig's merge is
-   array_merge(), which renumbers integer-like keys. Handles can't be numeric in
-   Craft today, but the map is a lookup table and a silently renumbered one fails
-   as "no options", which is indistinguishable from "no Assets fields". #}
+ #}
 {# Scoped the same way typesBySection above is: only a SECTION's entry types
    can ever be selected (as the movie or the people type), but
    getAllEntryTypes() returns every entry type in the install, including every
@@ -479,7 +458,7 @@
                 {% set typeAssetFields = typeAssetFields|merge([{ value: field.handle, label: field.name ~ ' (' ~ field.handle ~ ')' }]) %}
             {% endif %}
         {% endfor %}
-        {% set assetFieldsByType = assetFieldsByType|merge({ ('t' ~ entryType.handle): typeAssetFields }) %}
+        {% set assetFieldsByType = assetFieldsByType|merge({ ('t' ~ entryType.uid): typeAssetFields }) %}
     {% endfor %}
 {% endfor %}
 
@@ -573,7 +552,7 @@
     var assetFieldsByType = {{ assetFieldsByType|json_encode(jsonScriptSafe)|raw }};
 
     // Plugin settings are namespaced, so the field posts as e.g.
-    // "settings[genreSectionId]". Match the base name whether or not it's wrapped.
+    // "settings[genreSectionUid]". Match the base name whether or not it's wrapped.
     function selectByBase(base) {
         return document.querySelector('select[name="' + base + '"], select[name$="[' + base + ']"]');
     }
@@ -723,9 +702,9 @@
     // Cascade first: it repopulates the entry-type <select> on section change,
     // and Garnish-free DOM listeners fire in registration order, so staleness
     // reads the select after the rebuild rather than before it.
-    wireCascade('defaultSectionId', 'defaultEntryTypeHandle', typesBySection, 's');
-    wireCascade('genreSectionId', 'genreEntryTypeHandle', typesBySection, 's');
-    wireCascade('peopleSectionId', 'peopleEntryTypeHandle', typesBySection, 's');
+    wireCascade('defaultSectionUid', 'defaultEntryTypeUid', typesBySection, 's');
+    wireCascade('genreSectionUid', 'genreEntryTypeUid', typesBySection, 's');
+    wireCascade('peopleSectionUid', 'peopleEntryTypeUid', typesBySection, 's');
 
     // The second field layout. Deliberately does NOT re-enable the headshot
     // select when it is disabled: it renders disabled only while no people
@@ -737,11 +716,11 @@
     // same setting once one does exist — so the disabled state clears on save,
     // exactly as the stale note promises for the rest of the screen, at the
     // cost of one extra save the first time this is configured.
-    wireCascade('peopleEntryTypeHandle', 'personImageFieldHandle', assetFieldsByType, 't');
+    wireCascade('peopleEntryTypeUid', 'personImageFieldHandle', assetFieldsByType, 't');
 
     // Only the movie section/entry type, not the genre pair: the genre section
     // and entry type feed GenreRelationService directly and nothing below is
     // rendered from them.
-    wireStaleness(['defaultSectionId', 'defaultEntryTypeHandle']);
+    wireStaleness(['defaultSectionUid', 'defaultEntryTypeUid']);
 })();
 {% endjs %}

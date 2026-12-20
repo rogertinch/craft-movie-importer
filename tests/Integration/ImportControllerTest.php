@@ -1,6 +1,5 @@
 <?php
 
-use Craft;
 use tinch\movieimporter\controllers\ImportController;
 use tinch\movieimporter\jobs\ImportMovieJob;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
@@ -82,6 +81,10 @@ it('queues an existing movie when explicit re-import consent is present', functi
         'tmdbId' => '990550',
         'title' => 'Fight Club',
         'reimport' => true,
+        'review' => \tinch\movieimporter\services\ImportAccess::fingerprint(
+            \tinch\movieimporter\Plugin::$plugin->getSettings()->resolved(),
+            \craft\elements\Entry::find()->id($entry->id)->status(null)->one(),
+        ),
     ]);
 
     $response = $controller->actionIndex();
@@ -90,15 +93,13 @@ it('queues an existing movie when explicit re-import consent is present', functi
     expect($queue->pushed)->toHaveCount(1);
 });
 
-it('returns the queue job id so the row can resolve past "queued"', function () {
+it('returns a private import token rather than the underlying queue id', function () {
     [$controller] = ic_make(['tmdbId' => '990550', 'title' => 'Fight Club']);
 
     $response = $controller->actionIndex();
 
-    // CapturingQueue::push() returns '0'; the contract under test is that
-    // whatever the queue hands back reaches the client rather than being dropped.
-    expect($response->data)->toHaveKey('jobId');
-    expect($response->data['jobId'])->toBe('0');
+    expect($response->data['jobId'])->not->toBe('0')
+        ->toBe(Craft::$app->getQueue()->pushed[0]->attemptUid);
 });
 
 beforeEach(function () {
@@ -114,4 +115,43 @@ afterEach(function () {
     // Component swaps are in-memory and outlive the DB rollback; restore the
     // original so later tests get Craft's real queue back.
     Craft::$app->set('queue', $this->origQueue);
+});
+
+beforeEach(function () {
+    $this->oldActor = Craft::$app->getUser()->getIdentity();
+    Craft::$app->getUser()->setIdentity(\craft\elements\User::find()->admin(true)->one());
+    $settings = \tinch\movieimporter\Plugin::$plugin->getSettings();
+    $settings->defaultSectionId = Seeder::moviesSectionId();
+    $settings->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
+});
+
+afterEach(function () {
+    Craft::$app->getUser()->setIdentity($this->oldActor);
+});
+
+it('rejects compound queue labels and bounds long movie names at the largest valid id', function () {
+    [$bad, $queue] = ic_make(['tmdbId' => '550', 'title' => ['wrong']]);
+    expect($bad->actionIndex()->statusCode)->toBe(400)->and($queue->pushed)->toBe([]);
+    [$good, $queue] = ic_make(['tmdbId' => '2147483647', 'title' => str_repeat('映', 201)]);
+    expect($good->actionIndex()->statusCode)->toBe(200)
+        ->and($queue->pushed[0]->movieTitle)->toBe(str_repeat('映', 200));
+});
+
+it('never submits an ambiguous id', function ($id) {
+    [$controller, $queue] = ic_make(['tmdbId' => $id]);
+    expect($controller->actionIndex()->statusCode)->toBe(400)->and($queue->pushed)->toBe([]);
+})->with('invalid movie IDs');
+
+it('does not send an internal lookup exception to the requester', function () {
+    $controller = new class('import', \tinch\movieimporter\Plugin::$plugin) extends ImportController {
+        protected function linkedEntries(array $tmdbIds): array
+        {
+            throw new RuntimeException('PRIVATE_LOOKUP SQL');
+        }
+    };
+    $controller->request = new FakeRequest(bodyParams: ['tmdbId' => 550]);
+    $controller->response = new \craft\web\Response();
+    $result = $controller->actionIndex();
+    expect($result->statusCode)->toBe(400)->and($result->data['reason'])->toBe('submission')
+        ->and(json_encode($result->data))->not->toContain('PRIVATE_LOOKUP');
 });

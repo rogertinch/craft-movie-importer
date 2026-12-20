@@ -35,8 +35,15 @@ class BulkAsset extends TranslatedAssetBundle
     public static function translations(): array
     {
         return [
+            '{count} no longer found on TMDB.',
+            '{count} unconfirmed.',
+            '{count} imported.',
+            '{count} queued or importing.',
+            '{count} submitting.',
+            'This linked entry is unavailable for re-import.',
+            'Saved with warnings. Review the entry and ask an administrator to check the logs.',
             'Action',
-            'All {count, plural, =1{# movie was queued. You can leave this page while Craft processes it.} other{# movies were queued. You can leave this page while Craft processes them.}}',
+            '{count, plural, =1{# movie was queued. You can leave this page while Craft processes it.} other{All # movies were queued. You can leave this page while Craft processes them.}}',
             'Already imported',
             'Check status',
             'Check status for {title}',
@@ -62,8 +69,8 @@ class BulkAsset extends TranslatedAssetBundle
             'Queueing',
             'Queueing {count, plural, =1{# movie} other{# movies}}—keep this page open.',
             'Ready',
-            'Re-import and overwrite mapped fields',
-            'Re-import {title}: mapped fields will be overwritten.',
+            'Re-import and overwrite the title and mapped values',
+            'Re-import {title} and overwrite its title and mapped values',
             'Resolving',
             'Retry',
             'Retry import',
@@ -76,7 +83,7 @@ class BulkAsset extends TranslatedAssetBundle
             'Show movies needing attention',
             'Show {count, plural, =1{# more match} other{# more matches}}',
             'Status',
-            'Still processing',
+            'Completion unconfirmed',
             'TMDB asked Movie Importer to slow down. Retrying in {seconds} seconds.',
             'TMDB asked Movie Importer to slow down. Movie review is paused briefly.',
             'TMDB match',
@@ -85,7 +92,7 @@ class BulkAsset extends TranslatedAssetBundle
             '{queued} queued, {failed} could not be queued.',
             '{title}: {state}',
             '{count} of {limit} movies',
-            '{count, plural, =1{# re-import will overwrite mapped fields in the existing entry.} other{# re-imports will overwrite mapped fields in existing entries.}}',
+            '{count, plural, =1{# re-import will update an existing entry.} other{# re-imports will update existing entries.}} Changes to live movies can appear immediately.',
             '{total} total: {ready} ready, {needsReview, plural, =1{# needs review} other{# need review}}, {excluded} excluded, {resolving} resolving, {failed} failed.',
         ];
     }

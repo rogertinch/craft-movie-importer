@@ -3,7 +3,9 @@
 namespace tinch\movieimporter\services;
 
 use Craft;
+use craft\elements\Asset;
 use craft\elements\Entry;
+use craft\elements\User;
 use craft\fields\Assets;
 use craft\helpers\Db;
 use craft\models\Section;
@@ -30,16 +32,11 @@ use yii\base\Component;
  * silently. A duplicate entry is visible, lands where an editor can see it, and
  * is fixable; a wrong binding is none of those.
  *
- * Not `final`, and `resolveOne()`/`saveHeadshotRelation()` are `protected`
- * rather than `private`: `PersonRelationServiceTest` subclasses this to count
- * calls to each, the same idiom `StatusControllerTest` uses on
- * `BaseController::linkedEntries()` — there is no query-log instrumentation
- * available in this suite (see that test for why). No subclass is intended
- * outside tests.
  */
 class PersonRelationService extends Component
 {
-    use FlattensModelErrors;
+    public ?User $actor = null;
+    public ?ImportBudget $budget = null;
 
     /**
      * @param array<string, string> $roleByHandle field handle => role, already
@@ -66,6 +63,10 @@ class PersonRelationService extends Component
                 return new PeopleResolution([], ['Skipped people: the configured people section no longer exists.']);
             }
 
+            if (!in_array($siteId, $section->getSiteIds(), true)) {
+                return new PeopleResolution([], [Craft::t('movie-importer', ImportAccess::PEOPLE_SITE_ERROR)]);
+            }
+
             $entryTypeId = null;
             foreach ($section->getEntryTypes() as $type) {
                 if ($type->handle === $settings->peopleEntryTypeHandle) {
@@ -81,46 +82,33 @@ class PersonRelationService extends Component
             $idsByHandle = [];
             $warnings = [];
 
-            // One person can fill two role slots (measured: 2–8 people per film
-            // appear in both cast and crew). Memoised per TMDB person id so a
-            // second role slot reuses the first slot's resolveOne() result
-            // rather than paying a second DB round trip — resolveOne() already
-            // returns the same entry id independent of the memo (its own
-            // links-row lookup guarantees that), so the memo's only real
-            // contribution here is that round trip, not correctness. Pinned by
-            // "calls resolveOne exactly once for a person filling two role
-            // slots" below.
-            //
-            // array_key_exists(), not ??=: a person whose resolveOne()
-            // legitimately returned null (couldn't be created) must be
-            // memoised as null too, or ??= treats the memoised null as unset
-            // and retries them on every later slot — up to peopleLimit (max
-            // 100) times, each producing an identical warning and an identical
-            // failed save attempt. The DECISION: a person who failed to
-            // resolve is consistently ABSENT from every slot, rather than
-            // inconsistently present in some. This also closes a correctness
-            // gap ??= had: if resolveOne() had created and linked the entry
-            // but then thrown before returning (e.g. from the headshot save,
-            // before the fix below), ??= would let a LATER slot succeed via
-            // link-reuse while an EARLIER slot recorded null — the same
-            // person present in one role field and silently absent from
-            // another. That specific throw is now caught inside resolveOne()
-            // itself (see applyHeadshot()'s call sites), but the memo still
-            // guards any other resolveOne() failure the same way.
-            $memo = [];
-
+            // Cap each role before collecting IDs. The first occurrence supplies
+            // the headshot, even where cast and crew provide different paths.
+            $slots = [];
+            $people = [];
             foreach ($roleByHandle as $handle => $role) {
-                $ids = [];
+                $slots[$handle] = $movie->creditsForRole($role, $settings->peopleLimit);
+                foreach ($slots[$handle] as $credit) {
+                    $people[$credit->personId] ??= $credit;
+                }
+            }
+            try {
+                $memo = $this->unchangedPeople($people, $section->id, $entryTypeId, $siteId, $settings->personImageFieldHandle);
+            } catch (Throwable) {
+                // A failed eager load must not drop an entire cast.
+                $memo = [];
+            }
 
-                foreach ($movie->creditsForRole($role, $settings->peopleLimit) as $credit) {
+            foreach ($slots as $handle => $credits) {
+                $ids = [];
+                foreach ($credits as $credit) {
+                    // Memoize failures too, so every role sees the same outcome.
                     if (!array_key_exists($credit->personId, $memo)) {
-                        $memo[$credit->personId] = $this->resolveOne(
-                            $credit,
-                            $section,
-                            $entryTypeId,
-                            $siteId,
-                            $settings,
-                            $warnings,
+                        $memo[$credit->personId] = LinkRecord::locked(
+                            $credit->personId, LinkRecord::TYPE_PERSON, $siteId,
+                            function () use ($credit, $section, $entryTypeId, $siteId, $settings, &$warnings) {
+                                return $this->resolveOne($credit, $section, $entryTypeId, $siteId, $settings, $warnings);
+                            },
                         );
                     }
 
@@ -140,9 +128,61 @@ class PersonRelationService extends Component
             // misconfiguration produces up to 100 identical lines in the queue
             // log.
             return new PeopleResolution($idsByHandle, array_values(array_unique($warnings)));
-        } catch (Throwable $e) {
-            return new PeopleResolution([], ["Could not resolve people: {$e->getMessage()}"]);
+        } catch (Throwable) {
+            return new PeopleResolution([], ["Could not resolve people."]);
         }
+    }
+
+    /**
+     * Reuse only people requiring no writes. A missing or different profile
+     * still needs the locked re-read and self-heal in resolveOne().
+     *
+     * @param array<int, Credit> $people
+     * @return array<int, int>
+     */
+    private function unchangedPeople(
+        array $people,
+        int $sectionId,
+        int $entryTypeId,
+        int $siteId,
+        ?string $headshot,
+    ): array {
+        $entries = ImportAccess::linkedRelations(
+            array_keys($people), LinkRecord::TYPE_PERSON, $sectionId, $entryTypeId, $siteId, $this->actor,
+        );
+        $ready = [];
+        $profiles = [];
+        foreach ($entries as $id => $entry) {
+            if ($headshot === null || $people[$id]->profilePath === null) {
+                $ready[$id] = (int)$entry->id;
+            } elseif ($entry->getFieldLayout()?->getFieldByHandle($headshot) instanceof Assets) {
+                $profiles[$id] = $entry;
+            }
+        }
+
+        if (!$profiles) {
+            return $ready;
+        }
+
+        $assets = new AssetImportService(['actor' => $this->actor]);
+        foreach (array_chunk($profiles, 100, true) as $batch) {
+            $links = LinkRecord::importedElementIds(array_keys($batch), LinkRecord::TYPE_PROFILE, $siteId);
+            if (!$links) {
+                continue;
+            }
+            Craft::$app->getElements()->eagerLoadElements(Entry::class, array_values($batch), [$headshot]);
+            foreach ($links as $id => $assetId) {
+                $entry = $batch[$id];
+                $related = $entry->getEagerLoadedElements($headshot);
+                $asset = $related?->first();
+                if ($asset instanceof Asset && $related->count() === 1 && (int)$asset->id === $assetId
+                    && (int)$asset->siteId === $siteId && (!$this->actor || ImportAccess::writable($entry, $this->actor))
+                    && $assets->canReuse($asset, $entry->getFieldLayout()->getFieldByHandle($headshot))) {
+                    $ready[$id] = (int)$entry->id;
+                }
+            }
+        }
+        return $ready;
     }
 
     /**
@@ -166,7 +206,17 @@ class PersonRelationService extends Component
 
             if ($link !== null) {
                 $existing = Entry::find()->id($link->elementId)->siteId($siteId)->status(null)->one();
+                if (!$existing && LinkRecord::liveTargets([$link->elementId])) {
+                    $warnings[] = 'Skipped an unresolved person link.';
+                    return null;
+                }
                 if ($existing !== null) {
+                    if (!ImportAccess::matches($existing, $section->id, $entryTypeId, $siteId)
+                        || ($this->actor && !Craft::$app->getElements()->canView($existing, $this->actor))) {
+                        $warnings[] = 'Skipped an inaccessible or moved person entry.';
+                        return null;
+                    }
+
                     // Self-heal on every resolve, not just at create time —
                     // mirrors ImportService::import() running applyImages() on
                     // both the create and update paths, which is what makes
@@ -178,8 +228,8 @@ class PersonRelationService extends Component
                     // links row — the person row survives) never re-downloads.
                     try {
                         $this->applyHeadshot($existing, $credit, $settings, $siteId, $warnings);
-                    } catch (Throwable $e) {
-                        $warnings[] = "Could not update the headshot for “{$credit->name}”: {$e->getMessage()}";
+                    } catch (Throwable) {
+                        $warnings[] = "Could not update the headshot for “{$credit->name}”.";
                     }
 
                     return (int)$existing->id;
@@ -203,28 +253,31 @@ class PersonRelationService extends Component
             $entry->enabled = true;
             $entry->title = $credit->name;
 
+            if ($this->actor) {
+                if (!ImportAccess::writable($entry, $this->actor)) {
+                    $warnings[] = 'You cannot create this person entry.';
+                    return null;
+                }
+                $entry->setAuthor($this->actor);
+            }
+
             try {
-                $saved = Craft::$app->getElements()->saveElement($entry);
-            } catch (Throwable $e) {
-                $warnings[] = "Could not create the “{$credit->name}” person entry: {$e->getMessage()}";
+                $saved = LinkRecord::saveEntry($entry, $credit->personId, LinkRecord::TYPE_PERSON, $link);
+            } catch (Throwable) {
+                $warnings[] = "Could not create the “{$credit->name}” person entry.";
                 return null;
             }
 
             if (!$saved) {
-                $warnings[] = "Could not create the “{$credit->name}” person entry: " .
-                    implode('; ', $this->flattenErrors($entry->getErrors()));
+                $warnings[] = "Could not create the “{$credit->name}” person entry. Validation failed.";
                 return null;
             }
 
             if ($collision) {
+                ImportFailure::report('person', 'name-collision', $credit->personId);
                 $warnings[] = "Created a second “{$credit->name}” entry: an entry with that title already " .
                     'existed but was not linked to this TMDB person, and two different people can share a name. ' .
                     'Check which one the site should use.';
-            }
-
-            if (!LinkRecord::write($credit->personId, (int)$entry->id, LinkRecord::TYPE_PERSON, $siteId, $link)) {
-                $warnings[] = "Created the “{$credit->name}” person entry but could not record its link; " .
-                    're-import may duplicate it.';
             }
 
             // Wrapped separately from the create/save above: without this, a
@@ -235,13 +288,13 @@ class PersonRelationService extends Component
             // still existed in the CP.
             try {
                 $this->applyHeadshot($entry, $credit, $settings, $siteId, $warnings);
-            } catch (Throwable $e) {
-                $warnings[] = "Could not set the headshot for “{$credit->name}”: {$e->getMessage()}";
+            } catch (Throwable) {
+                $warnings[] = "Could not set the headshot for “{$credit->name}”.";
             }
 
             return (int)$entry->id;
-        } catch (Throwable $e) {
-            $warnings[] = "Could not resolve the “{$credit->name}” credit: {$e->getMessage()}";
+        } catch (Throwable) {
+            $warnings[] = "Could not resolve the “{$credit->name}” credit.";
             return null;
         }
     }
@@ -293,7 +346,12 @@ class PersonRelationService extends Component
             return;
         }
 
-        $assetId = (new AssetImportService())->relate(
+        if ($this->actor && !ImportAccess::writable($entry, $this->actor)) {
+            $warnings[] = 'You cannot change this person’s headshot.';
+            return;
+        }
+
+        $assetId = (new AssetImportService(['actor' => $this->actor, 'budget' => $this->budget]))->relate(
             $entry,
             $field,
             $credit->personId,
@@ -314,8 +372,7 @@ class PersonRelationService extends Component
         }
 
         if (!$this->saveHeadshotRelation($entry, $settings->personImageFieldHandle, $assetId)) {
-            $warnings[] = "Saved the headshot for “{$credit->name}” but could not relate it: " .
-                implode('; ', $this->flattenErrors($entry->getErrors()));
+            $warnings[] = "Saved the headshot for “{$credit->name}” but could not relate it. Validation failed.";
         }
     }
 

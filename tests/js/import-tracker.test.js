@@ -117,6 +117,21 @@ describe('shared import tracker', () => {
         delete window.MovieImporterImportTracker;
     });
 
+    it.each([1, 10, 50])('polls %i simultaneously due attempts with one request', async (count) => {
+        const items = Array.from({ length: count }, (_, index) => ({
+            tmdbId: 200 + index, jobId: 'operation-' + index,
+        }));
+        for (const item of items) {
+            tracker.watch(requestFor(item.tmdbId, vi.fn(), { jobId: item.jobId }));
+        }
+        const result = Object.fromEntries(items.map(({ tmdbId }) => [tmdbId, { state: 'failed' }]));
+        const poll = await nextStatusTick(result);
+        expect(poll.options.data.items).toEqual(items);
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(statuses).toHaveLength(1);
+        expect(imports).toHaveLength(0);
+    });
+
     it('submits one job and resolves two subscribers for the same TMDB id', async () => {
         const first = vi.fn();
         const second = vi.fn();
@@ -146,10 +161,12 @@ describe('shared import tracker', () => {
     });
 
     it('forwards explicit re-import consent to the import action', () => {
-        void tracker.submit(requestFor(550, vi.fn(), { reimport: true }));
+        void tracker.submit(requestFor(550, vi.fn(), { reimport: true, primarySiteId: '7', review: 'confirmed' }));
 
         expect(imports[0].options.data).toEqual({
             reimport: true,
+            review: 'confirmed',
+            primarySiteId: '7',
             title: 'Movie 550',
             tmdbId: 550,
         });
@@ -227,6 +244,30 @@ describe('shared import tracker', () => {
         expect(second).toHaveBeenCalledOnce();
     });
 
+    it('reschedules when the browser fires a poll timer just before its deadline', async () => {
+        const time = vi.spyOn(window.performance, 'now');
+        const onResolve = vi.fn();
+        try {
+            tracker.watch(requestFor(550, onResolve, { jobId: 'operation' }));
+            time.mockReturnValueOnce(1199.75);
+            await vi.advanceTimersByTimeAsync(1202);
+            expect(statuses).toHaveLength(1);
+            statuses[0].request.resolve({ data: { statuses: { 550: { state: 'imported' } } } });
+            await flushPromises();
+            expect(onResolve).toHaveBeenCalledOnce();
+            expect(imports).toHaveLength(0);
+        } finally {
+            time.mockRestore();
+        }
+    });
+
+    it('retains the remaining delay for a temporarily unavailable movie', async () => {
+        const done = vi.fn();
+        tracker.watch(requestFor(550, done, { jobId: 'pending' }));
+        await nextStatusTick({ 550: { state: 'failed', reason: 'unavailable', retryAfter: 80 } });
+        expect(done).toHaveBeenCalledWith(expect.objectContaining({ reason: 'unavailable', retryAfter: 80 }));
+    });
+
     it('keeps an import pending when a status request fails', async () => {
         const onResolve = vi.fn();
         tracker.watch(requestFor(550, onResolve, { jobId: 17 }));
@@ -293,4 +334,34 @@ describe('shared import tracker', () => {
         expect(window.Craft.cp.announce).toHaveBeenCalledTimes(2);
         expect(announcedAt[1] - announcedAt[0]).toBeGreaterThanOrEqual(800);
     });
+    it('delivers a live announcement on early Craft 5 without the CP helper', () => {
+        delete window.Craft.cp.announce;
+        tracker.announce({ isConnected: () => true, message: 'Import complete' });
+        expect(document.querySelector('[role="status"]').textContent).toBe('Import complete');
+    });
+    it('passes the reviewed version and the new version after completion', async () => {
+        const done = vi.fn();
+        void tracker.submit(requestFor(42, done, { reimport: true, review: 'first' }));
+        expect(imports[0].options.data.review).toBe('first');
+        resolveImport('token');
+        await flushPromises();
+        await nextStatusTick({ 42: { state: 'imported', review: 'next', reason: 'warnings' } });
+        expect(done.mock.calls[0][0]).toMatchObject({ review: 'next', reason: 'warnings' });
+    });
+
+    it('keeps two attempts for the same film distinct when rechecking status', async () => {
+        const first = vi.fn();
+        const second = vi.fn();
+        tracker.watch(requestFor(550, first, { jobId: 'earlier' }));
+        const older = await beginNextStatusTick();
+        tracker.watch(requestFor(550, second, { jobId: 'latest' }));
+        older.request.resolve({ data: { statuses: { 550: { state: 'failed' } } } });
+        await flushPromises();
+        expect(first).toHaveBeenCalledOnce();
+        expect(second).not.toHaveBeenCalled();
+        const newer = await nextStatusTick({ 550: { state: 'imported' } });
+        expect(newer.options.data.items).toEqual([{ tmdbId: 550, jobId: 'latest' }]);
+        expect(second).toHaveBeenCalledWith(expect.objectContaining({ state: 'imported', jobId: 'latest' }));
+    });
+
 });

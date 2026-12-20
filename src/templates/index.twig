@@ -18,6 +18,10 @@
            bare in the content area (see settings/plugins/index.twig). #}
         {% include "movie-importer/_unavailable" %}
     {% endif %}
+    {% if recentImports ?? [] %}
+        {% include "movie-importer/_recent" %}
+    {% endif %}
+    {% include "movie-importer/_credits" %}
 {% endblock %}
 
 {% css %}

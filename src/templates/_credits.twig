@@ -1,0 +1,8 @@
+{# TMDB approved Alt short (blue), distributed unchanged. #}
+<p class="light mi-measure">
+    <strong>{{ "Credits"|t('movie-importer') }}</strong>
+    <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">
+        <img src="data:image/svg+xml;base64,{{ source('movie-importer/_tmdb-logo.svg')|base64_encode }}" alt="TMDB" width="90">
+    </a>
+    {{ "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."|t('movie-importer') }}
+</p>

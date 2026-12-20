@@ -35,10 +35,10 @@
     }
 
     function pruneDetached() {
-        active.forEach(function (entry, tmdbId) {
+        active.forEach(function (entry, key) {
             pruneSubscribers(entry);
             if (entry.subscribers.size === 0) {
-                active.delete(tmdbId);
+                active.delete(key);
             }
         });
 
@@ -64,12 +64,12 @@
         });
 
         if (soonest !== Infinity) {
-            pollTimer = window.setTimeout(tick, Math.max(0, soonest - nowMs()));
+            pollTimer = window.setTimeout(tick, Math.max(1, Math.ceil(soonest - nowMs())));
         }
     }
 
     function resolveEntry(entry, outcome) {
-        active.delete(entry.tmdbId);
+        active.delete(entry.key);
         pruneSubscribers(entry);
         entry.subscribers.forEach(function (subscriber) {
             if (typeof subscriber.onResolve === 'function') {
@@ -97,16 +97,25 @@
         pollTimer = null;
         pruneDetached();
 
-        const items = [];
+        // The API indexes a batch by film. Poll different attempts for
+        // the same film in separate batches and keep the original object.
+        const batch = new Map();
         const tickAt = nowMs();
         active.forEach(function (entry) {
             if (entry.dueAt !== null && entry.dueAt <= tickAt) {
-                items.push({ tmdbId: entry.tmdbId, jobId: entry.jobId });
+                if (batch.has(entry.tmdbId) || batch.size >= 50) {
+                    return;
+                }
+                batch.set(entry.tmdbId, entry);
                 entry.dueAt = null;
             }
         });
 
+        const items = Array.from(batch.values(), ({ tmdbId, jobId }) => ({ tmdbId, jobId }));
         if (items.length === 0) {
+            // Browser timers can fire a fraction of a millisecond early.
+            // Keep waiting for the deadline, or polling stalls permanently.
+            reschedule();
             return;
         }
 
@@ -115,8 +124,8 @@
             const now = nowMs();
 
             items.forEach(function (item) {
-                const entry = active.get(item.tmdbId);
-                if (!entry) {
+                const entry = batch.get(item.tmdbId);
+                if (active.get(entry.key) !== entry) {
                     return;
                 }
 
@@ -131,6 +140,9 @@
                 resolveEntry(entry, {
                     state: state,
                     error: status.error || null,
+                    ...(status.review ? { review: status.review } : {}),
+                    ...(status.reason ? { reason: status.reason } : {}),
+                    ...(status.retryAfter ? { retryAfter: status.retryAfter } : {}),
                     editUrl: status.editUrl || null,
                     jobId: entry.jobId,
                 });
@@ -141,8 +153,8 @@
             const now = nowMs();
 
             items.forEach(function (item) {
-                const entry = active.get(item.tmdbId);
-                if (entry) {
+                const entry = batch.get(item.tmdbId);
+                if (active.get(entry.key) === entry) {
                     advance(entry, now);
                 }
             });
@@ -172,7 +184,8 @@
 
     function watch(options) {
         const subscriber = subscriberFrom(options);
-        const existing = active.get(options.tmdbId);
+        const key = 'watch:' + options.tmdbId + ':' + options.jobId;
+        const existing = active.get(key);
 
         if (existing) {
             existing.subscribers.add(subscriber);
@@ -180,6 +193,7 @@
         }
 
         const entry = {
+            key: key,
             tmdbId: options.tmdbId,
             jobId: options.jobId,
             subscribers: new Set([subscriber]),
@@ -188,13 +202,14 @@
             dueAt: null,
             submitPromise: null,
         };
-        active.set(entry.tmdbId, entry);
+        active.set(key, entry);
         start(entry);
     }
 
     function submit(options) {
         const subscriber = subscriberFrom(options);
-        const existing = active.get(options.tmdbId);
+        const key = JSON.stringify([options.tmdbId, options.primarySiteId, options.reimport === true, options.review]);
+        const existing = active.get(key);
 
         if (existing) {
             existing.subscribers.add(subscriber);
@@ -205,6 +220,7 @@
         }
 
         const entry = {
+            key: key,
             tmdbId: options.tmdbId,
             jobId: null,
             subscribers: new Set([subscriber]),
@@ -213,11 +229,13 @@
             dueAt: null,
             submitPromise: null,
         };
-        active.set(entry.tmdbId, entry);
+        active.set(key, entry);
 
         entry.submitPromise = Craft.sendActionRequest('POST', 'movie-importer/import', {
             data: {
                 reimport: options.reimport === true,
+                ...(options.primarySiteId ? { primarySiteId: options.primarySiteId } : {}),
+                ...(options.review ? { review: options.review } : {}),
                 tmdbId: options.tmdbId,
                 title: options.title,
             },
@@ -238,7 +256,9 @@
             }
             start(entry);
         }).catch(function (error) {
-            active.delete(entry.tmdbId);
+            if (active.get(entry.key) === entry) {
+                active.delete(entry.key);
+            }
             pruneSubscribers(entry);
             entry.subscribers.forEach(function (current) {
                 if (typeof current.onSubmitError === 'function') {
@@ -252,6 +272,24 @@
         return entry.submitPromise;
     }
 
+    function announceNow(message) {
+        if (typeof Craft.cp.announce === 'function') {
+            Craft.cp.announce(message);
+            return;
+        }
+
+        // Craft 5.0–5.3 have no cp.announce helper.
+        let region = document.querySelector('[data-mi-live]');
+        if (!region) {
+            region = document.createElement('div');
+            region.dataset.miLive = '';
+            region.className = 'visually-hidden';
+            region.setAttribute('role', 'status');
+            document.body.appendChild(region);
+        }
+        region.textContent = message;
+    }
+
     function announce(options) {
         const now = nowMs();
         const slot = Math.max(now, nextAnnounceSlot);
@@ -260,7 +298,7 @@
 
         if (delay === 0) {
             if (options.isConnected()) {
-                Craft.cp.announce(options.message);
+                announceNow(options.message);
             }
             return;
         }
@@ -272,7 +310,7 @@
         announcement.timerId = window.setTimeout(function () {
             pendingAnnouncements.delete(announcement);
             if (announcement.isConnected()) {
-                Craft.cp.announce(options.message);
+                announceNow(options.message);
             }
         }, delay);
         pendingAnnouncements.add(announcement);

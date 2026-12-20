@@ -10,6 +10,8 @@ use craft\models\EntryType;
 use craft\web\UrlManager;
 use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\Settings;
+use tinch\movieimporter\services\ImportAccess;
+use tinch\movieimporter\services\ImportFailure;
 use tinch\movieimporter\services\ImportMappingPolicy;
 use tinch\movieimporter\services\ImportService;
 use tinch\movieimporter\services\MappingOptionsBuilder;
@@ -23,7 +25,7 @@ class Plugin extends BasePlugin
 {
     public static Plugin $plugin;
 
-    public string $schemaVersion = '1.0.0';
+    public string $schemaVersion = '1.1.1';
     public bool $hasCpSettings = true;
     public bool $hasCpSection = true;
 
@@ -75,8 +77,13 @@ class Plugin extends BasePlugin
     {
         return $this->tmdb ??= new TmdbClient(
             Craft::createGuzzleClient(),
-            $this->getSettings()->getResolvedApiKey(),
+            fn(): string => $this->getSettings()->getResolvedApiKey(),
         );
+    }
+
+    public function beginImageOperation(): void
+    {
+        $this->tmdbConfig?->reset();
     }
 
     public function getTmdbConfig(): TmdbConfig
@@ -95,7 +102,7 @@ class Plugin extends BasePlugin
         // worker on the socket for the OS default. Craft::createGuzzleClient()
         // sets no timeout of its own.
         return $this->imageDownloader ??= new ImageDownloader(
-            Craft::createGuzzleClient(['timeout' => 15, 'connect_timeout' => 5]),
+            Craft::createGuzzleClient(['timeout' => ImageDownloader::TIMEOUT, 'connect_timeout' => 5]),
         );
     }
 
@@ -106,6 +113,7 @@ class Plugin extends BasePlugin
 
     protected function settingsHtml(): ?string
     {
+        $this->beginImageOperation();
         // What to fall back to is TmdbConfig's to know; when to fall back is
         // this method's, because only it knows an unreachable TMDB must still
         // render a usable settings screen.
@@ -127,28 +135,30 @@ class Plugin extends BasePlugin
             $imageSizes[$group] = TmdbConfig::fallbackSizes($group);
         }
 
-        // One try around the whole loop, not one per type: TmdbConfig::config()
-        // memoizes only on success, so per-type catches would fire one failed
-        // HTTP request per image type where this fires one in total — on the
-        // screen whose whole point is to stay usable when TMDB is unreachable.
-        //
-        // Captured, not swallowed. Keeping the fallbacks is right; saying
-        // nothing about them is not. They are visually identical to live
-        // values, so a typo'd env var name saved cleanly and only surfaced
-        // later as an editor's failed import. This is the one place on the
-        // screen that can know, so it reports.
-        $tmdbError = null;
+        $settings = $this->getSettings()->resolved();
+        $overrides = Craft::$app->getConfig()->getConfigFromFile('movie-importer');
+        $overrideKeys = array_keys(array_intersect_key($overrides, $settings->getAttributes()));
 
-        try {
-            foreach ($sizeGroups as $group) {
-                $imageSizes[$group] = $this->getTmdbConfig()->sizes($group) ?: $imageSizes[$group];
+        // Image sizes are shared across credentials. A cache hit says nothing about auth.
+        $tmdbError = null;
+        if ($settings->getResolvedApiKey() === '') {
+            $tmdbError = Craft::t('movie-importer', 'The TMDB API key is missing in this environment. Check the environment variable.');
+        } else {
+            try {
+                foreach ($sizeGroups as $group) {
+                    $imageSizes[$group] = $this->getTmdbConfig()->sizes($group) ?: $imageSizes[$group];
+                }
+            } catch (\Throwable $e) {
+                $reason = ImportFailure::reason($e);
+                ImportFailure::report('settings', $reason);
+                $tmdbError = ImportFailure::message($reason);
             }
-        } catch (\Throwable $e) {
-            // Keep the fallbacks assigned above, and report the cause.
-            $tmdbError = $e->getMessage();
         }
 
-        $settings = $this->getSettings();
+        // Never repopulate the form with a literal key from a file or rejected POST.
+        if (!$settings->hasApiKeyReference()) {
+            $settings->apiKey = '';
+        }
 
         // One policy, shared. The builder consults it for every row and the
         // template consults it for the headshot cascade; it is a stateless set
@@ -162,8 +172,10 @@ class Plugin extends BasePlugin
 
         return Craft::$app->getView()->renderTemplate('movie-importer/settings', [
             'settings' => $settings,
+            'siteWarnings' => ImportAccess::siteWarnings($settings),
             'policy' => $policy,
             'tmdbError' => $tmdbError,
+            'overrideKeys' => $overrideKeys,
             'imageSizes' => $imageSizes,
             'mappingTables' => $targetType !== null
                 ? $builder->tablesForEntryType($targetType, $settings)

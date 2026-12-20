@@ -35,7 +35,7 @@ final class FakeImages
      * import can download three images, and the dedup test relies on an EMPTY
      * queue throwing when the code asks for a download it should not have made.
      */
-    public static function inject(Response ...$responses): void
+    public static function inject(Response|callable ...$responses): void
     {
         // Reset per call, not per test, so a test that injects twice (e.g. the
         // dedup re-import) can still isolate the second batch of requests.
@@ -92,23 +92,18 @@ final class FakeImages
         return new Response(200, ['Content-Type' => 'image/png'], self::png());
     }
 
-    /**
-     * Asset FILES do not roll back with the per-test DB transaction — only the
-     * element rows do. Call this in beforeEach AS WELL AS afterEach:
-     * ImportService sets avoidFilenameConflicts, so a single file left behind by
-     * an interrupted run turns the next asset into "…-poster_1.png" and breaks
-     * the filename assertion. Self-healing beats correct-only-on-a-clean-run.
-     */
-    public static function wipeUploads(): void
+    /** @return list<string> */
+    public static function snapshot(): array
     {
-        $dir = Seeder::uploadsPath();
-        if (!is_dir($dir)) {
-            return;
-        }
+        return glob(Seeder::uploadsPath() . '/tmdb-*.png') ?: [];
+    }
 
-        foreach (glob($dir . '/*') ?: [] as $path) {
-            if (is_file($path)) {
-                @unlink($path);
+    /** Remove only our newly-created pixel fixtures, never a volume's other files. */
+    public static function removeNewFixtures(array $before): void
+    {
+        foreach (array_diff(self::snapshot(), $before) as $path) {
+            if (is_file($path) && !is_link($path) && file_get_contents($path) === self::png()) {
+                unlink($path);
             }
         }
     }

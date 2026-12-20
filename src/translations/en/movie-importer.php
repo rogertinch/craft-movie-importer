@@ -1,6 +1,66 @@
 <?php
 
 return [
+    '{count, plural, =1{# re-import will update an existing entry.} other{# re-imports will update existing entries.}} Changes to live movies can appear immediately.' => '{count, plural, =1{# re-import will update an existing entry.} other{# re-imports will update existing entries.}} Changes to live movies can appear immediately.',
+    'Re-import and overwrite the title and mapped values' => 'Re-import and overwrite the title and mapped values',
+    'Re-import {title} and overwrite its title and mapped values' => 'Re-import {title} and overwrite its title and mapped values',
+    'Re-import replaces the title and mapped values. Changes to live movies can appear immediately.' => 'Re-import replaces the title and mapped values. Changes to live movies can appear immediately.',
+    'Re-import {title}' => 'Re-import {title}',
+    'Re-import replaces the title and mapped values in place, including on live entries. Missing values are skipped. Genres and credits are added. Existing linked files are reused.' => 'Re-import replaces the title and mapped values in place, including on live entries. Missing values are skipped. Genres and credits are added. Existing linked files are reused.',
+    'New movies start disabled. Any new people and genres start enabled. Mapped photos can replace manual headshots.' => 'New movies start disabled. Any new people and genres start enabled. Mapped photos can replace manual headshots.',
+    'Choose an Assets field on the person entry type. Importing a credit can replace a manually selected headshot, even on an existing person. Leave on “—” to keep manual photos.' => 'Choose an Assets field on the person entry type. Importing a credit can replace a manually selected headshot, even on an existing person. Leave on “—” to keep manual photos.',
+    'Choose a TMDB value for each field you want to update. Re-import updates the existing entry, including its title and mapped values. Missing values are skipped. Existing linked files are reused. Genres and credits are added without removing manual relations. Leave a field on “—” to keep it untouched.' => 'Choose a TMDB value for each field you want to update. Re-import updates the existing entry, including its title and mapped values. Missing values are skipped. Existing linked files are reused. Genres and credits are added without removing manual relations. Leave a field on “—” to keep it untouched.',
+    '{count} no longer found on TMDB.' => '{count} no longer found on TMDB.',
+    '{count} unconfirmed.' => '{count} unconfirmed.',
+    '{count} imported.' => '{count} imported.',
+    '{count} queued or importing.' => '{count} queued or importing.',
+    '{count} submitting.' => '{count} submitting.',
+    'Image sizes do not verify your API key. They may be cached for a day. After saving, search for a movie to test the connection.' => 'Image sizes do not verify your API key. They may be cached for a day. After saving, search for a movie to test the connection.',
+    'Using default image sizes.' => 'Using default image sizes.',
+    'The TMDB API key is missing in this environment. Check the environment variable.' => 'The TMDB API key is missing in this environment. Check the environment variable.',
+    'Settings in config/movie-importer.php take precedence here. Change these in the file to update this environment.' => 'Settings in config/movie-importer.php take precedence here. Change these in the file to update this environment.',
+    'Submission could not be confirmed. Check recent imports before retrying.' => 'Submission could not be confirmed. Check recent imports before retrying.',
+    'The movie could not be queued.' => 'The movie could not be queued.',
+    'The entry has changed. Search again before re-importing.' => 'The entry has changed. Search again before re-importing.',
+    'The original entry is unavailable. Search again before importing.' => 'The original entry is unavailable. Search again before importing.',
+    'This movie is already imported. Select re-import to overwrite it.' => 'This movie is already imported. Select re-import to overwrite it.',
+    'This destination is unavailable or you cannot save this entry.' => 'This destination is unavailable or you cannot save this entry.',
+    'The movie title must be text.' => 'The movie title must be text.',
+    'Entry validation failed. Check the field mappings.' => 'Entry validation failed. Check the field mappings.',
+    'The movie could not be saved. Check the import logs.' => 'The movie could not be saved. Check the import logs.',
+    'A four-digit release year is required.' => 'A four-digit release year is required.',
+    'Enter a movie title of up to 150 characters.' => 'Enter a movie title of up to 150 characters.',
+    'Paste no more than 10,000 characters at a time.' => 'Paste no more than 10,000 characters at a time.',
+    'A valid TMDB ID is required.' => 'A valid TMDB ID is required.',
+    'Pasted movies must be text.' => 'Pasted movies must be text.',
+    'TMDB is unavailable or returned an invalid response. Please try again.' => 'TMDB is unavailable or returned an invalid response. Please try again.',
+    'TMDB has no record for this movie ID.' => 'TMDB has no record for this movie ID.',
+    'TMDB is busy. Wait {seconds} seconds, then search again.'
+        => 'TMDB is busy. Wait {seconds} seconds, then search again.',
+    'Importing movie from TMDB'
+        => 'Importing movie from TMDB',
+    'TMDB returned invalid movie details. Check the movie ID before submitting again.'
+        => 'TMDB returned invalid movie details. Check the movie ID before submitting again.',
+    'TMDB asked us to slow down. Try again later.' => 'TMDB asked us to slow down. Try again later.',
+    'Ask an administrator to check the TMDB API key.' => 'Ask an administrator to check the TMDB API key.',
+    'Genres will be skipped. Choose a genre section available on the primary site.' => 'Genres will be skipped. Choose a genre section available on the primary site.',
+    'Credits will be skipped. Choose a people section available on the primary site.' => 'Credits will be skipped. Choose a people section available on the primary site.',
+    'Your recent imports' => 'Your recent imports',
+    'Latest result per movie from your last 50 submissions in the past seven days. Reload the page to check again.' => 'Latest result per movie from your last 50 submissions in the past seven days. Reload the page to check again.',
+    'Movie' => 'Movie',
+    'Submitted' => 'Submitted',
+    'Awaiting completion' => 'Awaiting completion',
+    'Completion unconfirmed' => 'Completion unconfirmed',
+    'The primary site changed. Reload the page before importing.' => 'The primary site changed. Reload the page before importing.',
+    'The worker stopped reporting. Check the entry before submitting a new import.' => 'The worker stopped reporting. Check the entry before submitting a new import.',
+    'Import approval expired. Review the movie again.' => 'Import approval expired. Review the movie again.',
+    'This linked entry is unavailable for re-import.' => 'This linked entry is unavailable for re-import.',
+    'Saved with warnings. Review the entry and ask an administrator to check the logs.' => 'Saved with warnings. Review the entry and ask an administrator to check the logs.',
+    'Completion is unconfirmed. Check again before resubmitting.' => 'Completion is unconfirmed. Check again before resubmitting.',
+    'The entry, settings or permissions changed. Review the movie again.' => 'The entry, settings or permissions changed. Review the movie again.',
+    'Credits' => 'Credits',
+    'This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.' => 'This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.',
+    'Imports go to {site}, the primary site.' => 'Imports go to {site}, the primary site.',
     'New Movie Import entry' => 'New Movie Import entry',
     'TMDB API key' => 'TMDB API key',
     'Set this to an environment variable such as $TMDB_API_KEY.' => 'Set this to an environment variable such as $TMDB_API_KEY.',
@@ -9,8 +69,6 @@ return [
     'Save to load this entry type’s fields. The mapping below still describes the saved entry type, so it has been turned off until you save.'
         => 'Save to load this entry type’s fields. The mapping below still describes the saved entry type, so it has been turned off until you save.',
     'Import mapping' => 'Import mapping',
-    'Each row below is one of your fields — choose which TMDB value it receives. A field mapped to a value or an image is refreshed from TMDB on every import, overwriting what is there. A field mapped to genres or credits instead adds relations without removing ones you added by hand. A field left on “—” is never touched.'
-        => 'Each row below is one of your fields — choose which TMDB value it receives. A field mapped to a value or an image is refreshed from TMDB on every import, overwriting what is there. A field mapped to genres or credits instead adds relations without removing ones you added by hand. A field left on “—” is never touched.',
     'Select a section to configure import mapping.' => 'Select a section to configure import mapping.',
     'Select an entry type to configure import mapping.' => 'Select an entry type to configure import mapping.',
     'The saved entry type no longer exists in this section. Choose an entry type above to configure import mapping.'
@@ -94,8 +152,6 @@ return [
     'How many people each field receives. Applied per role, after duplicates are removed — a film’s crew runs to hundreds of credits, so this is what keeps an import to the names worth showing.'
         => 'How many people each field receives. Applied per role, after duplicates are removed — a film’s crew runs to hundreds of credits, so this is what keeps an import to the names worth showing.',
     'Headshot field' => 'Headshot field',
-    'The Assets field on the person entry type that receives their TMDB headshot. Leave on “—” to import people without photos.'
-        => 'The Assets field on the person entry type that receives their TMDB headshot. Leave on “—” to import people without photos.',
     'This entry type has no Assets fields. Add one to import headshots.'
         => 'This entry type has no Assets fields. Add one to import headshots.',
     'Headshot size' => 'Headshot size',
@@ -154,7 +210,6 @@ return [
     'Go to settings' => 'Go to settings',
     'Find a movie' => 'Find a movie',
     'Type at least two characters to search.' => 'Type at least two characters to search.',
-    'Imports are queued and land as disabled entries for you to review.' => 'Imports are queued and land as disabled entries for you to review.',
     'Open Entries' => 'Open Entries',
     'Search' => 'Search',
     'Bulk import' => 'Bulk import',
@@ -168,8 +223,8 @@ return [
     'Edit pasted list' => 'Edit pasted list',
     'Import ready movies' => 'Import ready movies',
     'Action' => 'Action',
-    'All {count, plural, =1{# movie was queued. You can leave this page while Craft processes it.} other{# movies were queued. You can leave this page while Craft processes them.}}'
-        => 'All {count, plural, =1{# movie was queued. You can leave this page while Craft processes it.} other{# movies were queued. You can leave this page while Craft processes them.}}',
+    '{count, plural, =1{# movie was queued. You can leave this page while Craft processes it.} other{All # movies were queued. You can leave this page while Craft processes them.}}'
+        => '{count, plural, =1{# movie was queued. You can leave this page while Craft processes it.} other{All # movies were queued. You can leave this page while Craft processes them.}}',
     'Already imported' => 'Already imported',
     'Check status' => 'Check status',
     'Check status for {title}' => 'Check status for {title}',
@@ -199,8 +254,6 @@ return [
         => 'Queueing {count, plural, =1{# movie} other{# movies}}—keep this page open.',
     'Ready' => 'Ready',
     'Re-import' => 'Re-import',
-    'Re-import and overwrite mapped fields' => 'Re-import and overwrite mapped fields',
-    'Re-import {title}: mapped fields will be overwritten.' => 'Re-import {title}: mapped fields will be overwritten.',
     'Resolving' => 'Resolving',
     'Retry' => 'Retry',
     'Retry import' => 'Retry import',
@@ -227,8 +280,6 @@ return [
         => '{ready, plural, =1{# ready} other{# ready}}, {needsMatch, plural, =1{# needs a match} other{# need a match}}, {invalid, plural, =1{# invalid} other{# invalid}}.',
     '{title}: {state}' => '{title}: {state}',
     '{count} of {limit} movies' => '{count} of {limit} movies',
-    '{count, plural, =1{# re-import will overwrite mapped fields in the existing entry.} other{# re-imports will overwrite mapped fields in existing entries.}}'
-        => '{count, plural, =1{# re-import will overwrite mapped fields in the existing entry.} other{# re-imports will overwrite mapped fields in existing entries.}}',
     '{total} total: {ready} ready, {needsReview, plural, =1{# needs review} other{# need review}}, {excluded} excluded, {resolving} resolving, {failed} failed.'
         => '{total} total: {ready} ready, {needsReview, plural, =1{# needs review} other{# need review}}, {excluded} excluded, {resolving} resolving, {failed} failed.',
 
@@ -253,8 +304,6 @@ return [
         => 'The “{field}” field is mapped to genres, but no Genre entry type is set — nothing will be imported into it. Choose one under Related entry destinations.',
     'The “{field}” field is mapped to a credit role, but no Person entry type is set — nothing will be imported into it. Choose one under Related entry destinations.'
         => 'The “{field}” field is mapped to a credit role, but no Person entry type is set — nothing will be imported into it. Choose one under Related entry destinations.',
-    'Couldn’t reach TMDB with this key, so the image sizes below are defaults rather than TMDB’s own list. Check that the environment variable is set in this environment. ({error})'
-        => 'Couldn’t reach TMDB with this key, so the image sizes below are defaults rather than TMDB’s own list. Check that the environment variable is set in this environment. ({error})',
     'Fields that can’t receive TMDB values' => 'Fields that can’t receive TMDB values',
     'Genre and people destinations' => 'Genre and people destinations',
     'Genre and people destinations — not needed until a field is mapped to a relation'

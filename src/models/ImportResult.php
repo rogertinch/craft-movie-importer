@@ -17,6 +17,8 @@ final class ImportResult
         public readonly ?int $elementId = null,
         public readonly array $warnings = [],
         public readonly ?string $error = null,
+        public readonly ?string $reason = null,
+        public readonly ?int $retryAfter = null,
     ) {
     }
 
@@ -32,12 +34,12 @@ final class ImportResult
 
     public static function notFound(int $tmdbId): self
     {
-        return new self(self::STATUS_NOT_FOUND, null, [], "TMDB has no movie with ID {$tmdbId}.");
+        return new self(self::STATUS_NOT_FOUND, null, [], "TMDB has no movie with ID {$tmdbId}.", 'not-found');
     }
 
-    public static function failed(string $error): self
+    public static function failed(string $error, ?string $reason = null, ?int $retryAfter = null): self
     {
-        return new self(self::STATUS_FAILED, null, [], $error);
+        return new self(self::STATUS_FAILED, null, [], $error, $reason, $retryAfter);
     }
 
     public function isSuccess(): bool

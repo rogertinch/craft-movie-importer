@@ -98,6 +98,22 @@ final class Seeder
      */
     public const TWO_TAB_TYPE = 'mitest_twotab';
 
+    /**
+     * Craft 5.10 can violate elements.revisionId when PostgreSQL cascades both
+     * revisions and canonicalId on a single hard delete, even without a link.
+     * Isolate the plugin FK tests by removing these synthetic revisions first.
+     */
+    public static function prepareHardDelete(int $id): void
+    {
+        if (Craft::$app->getDb()->getIsPgsql()) {
+            foreach (Entry::find()->revisionOf($id)->status(null)->all() as $revision) {
+                if (!Craft::$app->getElements()->deleteElement($revision, true)) {
+                    throw new \RuntimeException('Could not remove the test revision.');
+                }
+            }
+        }
+    }
+
     public static function run(): void
     {
         // Genres section first: the movies genre fields reference it by uid.

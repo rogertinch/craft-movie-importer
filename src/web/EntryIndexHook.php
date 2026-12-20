@@ -3,6 +3,7 @@
 namespace tinch\movieimporter\web;
 
 use Craft;
+use tinch\movieimporter\services\ImportAccess;
 use craft\elements\Entry;
 use craft\models\Section;
 use craft\web\View;
@@ -74,6 +75,7 @@ class EntryIndexHook
         $view->registerHtml(
             $view->renderTemplate('movie-importer/_index-slideout', [
                 'sectionHandle' => $section->handle,
+                'siteWarnings' => ImportAccess::siteWarnings(Plugin::$plugin->getSettings()->resolved()),
             ], View::TEMPLATE_MODE_CP),
             View::POS_END,
         );
@@ -110,7 +112,7 @@ class EntryIndexHook
             return null;
         }
 
-        $sectionId = Plugin::$plugin->getSettings()->defaultSectionId;
+        $sectionId = Plugin::$plugin->getSettings()->resolved()->defaultSectionId;
 
         if ($sectionId === null) {
             return null;
@@ -125,7 +127,7 @@ class EntryIndexHook
         // The same gate BaseController applies to every endpoint. A button that
         // leads to a 403 is a worse way to tell someone they lack permission
         // than not offering it.
-        if (!Craft::$app->getUser()->checkPermission("saveEntries:{$section->uid}")) {
+        if (!ImportAccess::allowed(Craft::$app->getUser()->getIdentity(), $section)) {
             return null;
         }
 

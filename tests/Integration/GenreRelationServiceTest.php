@@ -1,6 +1,5 @@
 <?php
 
-use Craft;
 use craft\elements\Entry;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\records\LinkRecord;
@@ -131,4 +130,15 @@ it('warns instead of creating when the configured genre section no longer exists
     $res = (new GenreRelationService())->resolveIds(gr_movie([GR_ACTION => 'Action']), $s, gr_siteId());
     expect($res->ids)->toBe([]);
     expect($res->warnings)->not->toBe([]);
+});
+
+it('batches warm genre lookups and retains the requested order', function () {
+    $resolve = fn(array $genres) => (new GenreRelationService())->resolveIds(gr_movie($genres), gr_settings(), gr_siteId());
+    $genres = [GR_ACTION => 'First', GR_SCIFI => 'Second', GR_DRAMA => 'Third'];
+    $cold = $resolve($genres);
+    $profile = new tinch\movieimporter\tests\Integration\Support\QueryProfile();
+    $warm = $profile->measure(fn() => $resolve(array_reverse($genres, true)));
+    expect($warm->warnings)->toBe([])->and($warm->ids)->toHaveCount(3)->toBe(array_reverse($cold->ids))
+        ->and($profile->links)->toBe(1)->and($profile->reads)->toBeLessThanOrEqual(4)
+        ->and($profile->writes)->toBe(0);
 });

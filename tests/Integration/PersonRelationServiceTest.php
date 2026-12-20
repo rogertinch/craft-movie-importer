@@ -1,6 +1,5 @@
 <?php
 
-use Craft;
 use craft\elements\Asset;
 use craft\elements\Entry;
 use craft\models\Section;
@@ -26,18 +25,12 @@ const PR_BROKEN = 991006;
 const PR_HEADSHOT = 991007;
 const PR_HEADSHOT_HEAL = 991008;
 
-// This file's own beforeEach/afterEach, matching ImageImportTest's idiom:
-// asset FILES do not roll back with the per-test DB transaction, only the
-// element rows do, and ImportService/AssetImportService both set
-// avoidFilenameConflicts — so a file left behind by an interrupted headshot
-// test would rename the next one "…-profile_1.png" and break a filename
-// assertion. Harmless for the tests in this file that never touch images.
 beforeEach(function () {
-    FakeImages::wipeUploads();
+    $this->startingFiles = FakeImages::snapshot();
 });
 
 afterEach(function () {
-    FakeImages::wipeUploads();
+    FakeImages::removeNewFixtures($this->startingFiles);
 });
 
 function pr_settings(): Settings
@@ -60,11 +53,7 @@ function pr_settingsWithHeadshot(): Settings
 }
 
 /**
- * A PersonRelationService that counts calls to resolveOne(), the same idiom
- * StatusControllerTest uses on BaseController::linkedEntries() — there is no
- * query-log instrumentation available in this suite (see that test's own
- * comment for why), so a protected seam plus an anonymous subclass is the
- * reachable way to observe "was the DB round trip actually skipped".
+ * Count per-person decisions on the locked fallback path.
  */
 function pr_resolveOneCounting(): PersonRelationService
 {
@@ -290,6 +279,7 @@ it('recreates a person after the entry is hard-deleted', function () {
     $first = $svc->resolve(pr_movie(), $map, pr_settings(), pr_site())
         ->idsByHandle[Seeder::PEOPLE_DIRECTOR_FIELD][0];
 
+    Seeder::prepareHardDelete($first);
     Craft::$app->getElements()->deleteElementById($first, hardDelete: true);
 
     $second = $svc->resolve(pr_movie(), $map, pr_settings(), pr_site())
@@ -625,3 +615,30 @@ it('warns when the mapped headshot field is not an Assets field', function () {
     expect(implode(' ', $res->warnings))->toContain('mitest_not_a_field');
     expect($res->idsByHandle[Seeder::PEOPLE_DIRECTOR_FIELD])->toHaveCount(1);
 });
+
+it('batches warm people in credit order across roles with and without mapped profiles', function (bool $profiles) {
+    $settings = $profiles ? pr_settingsWithHeadshot() : pr_settings();
+    $rows = [];
+    for ($i = 0; $i < 11; $i++) {
+        $rows[] = ['id' => 973001 + $i, 'name' => "Test $i", 'profile_path' => "/$i.jpg", 'job' => 'Director'];
+    }
+    FakeTmdb::injectConfig();
+    FakeImages::inject(...array_map(fn() => FakeImages::pngResponse(), $rows));
+    $roles = ['actors' => 'cast', 'directors' => 'job:Director'];
+    $movie = MovieDetail::fromArray(['id' => 973101, 'title' => 'Test', 'credits' => [
+        'cast' => $rows, 'crew' => array_reverse(array_slice($rows, 0, 10)),
+    ]]);
+    $resolve = fn() => (new PersonRelationService(['actor' => craft\elements\User::find()->admin(true)->one()]))
+        ->resolve($movie, $roles, $settings, pr_site());
+    $cold = $resolve();
+    expect($cold->warnings)->toBe([])->and($cold->idsByHandle['actors'])->toHaveCount(10);
+    FakeImages::inject();
+    $profile = new tinch\movieimporter\tests\Integration\Support\QueryProfile();
+    $warm = $profile->measure($resolve);
+    expect($warm->warnings)->toBe([])
+        ->and($warm->idsByHandle)->toBe($cold->idsByHandle)
+        ->and($warm->idsByHandle['directors'])->toBe(array_reverse($warm->idsByHandle['actors']))
+        ->and($profile->links)->toBe($profiles ? 2 : 1)
+        ->and($profile->reads)->toBeLessThanOrEqual($profiles ? 12 : 6)
+        ->and($profile->writes)->toBe(0);
+})->with([false, true]);

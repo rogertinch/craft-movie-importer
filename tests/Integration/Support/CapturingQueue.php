@@ -13,6 +13,7 @@ final class CapturingQueue extends Queue
 {
     /** @var object[] */
     public array $pushed = [];
+    public int $statusCalls = 0;
 
     public function push($job)
     {
@@ -22,6 +23,7 @@ final class CapturingQueue extends Queue
 
     public function status($id)
     {
+        $this->statusCalls++;
         return self::STATUS_WAITING;
     }
 

@@ -21,3 +21,5 @@ uses()->in('Unit');
 // Integration/. Inert during a Unit run — no Integration files are loaded, so
 // this never boots Craft (see phpunit.xml vs phpunit.integration.xml).
 uses(\tinch\movieimporter\tests\Integration\Support\CraftTestCase::class)->in('Integration');
+
+dataset('invalid movie IDs', [[true], [550.0], [550.2], ['550x'], ['550e1'], ['0550'], ['550 '], ['2147483648'], ['-1'], [[550]]]);

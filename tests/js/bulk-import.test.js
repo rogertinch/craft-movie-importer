@@ -44,6 +44,7 @@ function fixture() {
                     <div data-mi-bulk-table></div>
                     <p class="hidden" data-mi-bulk-empty>No movies need your attention.</p>
                 </div>
+                <p id="test-rules" data-mi-import-rules>Import rules</p>
                 <p data-mi-bulk-reimport-warning></p>
                 <button type="button" disabled data-mi-bulk-import>Import ready movies</button>
             </div>
@@ -62,8 +63,8 @@ function formatMessage(message, params = {}) {
 
     if (message.startsWith('{count, plural, =1{# re-import')) {
         return params.count === 1
-            ? '1 re-import will overwrite mapped fields in the existing entry.'
-            : `${params.count} re-imports will overwrite mapped fields in existing entries.`;
+            ? '1 re-import will update an existing entry. Changes to live movies can appear immediately.'
+            : `${params.count} re-imports will update existing entries. Changes to live movies can appear immediately.`;
     }
 
     if (message.startsWith('{ready, plural,')) {
@@ -78,8 +79,10 @@ function formatMessage(message, params = {}) {
         return `Queueing ${params.count} ${params.count === 1 ? 'movie' : 'movies'}—keep this page open.`;
     }
 
-    if (message.startsWith('All {count, plural,')) {
-        return `All ${params.count} ${params.count === 1 ? 'movie was' : 'movies were'} queued. You can leave this page while Craft processes ${params.count === 1 ? 'it' : 'them'}.`;
+    if (message.startsWith('{count, plural, =1{# movie was queued.')) {
+        return params.count === 1
+            ? '1 movie was queued. You can leave this page while Craft processes it.'
+            : 'All ' + params.count + ' movies were queued. You can leave this page while Craft processes them.';
     }
 
     if (message.startsWith('Show {count, plural,')) {
@@ -213,7 +216,7 @@ describe('bulk review preparation', () => {
     }
 
     function rejectImportSubmission(submission, message) {
-        const error = { response: { data: { message }, status: 500 } };
+        const error = { response: { data: { message, reason: 'submission' }, status: 400 } };
         submission.options.onSubmitError(error);
         submission.settled = true;
         submission.operation.reject(error);
@@ -324,7 +327,7 @@ describe('bulk review preparation', () => {
     it('exposes a parse failure through the production alert contract', async () => {
         paste('Alien');
         clickReview();
-        reject(callsFor('movie-importer/bulk/parse')[0], { message: 'Could not parse this list.' });
+        reject(callsFor('movie-importer/bulk/parse')[0], { reason: 'invalid', message: 'Could not parse this list.' }, 400);
         await flushPromises();
 
         const status = document.querySelector('[data-mi-bulk-status]');
@@ -525,8 +528,9 @@ describe('bulk review preparation', () => {
 
         const checkbox = row('line-1').querySelector('input[type="checkbox"]');
         expect(checkbox.checked).toBe(false);
-        expect(checkbox.getAttribute('aria-label')).toContain('mapped fields will be overwritten');
-        expect(checkbox.parentElement.textContent).toContain('Re-import and overwrite mapped fields');
+        expect(checkbox.getAttribute('aria-describedby')).toBe('test-rules');
+        expect(checkbox.getAttribute('aria-label')).toContain('Re-import');
+        expect(checkbox.parentElement.textContent).toContain('Re-import and overwrite the title and mapped values');
         expect(row('line-1').querySelector('a').getAttribute('href')).toBe('/admin/entries/movies/17-fight-club');
         expect(row('line-1').textContent).toContain('Already imported');
         expect(document.querySelector('[data-mi-bulk-import]').textContent).toBe('Import 0 ready movies');
@@ -538,7 +542,7 @@ describe('bulk review preparation', () => {
         expect(row('line-1').textContent).toContain('Ready');
         expect(document.querySelector('[data-mi-bulk-import]').textContent).toBe('Import 1 ready movie');
         expect(document.querySelector('[data-mi-bulk-reimport-warning]').textContent)
-            .toBe('1 re-import will overwrite mapped fields in the existing entry.');
+            .toBe('1 re-import will update an existing entry. Changes to live movies can appear immediately.');
         expect(document.activeElement).toBe(checked);
     });
 
@@ -572,13 +576,66 @@ describe('bulk review preparation', () => {
         expect(document.querySelector('[data-mi-bulk-import]').disabled).toBe(false);
     });
 
+    it.each([
+        ['not-found', false, 'No TMDB movie was found'],
+        ['configuration', false, 'Ask an administrator'],
+        ['invalid', false, 'Invalid input'],
+        ['unavailable', true, 'Try later'],
+        [undefined, true, 'Unable to resolve'],
+    ])('uses the failure reason for HTTP 400 (%s)', async (reason, canRetry, message) => {
+        paste('550');
+        clickReview();
+        resolveParse([parsedRow(1, { tmdbId: 550 })]);
+        await flushPromises();
+        reject(preparationCalls()[0], { reason, message: reason ? message : undefined }, 400);
+        await flushPromises();
+        expect(row('line-1').textContent).toContain(message);
+        const action = row('line-1').querySelector('button')?.textContent;
+        expect(action === 'Retry').toBe(canRetry);
+        if (reason === 'configuration') {
+            expect(action).toBeUndefined();
+        }
+    });
+
+    it('stops unsent work when the shared TMDB key is rejected', async () => {
+        paste('1\n2\n3\n4');
+        clickReview();
+        resolveParse([1, 2, 3, 4].map((tmdbId) => parsedRow(tmdbId, { tmdbId })));
+        await flushPromises();
+        reject(preparationCalls()[0], { reason: 'configuration', message: 'Ask an administrator.' }, 400);
+        await flushPromises();
+        expect(preparationCalls()).toHaveLength(3);
+        expect(row('line-4').textContent).toContain('Ask an administrator.');
+    });
+
+    it('allows retry after a missing preview payload', async () => {
+        paste('550');
+        clickReview();
+        resolveParse([parsedRow(1, { tmdbId: 550 })]);
+        await flushPromises();
+        resolve(preparationCalls()[0], {});
+        await flushPromises();
+        expect(row('line-1').querySelector('button')?.textContent).toBe('Retry');
+    });
+
+    it('never displays an unexpected server diagnostic in a review row', async () => {
+        paste('550');
+        clickReview();
+        resolveParse([parsedRow(1, { tmdbId: 550 })]);
+        await flushPromises();
+        reject(preparationCalls()[0], { message: 'PRIVATE_HOST SQL' }, 500);
+        await flushPromises();
+        expect(row('line-1').textContent).not.toContain('PRIVATE_HOST');
+        expect(row('line-1').querySelector('button').textContent).toBe('Retry');
+    });
+
     it('starts a normal-failure sibling immediately and renders a row-local Retry action', async () => {
         paste('1\n2\n3\n4');
         clickReview();
         resolveParse([1, 2, 3, 4].map((tmdbId) => parsedRow(tmdbId, { tmdbId })));
         await flushPromises();
 
-        reject(preparationCalls()[0], { message: 'Network unavailable.' });
+        reject(preparationCalls()[0], { reason: 'unavailable', message: 'Network unavailable.' }, 400);
         await flushPromises();
 
         expect(preparationCalls()).toHaveLength(4);
@@ -811,7 +868,7 @@ describe('bulk review preparation', () => {
         resolveImportSubmission(importSubmissions[0], 101);
         await flushPromises();
         expect(document.querySelector('[data-mi-bulk-batch-status]').textContent)
-            .toBe('All 1 movie was queued. You can leave this page while Craft processes it.');
+            .toBe('1 movie was queued. You can leave this page while Craft processes it.');
     });
 
     it('locks the selected match while its snapshotted row is queueing', async () => {
@@ -938,6 +995,57 @@ describe('bulk review preparation', () => {
         expect(document.querySelector('[data-mi-bulk-batch-status]').textContent).toBe('');
     });
 
+    it('tracks hidden submissions, counts only eligible overwrites and preserves focus', async () => {
+        await prepareExactMovies([
+            movie(1, 'One', '2001', { imported: true }), movie(2, 'Two', '2002'), movie(3, 'Three', '2003'),
+        ]);
+        showAllMovies();
+        const summary = document.querySelector('[data-mi-bulk-summary]');
+        const warning = document.querySelector('[data-mi-bulk-reimport-warning]');
+        const toggle = document.querySelector('[data-mi-bulk-toggle]');
+        row('line-1').querySelector('input[type="checkbox"]').click();
+        expect(warning.textContent).toContain('1 re-import');
+        clickImportReady();
+        expect(summary.textContent).toContain('0 ready');
+        expect(summary.textContent).toContain('3 submitting');
+        expect(warning.textContent).toBe('');
+        toggle.focus();
+        toggle.click();
+        expect(row('line-1')).toBeNull();
+        expect(importSubmissions[0].options.isConnected()).toBe(true);
+        importSubmissions.forEach((submission, i) => resolveImportSubmission(submission, i + 1));
+        await flushPromises();
+        expect(summary.textContent).toContain('3 queued or importing');
+        importSubmissions[0].options.onResolve({ state: 'imported' });
+        importSubmissions[1].options.onResolve({ state: 'pending' });
+        importSubmissions[2].options.onResolve({ state: 'failed' });
+        expect(summary.textContent).toContain('1 imported');
+        expect(summary.textContent).toContain('1 unconfirmed');
+        expect(summary.textContent).toContain('1 failed');
+        expect(summary.textContent).not.toContain('queued or importing');
+        expect(document.querySelector('[data-mi-bulk-import]').disabled).toBe(true);
+        expect(document.querySelector('[data-mi-bulk-batch-status]').textContent).toBe('');
+        expect(document.activeElement).toBe(toggle);
+        const summaryText = summary.firstChild;
+        toggle.click();
+        expect(summary.firstChild).toBe(summaryText);
+        expect(row('line-1').textContent).toContain('Imported');
+        document.querySelector('[data-movie-importer-bulk]').remove();
+        expect(importSubmissions[0].options.isConnected()).toBe(false);
+    });
+
+    it.each(['configuration', 'invalid-response', 'throttled', 'unavailable'])('keeps %s guidance visible without immediate resubmission', async (reason) => {
+        await prepareExactMovies([movie(550, 'Fight Club', '1999')]);
+        clickImportReady();
+        resolveImportSubmission(importSubmissions[0], 17);
+        await flushPromises();
+        importSubmissions[0].options.onResolve({
+            state: 'failed', reason, retryAfter: reason === 'unavailable' ? 80 : null, error: 'Check before submitting again.',
+        });
+        expect(row('line-1').textContent).toContain('Check before submitting again.');
+        expect(row('line-1').textContent).not.toContain('Retry import');
+    });
+
     it('renders imported entries and announces each terminal row outcome', async () => {
         await prepareExactMovies([movie(550, 'Fight Club', '1999')]);
         clickImportReady();
@@ -951,6 +1059,7 @@ describe('bulk review preparation', () => {
             state: 'imported',
         });
 
+        expect(document.activeElement).toBe(document.querySelector('[data-mi-bulk-summary]'));
         const editLink = row('line-1').querySelector('a');
         expect(row('line-1').textContent).toContain('Imported');
         expect(editLink.getAttribute('href')).toBe('/admin/entries/movies/17-fight-club');
@@ -1030,7 +1139,7 @@ describe('bulk review preparation', () => {
         });
 
         const check = row('line-1').querySelector('button');
-        expect(row('line-1').textContent).toContain('Still processing');
+        expect(row('line-1').textContent).toContain('Completion unconfirmed');
         expect(check.textContent).toBe('Check status');
         check.focus();
         check.click();
@@ -1132,5 +1241,21 @@ describe('bulk review preparation', () => {
         expect(document.querySelector('[data-mi-bulk-review-view]').classList.contains('hidden')).toBe(false);
         expect(row('line-1').textContent).toContain('Imported');
         expect(announcements.some((item) => item.message.includes('Fight Club'))).toBe(true);
+    });
+
+    it('submits the corrected match after the initial choice is changed', async () => {
+        paste('Dune');
+        clickReview();
+        resolveParse([parsedRow(1, { title: 'Dune' })]);
+        await flushPromises();
+        resolve(preparationCalls()[0], { results: [movie(1, 'Dune', '1984'), movie(2, 'Dune', '2021')] });
+        await flushPromises();
+        row('line-1').querySelector('input[value="1"]').click();
+        showAllMovies();
+        row('line-1').querySelector('input[value="2"]').click();
+        expect(row('line-1').querySelector('input:checked').value).toBe('2');
+        document.querySelector('[data-mi-bulk-import]').click();
+        await flushPromises();
+        expect(importSubmissions[0].options.tmdbId).toBe(2);
     });
 });

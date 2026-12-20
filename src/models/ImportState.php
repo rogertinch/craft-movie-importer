@@ -3,7 +3,7 @@
 namespace tinch\movieimporter\models;
 
 /**
- * The terminal states StatusController reports to the control panel.
+ * The states StatusController reports to the control panel.
  *
  * These strings are a wire contract, not an internal enum: the client owns the
  * label, icon and affordance for each one (see the STATES table in
@@ -22,10 +22,10 @@ namespace tinch\movieimporter\models;
  */
 final class ImportState
 {
-    /** A link exists: the import ran and created or updated an entry. */
+    /** This attempt saved an entry that still matches the link and permissions. */
     public const IMPORTED = 'imported';
 
-    /** The queue reports the job failed. */
+    /** This attempt failed, expired or needs a new review. */
     public const FAILED = 'failed';
 
     /** The job is over and wrote no link — TMDB had nothing for that id. */
@@ -34,6 +34,6 @@ final class ImportState
     /** Still queued, or running, or on a driver that cannot say. */
     public const PENDING = 'pending';
 
-    /** No link and no usable job id: nothing can be concluded. */
+    /** The current actor cannot verify the outcome of this request. */
     public const UNKNOWN = 'unknown';
 }

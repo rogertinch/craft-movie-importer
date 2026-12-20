@@ -2,6 +2,7 @@
 
 namespace tinch\movieimporter\models;
 
+use Craft;
 use craft\base\Model;
 use craft\helpers\App;
 
@@ -106,9 +107,66 @@ class Settings extends Model
 
     public string $profileSize = 'w185';
 
+    // New settings forms post only UIDs. Numeric IDs and handles above
+    // remain readable for existing installations and configuration files.
+    public ?string $defaultSectionUid = null;
+    public ?string $defaultEntryTypeUid = null;
+    public ?string $genreSectionUid = null;
+    public ?string $genreEntryTypeUid = null;
+    public ?string $peopleSectionUid = null;
+    public ?string $peopleEntryTypeUid = null;
+
+    /** Resolve portable settings at use time, after Project Config has loaded. */
+    public function resolved(): self
+    {
+        $settings = clone $this;
+        $entries = Craft::$app->getEntries();
+        $overrides = null;
+        foreach (['default', 'genre', 'people'] as $group) {
+            $sectionUid = $this->{$group . 'SectionUid'};
+            $typeUid = $this->{$group . 'EntryTypeUid'};
+            // Craft merges the config file per key. An old override may
+            // therefore coexist with a newer UID from Project Config.
+            $sectionKey = $group . 'SectionId';
+            $typeKey = $group . 'EntryTypeHandle';
+            if (($sectionUid !== null && $this->$sectionKey !== null)
+                || ($typeUid !== null && $this->$typeKey !== null)) {
+                $overrides ??= Craft::$app->getConfig()->getConfigFromFile('movie-importer');
+                if (array_key_exists($sectionKey, $overrides) && !array_key_exists($group . 'SectionUid', $overrides)) {
+                    $sectionUid = $settings->{$group . 'SectionUid'} = null;
+                }
+                if (array_key_exists($typeKey, $overrides) && !array_key_exists($group . 'EntryTypeUid', $overrides)) {
+                    $typeUid = $settings->{$group . 'EntryTypeUid'} = null;
+                }
+            }
+            if ($sectionUid !== null) {
+                $settings->{$group . 'SectionId'} = $entries->getSectionByUid($sectionUid)?->id;
+            }
+            if ($typeUid !== null) {
+                $settings->{$group . 'EntryTypeHandle'} = null;
+                $sectionId = $settings->{$group . 'SectionId'};
+                $section = $sectionId ? $entries->getSectionById($sectionId) : null;
+                foreach ($section?->getEntryTypes() ?? [] as $type) {
+                    if ($type->uid === $typeUid) {
+                        $settings->{$group . 'EntryTypeHandle'} = $type->handle;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return $settings;
+    }
+
     public function getResolvedApiKey(): string
     {
-        return App::parseEnv($this->apiKey) ?: '';
+        $key = App::parseEnv($this->apiKey);
+        return is_string($key) && !str_starts_with(trim($key), '$') ? trim($key) : '';
+    }
+
+    public function hasApiKeyReference(): bool
+    {
+        return preg_match('/^\$(?:\w+|\{\w+\})$/D', $this->apiKey) === 1;
     }
 
     protected function defineRules(): array
@@ -118,6 +176,8 @@ class Settings extends Model
             [['apiKey', 'defaultEntryTypeHandle'], 'string'],
             [['apiKey'], 'validateApiKeyIsEnvReference'],
             [['defaultSectionId'], 'integer'],
+            [['defaultSectionUid', 'defaultEntryTypeUid', 'genreSectionUid',
+                'genreEntryTypeUid', 'peopleSectionUid', 'peopleEntryTypeUid'], 'string', 'max' => 36],
             [['movieMap'], 'safe'],
             [['posterSize', 'backdropSize', 'logoSize', 'profileSize'], 'string'],
             [['imageMap'], 'safe'],
@@ -148,7 +208,7 @@ class Settings extends Model
             return;
         }
 
-        if (preg_match('/^\$\w+$/', $value) === 1 || preg_match('/^\$\{\w+}$/', $value) === 1) {
+        if ($this->hasApiKeyReference()) {
             return;
         }
 

@@ -1,6 +1,5 @@
 <?php
 
-use Craft;
 use craft\helpers\Html;
 use tinch\movieimporter\models\PeopleMap;
 use tinch\movieimporter\models\Settings;
@@ -25,6 +24,9 @@ beforeEach(function () {
     // ImportServiceTest/ImageImportTest/PeopleImportTest/GenreRelationServiceTest/
     // PersonRelationServiceTest depending on suite execution order. Tests below
     // that need a specific genre/people state set it themselves, after this runs.
+    $this->oldSettingsKey = Plugin::$plugin->getSettings()->apiKey;
+    $_SERVER['MI_FIXTURE_SETTINGS_KEY'] = 'synthetic';
+    Plugin::$plugin->getSettings()->apiKey = '$MI_FIXTURE_SETTINGS_KEY';
     SettingsReset::genres(Plugin::$plugin->getSettings());
     SettingsReset::people(Plugin::$plugin->getSettings());
 
@@ -32,7 +34,7 @@ beforeEach(function () {
     // offline and deterministic (key + shape per TmdbConfig::config()). Even if
     // this drifted, settingsHtml() catches a failure and falls back — the render
     // must not throw either way.
-    Craft::$app->getCache()->set('movie-importer:tmdb-config', [
+    Craft::$app->getCache()->set(\tinch\movieimporter\tmdb\TmdbConfig::CACHE_KEY, [
         'images' => [
             'secure_base_url' => 'https://image.tmdb.org/t/p/',
             'poster_sizes' => ['w92', 'w500', 'original'],
@@ -47,6 +49,11 @@ beforeEach(function () {
             'profile_sizes' => ['h632', 'original'],
         ],
     ], 3600);
+});
+
+afterEach(function () {
+    Plugin::$plugin->getSettings()->apiKey = $this->oldSettingsKey;
+    unset($_SERVER['MI_FIXTURE_SETTINGS_KEY']);
 });
 
 it('renders the settings template without error', function () {
@@ -69,7 +76,7 @@ it('renders the settings template without error', function () {
 
 it('states the field-mapping direction: your field, choose the TMDB value', function () {
     expect(sr_renderSettings())->toContain(
-        'Each row below is one of your fields — choose which TMDB value it receives.',
+        'Choose a TMDB value for each field you want to update.',
     );
 });
 
@@ -82,14 +89,15 @@ it('scopes the overwrite claim to scalar/image rows and states the relation rows
     $html = sr_renderSettings();
 
     expect($html)->toContain(
-        'A field mapped to a value or an image is refreshed from TMDB on every import, overwriting what is there.',
+        'Existing linked files are reused.',
+        'Missing values are skipped.',
     );
     expect($html)->toContain(
-        'A field mapped to genres or credits instead adds relations without removing ones you added by hand.',
+        'Genres and credits are added without removing manual relations.',
     );
 });
 
-it('registers a typesBySection map keyed by real section ids, not array_merge-reindexed integers', function () {
+it('registers a typesBySection map keyed by the same section UIDs as the selects', function () {
     sr_renderSettings();
 
     // The cascade's {% js %} registers into the View, not the returned HTML
@@ -104,19 +112,14 @@ it('registers a typesBySection map keyed by real section ids, not array_merge-re
     expect($map)->toBeArray();
     expect($map)->not->toBe([]);
 
-    $sectionIds = array_map(fn($s) => (int)$s->id, Craft::$app->getEntries()->getAllSections());
-
-    // Every key must be "s<realSectionId>". The array_merge bug produced bare
-    // 0,1,2 (JSON-encoded "0","1",...), which match no real id — this assertion
-    // would have caught it.
+    $sectionUids = array_column(Craft::$app->getEntries()->getAllSections(), 'uid');
     foreach (array_keys($map) as $key) {
         expect($key)->toStartWith('s');
-        expect($sectionIds)->toContain((int)substr((string)$key, 1));
+        expect($sectionUids)->toContain(substr($key, 1));
     }
 
-    // Control: the seeded movies section id appears as a key.
-    $moviesId = Craft::$app->getEntries()->getSectionByHandle('mitest_movies')->id;
-    expect($map)->toHaveKey('s' . $moviesId);
+    $movies = Craft::$app->getEntries()->getSectionById(Seeder::moviesSectionId());
+    expect(array_column($map['s' . $movies->uid], 'value'))->toContain(Seeder::movieEntryType()->uid);
 });
 
 // The genreFieldHandle <select> and its dedicated round-trip are gone: Task 4
@@ -188,7 +191,7 @@ it('renders the logo size select from the live TMDB configuration', function () 
 it('falls back to TmdbConfig::fallbackSizes when the configuration has no logo sizes', function () {
     // An older cached /configuration payload, or a TMDB that never answered,
     // must still render a usable size select rather than an empty one.
-    Craft::$app->getCache()->set('movie-importer:tmdb-config', [
+    Craft::$app->getCache()->set(\tinch\movieimporter\tmdb\TmdbConfig::CACHE_KEY, [
         'images' => ['secure_base_url' => 'https://image.tmdb.org/t/p/'],
     ], 3600);
 
@@ -297,6 +300,10 @@ it('renders a relation select for every entries field on the movie type', functi
     expect($html)->toContain('value="' . Settings::ROLE_GENRE . '"');
 });
 
+it('warns that a mapped headshot may replace a manual selection', function () {
+    expect(sr_renderSettings())->toContain('replace a manually selected headshot');
+});
+
 it('offers the headshot field from the PEOPLE entry type, not the movie type', function () {
     sr_configurePeople();
     $html = sr_renderSettings();
@@ -367,11 +374,11 @@ it('emits an Assets-field map keyed by entry type handle so the headshot select 
     // Keyed per entry type and NOT merged: the people type offers its own
     // headshot field and none of the movie type's Assets fields, which is the
     // same two-layout distinction the server-rendered select is asserted on.
-    expect($map)->toHaveKey('t' . Seeder::PEOPLE_TYPE)
-        ->and($map)->toHaveKey('t' . Seeder::MOVIES_TYPE);
+    expect($map)->toHaveKey('t' . Craft::$app->getEntries()->getEntryTypeByHandle(Seeder::PEOPLE_TYPE)->uid)
+        ->and($map)->toHaveKey('t' . Seeder::movieEntryType()->uid);
 
-    $peopleHandles = array_column($map['t' . Seeder::PEOPLE_TYPE], 'value');
-    $movieHandles = array_column($map['t' . Seeder::MOVIES_TYPE], 'value');
+    $peopleHandles = array_column($map['t' . Craft::$app->getEntries()->getEntryTypeByHandle(Seeder::PEOPLE_TYPE)->uid], 'value');
+    $movieHandles = array_column($map['t' . Seeder::movieEntryType()->uid], 'value');
 
     expect($peopleHandles)->toContain(Seeder::HEADSHOT_FIELD)
         ->and($peopleHandles)->not->toContain(Seeder::IMG_POSTER_FIELD)
@@ -982,4 +989,105 @@ it('scopes the unmappable disclosure to the tab that owns the field', function (
     // It follows the Media heading, not the Details one.
     $details = strpos($html, '<details class="mi-map-unmappable">');
     expect(strpos($html, '>Media<'))->toBeLessThan($details);
+});
+
+it('submits portable destination UIDs for legacy settings instead of environment IDs', function () {
+    sr_configurePeople();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->genreSectionId = Seeder::genresSectionId();
+    $settings->genreEntryTypeHandle = Seeder::genresEntryTypeHandle();
+    $doc = new DOMDocument();
+    @$doc->loadHTML(sr_renderSettings());
+    $xpath = new DOMXPath($doc);
+    foreach (['default', 'people', 'genre'] as $prefix) {
+        $section = Craft::$app->getEntries()->getSectionById($settings->{$prefix . 'SectionId'});
+        $type = Craft::$app->getEntries()->getEntryTypeByHandle($settings->{$prefix . 'EntryTypeHandle'});
+        foreach (['SectionUid' => $section->uid, 'EntryTypeUid' => $type->uid] as $suffix => $expected) {
+            $selected = $xpath->query("//select[@name='$prefix$suffix']/option[@selected]")->item(0);
+            expect($selected?->getAttribute('value'))->toBe($expected);
+        }
+    }
+});
+
+it('renders the TMDB mark with a credits notice and no remote image request', function () {
+    expect(sr_renderSettings())->toContain('alt="TMDB"')->toContain('data:image/svg+xml;base64,');
+});
+
+it('shows a safe settings warning for an offline image configuration endpoint', function () {
+    $settings = Plugin::$plugin->getSettings();
+    $old = $settings->apiKey;
+    $settings->apiKey = '$MI_TEST_SETTINGS_KEY';
+    $_SERVER['MI_TEST_SETTINGS_KEY'] = 'PRIVATE_KEY_SENTINEL';
+    try {
+        \tinch\movieimporter\tests\Integration\Support\FakeTmdb::injectResponses([
+            new \GuzzleHttp\Psr7\Response(503, [], '{"status_message":"PRIVATE_RESPONSE_SENTINEL"}'),
+        ]);
+        (new ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin,
+            new \tinch\movieimporter\tmdb\TmdbConfig(Plugin::$plugin->getTmdb()));
+        $html = sr_renderSettings();
+        expect($html)->not->toContain('PRIVATE_RESPONSE_SENTINEL', 'PRIVATE_KEY_SENTINEL')
+            ->and($html)->toContain('TMDB is unavailable');
+    } finally {
+        $settings->apiKey = $old;
+        unset($_SERVER['MI_TEST_SETTINGS_KEY']);
+    }
+});
+
+it('diagnoses an unresolved key without remote configuration even on a cache hit', function (bool $warm) {
+    Plugin::$plugin->getSettings()->apiKey = '$MI_TEST_ABSENT_KEY';
+    $history = [];
+    \tinch\movieimporter\tests\Integration\Support\FakeTmdb::injectResponses([
+        new \GuzzleHttp\Psr7\Response(200, [], '{"images":{}}'),
+    ], $history);
+    if (!$warm) {
+        (new ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin,
+            new \tinch\movieimporter\tmdb\TmdbConfig(Plugin::$plugin->getTmdb()));
+    }
+    $html = sr_renderSettings();
+    expect($history)->toHaveCount(0);
+    expect(str_contains($html, 'The TMDB API key is missing in this environment.'))->toBeTrue();
+    expect(Plugin::$plugin->getSettings()->validate(['apiKey']))->toBeTrue();
+})->with([true, false]);
+
+it('separates cached sizes from active credentials after rotation', function () {
+    $plugin = Plugin::$plugin;
+    $client = $plugin->getTmdb();
+    $history = [];
+    $transport = (new ReflectionProperty($client, 'http'))->getValue($client);
+    $stack = $transport->getConfig('handler');
+    $stack->setHandler(new \GuzzleHttp\Handler\MockHandler([
+        new \GuzzleHttp\Psr7\Response(200, [], '{"results":[]}'),
+        new \GuzzleHttp\Psr7\Response(200, [], '{"results":[]}'),
+    ]));
+    $stack->push(\GuzzleHttp\Middleware::history($history));
+    $client->search('First');
+    $_SERVER['MI_FIXTURE_SETTINGS_KEY'] = 'synthetic-rotated';
+    $html = sr_renderSettings();
+    $client->search('Second');
+    expect($history)->toHaveCount(2);
+    expect((string)$history[1]['request']->getUri())->toContain('api_key=synthetic-rotated');
+    expect(str_contains($html, 'Image sizes do not verify your API key.'))->toBeTrue();
+    expect($html)->not->toContain('synthetic-rotated');
+    unset($_SERVER['MI_FIXTURE_SETTINGS_KEY']);
+    expect(fn() => $client->search('Third'))->toThrow(\tinch\movieimporter\tmdb\TmdbAuthException::class);
+    expect($history)->toHaveCount(2);
+});
+
+it('identifies settings controlled by a config file without displaying the key', function () {
+    $config = Craft::$app->getConfig();
+    Craft::$app->set('config', new class extends \craft\services\Config {
+        public function getConfigFromFile(string $filename): array
+        {
+            return $filename === 'movie-importer'
+                ? ['apiKey' => 'PRIVATE_PINNED', 'peopleLimit' => 9] : parent::getConfigFromFile($filename);
+        }
+    });
+    Plugin::$plugin->getSettings()->apiKey = 'PRIVATE_PINNED';
+    try {
+        $html = sr_renderSettings();
+        expect(str_contains($html, 'PRIVATE_PINNED'))->toBeFalse();
+        expect($html)->toContain('config/movie-importer.php', 'apiKey, peopleLimit');
+    } finally {
+        Craft::$app->set('config', $config);
+    }
 });

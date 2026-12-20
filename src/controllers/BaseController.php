@@ -4,13 +4,20 @@ namespace tinch\movieimporter\controllers;
 
 use Craft;
 use craft\elements\Entry;
+use craft\elements\User;
 use craft\models\Section;
 use craft\web\Controller;
-use tinch\movieimporter\Plugin;
-use tinch\movieimporter\records\LinkRecord;
-use tinch\movieimporter\tmdb\dto\MovieSearchResult;
 use Throwable;
+use tinch\movieimporter\models\Settings;
+use tinch\movieimporter\Plugin;
+use tinch\movieimporter\records\ImportAttempt;
+use tinch\movieimporter\records\LinkRecord;
+use tinch\movieimporter\services\ImportAccess;
+use tinch\movieimporter\services\ImportFailure;
+use tinch\movieimporter\tmdb\dto\MovieSearchResult;
+use tinch\movieimporter\tmdb\TmdbRateLimitException;
 use yii\web\ForbiddenHttpException;
+use yii\web\Response;
 
 abstract class BaseController extends Controller
 {
@@ -64,7 +71,9 @@ abstract class BaseController extends Controller
             return;
         }
 
-        $this->requirePermission("saveEntries:{$section->uid}");
+        if (!ImportAccess::allowed(Craft::$app->getUser()->getIdentity(), $section)) {
+            throw new ForbiddenHttpException('You cannot import movies into this site.');
+        }
     }
 
     /**
@@ -75,7 +84,7 @@ abstract class BaseController extends Controller
      */
     protected function destinationSection(): ?Section
     {
-        $settings = Plugin::$plugin->getSettings();
+        $settings = Plugin::$plugin->getSettings()->resolved();
 
         if ($settings->defaultSectionId === null) {
             return null;
@@ -88,12 +97,7 @@ abstract class BaseController extends Controller
      * The entries the given TMDB ids link to, keyed by TMDB id — one indexed
      * link query plus one entry query, whatever the number of ids.
      *
-     * A key is present for every id that has a link. The value is null when the
-     * link's element no longer exists (hard-deleted rather than cascaded), which
-     * the two callers treat differently on purpose: search re-offers the title
-     * for import, while status still reports it imported because the link proves
-     * the import ran. Returning entries rather than URLs is what keeps that
-     * distinction available to both.
+     * Omit trashed elements. Keep a null marker for unresolved live links.
      *
      * Entries are fetched with ->status(null) for the same reason ImportService
      * uses it: imports land disabled, and ElementQuery defaults to enabled-only,
@@ -112,22 +116,44 @@ abstract class BaseController extends Controller
             return [];
         }
 
-        // Only getCpEditUrl() is read off these, which needs sectionId/slug and
-        // no custom fields — skip the field-layout work a populated element pays.
+        // Load the mapped values for authorization and refresh conflict checks.
         $entries = Entry::find()
             ->id(array_values($elementIds))
             ->siteId($siteId)
             ->status(null)
-            ->withCustomFields(false)
             ->indexBy('id')
             ->all();
 
+        $unresolved = LinkRecord::liveTargets(array_diff($elementIds, array_keys($entries)));
         $linked = [];
         foreach ($elementIds as $tmdbId => $elementId) {
-            $linked[$tmdbId] = $entries[$elementId] ?? null;
+            if (isset($entries[$elementId]) || isset($unresolved[$elementId])) {
+                $linked[$tmdbId] = $entries[$elementId] ?? null;
+            }
         }
 
         return $linked;
+    }
+
+    protected function tmdbFailure(Throwable $error, ?int $movie = null): Response
+    {
+        $reason = ImportFailure::reason($error, $movie !== null);
+        $data = ['reason' => $reason];
+        if ($error instanceof TmdbRateLimitException) {
+            $data['retryAfter'] = $error->retryAfter;
+        }
+        if ($reason !== 'not-found') {
+            $data['reference'] = ImportFailure::report($movie === null ? 'search' : 'preview', $reason, $movie);
+        }
+
+        return $this->asFailure(ImportFailure::message($reason), $data);
+    }
+
+    /** Only the same, still-accessible target can confirm a successful import. */
+    protected function completedEntry(ImportAttempt $attempt, ?Entry $entry, Settings $settings, User $actor): ?Entry
+    {
+        return $entry && $entry->id === (int)$attempt->elementId && ImportAccess::target($settings, $entry)
+            && ImportAccess::writable($entry, $actor) ? $entry : null;
     }
 
     /**
@@ -137,20 +163,23 @@ abstract class BaseController extends Controller
      * supporting dependency is temporarily unavailable.
      *
      * @param list<MovieSearchResult> $movies
-     * @return list<array{tmdbId:int,title:string,year:?string,poster:?string,overview:string,imported:bool,editUrl:?string}>
+     * @return list<array{tmdbId:int,title:string,year:?string,poster:?string,overview:?string,imported:bool,editUrl:?string,blocked:bool,review:?string}>
      */
     protected function moviePreviews(array $movies): array
     {
+        Plugin::$plugin->beginImageOperation();
         $linkedEntries = [];
         if ($movies !== []) {
             try {
                 $linkedEntries = $this->linkedEntries(array_column($movies, 'tmdbId'));
-            } catch (Throwable $e) {
-                Craft::error("Movie Importer link lookup failed: {$e->getMessage()}", __METHOD__);
+            } catch (Throwable) {
+                ImportFailure::report('links', 'lookup');
             }
         }
 
-        return array_map(function (MovieSearchResult $movie) use ($linkedEntries): array {
+        $actor = Craft::$app->getUser()->getIdentity();
+        $settings = Plugin::$plugin->getSettings()->resolved();
+        return array_map(function (MovieSearchResult $movie) use ($linkedEntries, $actor, $settings): array {
             try {
                 $poster = Plugin::$plugin->getTmdbConfig()->imageUrl($movie->posterPath, 'w92', 'poster');
             } catch (Throwable) {
@@ -158,6 +187,9 @@ abstract class BaseController extends Controller
             }
 
             $entry = $linkedEntries[$movie->tmdbId] ?? null;
+            $imported = array_key_exists($movie->tmdbId, $linkedEntries);
+            $blocked = $imported && (!$entry || !$actor || !ImportAccess::target($settings, $entry)
+                || !ImportAccess::writable($entry, $actor));
 
             return [
                 'tmdbId' => $movie->tmdbId,
@@ -165,8 +197,10 @@ abstract class BaseController extends Controller
                 'year' => $movie->releaseDate !== null ? substr($movie->releaseDate, 0, 4) : null,
                 'poster' => $poster,
                 'overview' => $movie->overview,
-                'imported' => $entry !== null,
-                'editUrl' => $entry?->getCpEditUrl(),
+                'imported' => $imported,
+                'editUrl' => $blocked ? null : $entry?->getCpEditUrl(),
+                'blocked' => $blocked,
+                'review' => $entry && !$blocked ? ImportAccess::fingerprint($settings, $entry) : null,
             ];
         }, $movies);
     }

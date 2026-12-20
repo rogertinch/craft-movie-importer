@@ -110,7 +110,7 @@
 
         function setPreparationState(record) {
             if (record.movie && record.identity !== null) {
-                if (record.movie.imported === true && !record.reimport) {
+                if (record.movie.blocked || (record.movie.imported === true && !record.reimport)) {
                     record.state = 'already-imported';
                     record.selectable = false;
                 } else {
@@ -128,7 +128,8 @@
 
             order.forEach(function (key) {
                 const record = get(key);
-                if (record.identity !== null && !owners.has(record.identity)) {
+                // A submitted movie keeps ownership even if an earlier line resolves late.
+                if (record.identity !== null && (record.importState !== null || !owners.has(record.identity))) {
                     owners.set(record.identity, key);
                 }
             });
@@ -176,6 +177,14 @@
             return record ? snapshot(record) : null;
         }
 
+        function isReady(record) {
+            return record.importState === null && record.state === 'ready' && record.selectable;
+        }
+
+        function readyRows() {
+            return order.map(get).filter(isReady).map(snapshot);
+        }
+
         function counts() {
             const result = {
                 total: order.length,
@@ -187,21 +196,35 @@
                 duplicate: 0,
                 invalid: 0,
                 blocking: 0,
+                reimports: 0,
+                queueing: 0,
+                queued: 0,
+                pending: 0,
+                imported: 0,
+                failed: 0,
+                nothingImported: 0,
             };
 
             order.forEach(function (key) {
                 const record = get(key);
-                if (Object.prototype.hasOwnProperty.call(result, record.state)) {
-                    result[record.state] += 1;
-                }
-                if (record.state === 'already-imported') {
-                    result.alreadyImported += 1;
-                }
-                if (record.state === 'choose-match') {
-                    result.needsMatch += 1;
-                }
-                if (record.selectable) {
+                if (record.importState !== null) {
+                    if (record.importState === 'failed' && record.importData?.outcome === 'nothing-imported') {
+                        result.nothingImported += 1;
+                    } else {
+                        result[record.importState] += 1;
+                    }
+                } else if (isReady(record)) {
+                    result.ready += 1;
                     result.selectable += 1;
+                    if (record.reimport) {
+                        result.reimports += 1;
+                    }
+                } else if (record.state === 'already-imported') {
+                    result.alreadyImported += 1;
+                } else if (record.state === 'choose-match') {
+                    result.needsMatch += 1;
+                } else if (['invalid', 'duplicate', 'resolving'].includes(record.state)) {
+                    result[record.state] += 1;
                 }
             });
 
@@ -215,6 +238,7 @@
             }
 
             record.state = 'resolving';
+            record.failureReason = null;
             record.error = null;
             record.retryAfter = null;
             record.selectable = false;
@@ -228,11 +252,13 @@
                 return null;
             }
 
+            if (record.selectedTmdbId !== normalized?.tmdbId) {
+                record.reimport = false;
+            }
             record.movie = normalized;
             record.identity = normalized ? normalized.tmdbId : null;
             record.tmdbId = normalized ? normalized.tmdbId : record.tmdbId;
             record.selectedTmdbId = normalized ? normalized.tmdbId : null;
-            record.candidates = [];
             record.error = normalized ? null : 'TMDB returned no usable movie.';
             record.retryAfter = null;
             record.state = normalized ? 'ready' : 'invalid';
@@ -270,7 +296,7 @@
         function select(key, tmdbId) {
             const record = get(key);
             const selectedId = positiveInteger(tmdbId);
-            if (!record || selectedId === null) {
+            if (!record || record.importState !== null || selectedId === null) {
                 return null;
             }
 
@@ -284,7 +310,7 @@
             return applyExact(key, selected);
         }
 
-        function fail(key, message, retryAfter) {
+        function fail(key, message, retryAfter, reason = null) {
             const record = get(key);
             if (!record) {
                 return null;
@@ -297,6 +323,7 @@
             record.state = 'invalid';
             record.selectable = false;
             record.error = message ?? 'Unable to resolve movie.';
+            record.failureReason = reason;
             record.retryAfter = retryAfter ?? null;
             recomputeOwnership();
             return snapshot(record);
@@ -329,6 +356,7 @@
         return {
             row,
             rows,
+            readyRows,
             counts,
             begin,
             applyExact,

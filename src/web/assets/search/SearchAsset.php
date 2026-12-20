@@ -61,6 +61,10 @@ class SearchAsset extends TranslatedAssetBundle
     public static function translations(): array
     {
         return [
+            'Re-import replaces the title and mapped values. Changes to live movies can appear immediately.',
+            'This linked entry is unavailable for re-import.',
+            'Saved with warnings. Review the entry and ask an administrator to check the logs.',
+            'Completion is unconfirmed. Check again before resubmitting.',
             'Check again',
             'Check again for {title}',
             'Checking…',
@@ -73,15 +77,14 @@ class SearchAsset extends TranslatedAssetBundle
             'Importing {title}…',
             'Importing…',
             'No matches for “{query}”.',
-            'No queue runner has picked this up yet.',
             'Nothing imported',
             'Re-import',
-            'Re-import {title}: mapped fields are overwritten with the latest TMDB values. Fields you have not mapped are left alone.',
+            'Re-import {title}',
             'Retry import',
             'Retry importing {title}',
             'Searching…',
             'Something went wrong. Please check your connection and try again.',
-            'Still queued',
+            'Completion unconfirmed',
             'Try again',
             'Type at least two characters to search.',
             'Untitled',

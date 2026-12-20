@@ -76,6 +76,7 @@ function pi_movieWithCredits(): string
 
 beforeEach(function () {
     pi_configure();
+    $this->originalPeople = Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->ids();
 });
 
 /**
@@ -147,7 +148,7 @@ it('does nothing when people are not configured', function () {
 
     expect($result->isSuccess())->toBeTrue();
     expect($result->warnings)->toBe([]);
-    expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->count())->toBe(0);
+    expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->ids())->toBe($this->originalPeople);
 });
 
 it('warns when a mapped people field is not an entries field', function () {
@@ -164,7 +165,7 @@ it('warns when a mapped people field is not an entries field', function () {
     expect($result->isSuccess())->toBeTrue();
     expect(implode(' ', $result->warnings))->toContain(Seeder::TEXT_FIELD);
     expect(implode(' ', $result->warnings))->toContain('no longer accepts');
-    expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->count())->toBe(0);
+    expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->ids())->toBe($this->originalPeople);
 });
 
 it('union-merges rather than replacing, so a hand-added person survives', function () {
@@ -258,7 +259,7 @@ it('warns, and imports nobody, when a mapped role has no people section', functi
     expect($result->isSuccess())->toBeTrue();
     expect($result->warnings)->toHaveCount(1);
     expect($result->warnings[0])->toContain('no people section or entry type is configured');
-    expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->count())->toBe(0);
+    expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->ids())->toBe($this->originalPeople);
 });
 
 it('warns, and imports nobody, when a mapped role has no person entry type', function () {
@@ -273,7 +274,7 @@ it('warns, and imports nobody, when a mapped role has no person entry type', fun
     expect($result->isSuccess())->toBeTrue();
     expect($result->warnings)->toHaveCount(1);
     expect($result->warnings[0])->toContain('no people section or entry type is configured');
-    expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->count())->toBe(0);
+    expect(Entry::find()->sectionId(Seeder::peopleSectionId())->status(null)->ids())->toBe($this->originalPeople);
 });
 
 it('never fails the import when people cannot resolve', function () {

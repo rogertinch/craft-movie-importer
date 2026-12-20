@@ -35,19 +35,25 @@ it('serves a logo size through the faked TMDB configuration', function () {
         ->toBe('https://img.test/w500/logo.png');
 });
 
-it('wipes the uploads directory', function () {
-    $stray = Seeder::uploadsPath() . '/stray.png';
-    // Seeder's upload directory persists across runs (it lives outside the
-    // per-test DB transaction, same as any asset file), so a bare @mkdir()
-    // here reliably fires a "File exists" warning after the first run: PHP's
-    // @ operator does not stop PHPUnit's error handler from bucketing a
-    // suppressed E_WARNING as a test warning. Guard with is_dir() instead.
-    if (!is_dir(dirname($stray))) {
-        mkdir(dirname($stray), 0775, true);
+it('preserves existing files when cleaning up synthetic upload fixtures', function () {
+    $dir = Seeder::uploadsPath();
+    if (!is_dir($dir)) {
+        mkdir($dir, 0775, true);
     }
-    file_put_contents($stray, 'x');
-
-    FakeImages::wipeUploads();
-
-    expect(is_file($stray))->toBeFalse();
+    $existing = tempnam($dir, 'existing-');
+    $fixture = $dir . '/tmdb-990551-poster-' . bin2hex(random_bytes(5)) . '.png';
+    try {
+        file_put_contents($existing, 'shared');
+        $before = FakeImages::snapshot();
+        file_put_contents($fixture, FakeImages::png());
+        FakeImages::removeNewFixtures($before);
+        expect(is_file($fixture))->toBeFalse();
+        expect(file_get_contents($existing))->toBe('shared');
+    } finally {
+        foreach ([$fixture, $existing] as $file) {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+    }
 });

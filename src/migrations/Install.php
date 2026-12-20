@@ -10,6 +10,8 @@ class Install extends Migration
 {
     public function safeUp(): bool
     {
+        (new m261220_000001_import_attempts(['db' => $this->getDb()]))->safeUp();
+        (new m261220_000002_pending_uploads(['db' => $this->getDb()]))->safeUp();
         if ($this->getDb()->tableExists(LinkRecord::tableName())) {
             return true;
         }
@@ -40,6 +42,8 @@ class Install extends Migration
 
     public function safeDown(): bool
     {
+        (new m261220_000001_import_attempts(['db' => $this->getDb()]))->safeDown();
+        (new m261220_000002_pending_uploads(['db' => $this->getDb()]))->safeDown();
         $this->dropTableIfExists(LinkRecord::tableName());
 
         return true;

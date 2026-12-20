@@ -21,7 +21,17 @@ final class TmdbConfig
         'profile' => ['w45', 'w185', 'h632', 'original'],
     ];
 
+    public const CACHE_KEY = 'movie-importer:tmdb-config:v2';
+
     private ?array $config = null;
+    private bool $failed = false;
+
+    /** A worker can process multiple jobs within a single PHP process. */
+    public function reset(): void
+    {
+        $this->config = null;
+        $this->failed = false;
+    }
 
     /**
      * @param callable|null $cache function(string $key, callable $generate): array
@@ -83,11 +93,42 @@ final class TmdbConfig
             return $this->config;
         }
 
-        $generate = fn(): array => $this->client->getConfiguration();
+        if ($this->failed) {
+            throw new TmdbException('Image configuration is unavailable.');
+        }
 
-        $this->config = $this->cache !== null
-            ? ($this->cache)('movie-importer:tmdb-config', $generate)
-            : $generate();
+        // Validate inside the generator so only usable responses enter Craft's cache.
+        $generate = function (): array {
+            $data = $this->client->getConfiguration();
+            $images = $data['images'] ?? null;
+            $base = $images['secure_base_url'] ?? null;
+            if (!is_string($base) || !filter_var($base, FILTER_VALIDATE_URL)
+                || !str_starts_with($base, 'https://') || !str_ends_with($base, '/')
+                || empty($images['poster_sizes'])) {
+                throw new TmdbException('Invalid image configuration.');
+            }
+            foreach (self::FALLBACK_SIZES as $group => $_) {
+                $sizes = $images[$group . '_sizes'] ?? [];
+                if (!is_array($sizes) || !array_is_list($sizes)) {
+                    throw new TmdbException('Invalid image sizes.');
+                }
+                foreach ($sizes as $size) {
+                    if (!is_string($size) || !preg_match('/^(original|[wh][1-9][0-9]*)$/D', $size)) {
+                        throw new TmdbException('Invalid image size.');
+                    }
+                }
+            }
+            return $data;
+        };
+
+        try {
+            $this->config = $this->cache !== null
+                ? ($this->cache)(self::CACHE_KEY, $generate)
+                : $generate();
+        } catch (\Throwable $error) {
+            $this->failed = true;
+            throw $error;
+        }
 
         return $this->config;
     }

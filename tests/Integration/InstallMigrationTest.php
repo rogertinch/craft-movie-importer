@@ -66,33 +66,32 @@ it('cascades the link away when the linked element is hard-deleted', function ()
 
     // Craft soft-deletes by default (keeps the elements row); only a HARD delete
     // removes it and fires the elementId ON DELETE CASCADE.
+    Seeder::prepareHardDelete($entry->id);
     Craft::$app->getElements()->deleteElement($entry, true);
 
     expect(LinkRecord::find()->where(['tmdbId' => 990701])->exists())->toBeFalse();
 });
 
 it('declares ON DELETE CASCADE foreign keys onto the right tables', function () {
-    $db = Craft::$app->getDb();
-    $table = $db->getSchema()->getRawTableName(LinkRecord::tableName());
+    $schema = Craft::$app->getDb()->getSchema();
+    $references = [];
+    foreach ($schema->getTableForeignKeys($schema->getRawTableName(LinkRecord::tableName())) as $key) {
+        $references[implode(',', $key->columnNames)] = [$key->foreignTableName, $key->onDelete];
+    }
+    expect($references['elementId'])->toBe([$schema->getRawTableName('{{%elements}}'), 'CASCADE']);
+    expect($references['siteId'])->toBe([$schema->getRawTableName('{{%sites}}'), 'CASCADE']);
+});
 
-    // Returns [referenced_table, delete_rule] for the FK on the given column, so
-    // the assertion pins both the target table and the cascade rule — a FK to the
-    // wrong table would otherwise pass a rule-only check.
-    $fk = fn(string $column): array => $db->createCommand(
-        'SELECT kcu.REFERENCED_TABLE_NAME AS ref, rc.DELETE_RULE AS rule
-           FROM information_schema.REFERENTIAL_CONSTRAINTS rc
-           JOIN information_schema.KEY_COLUMN_USAGE kcu
-             ON rc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
-            AND rc.CONSTRAINT_SCHEMA = kcu.CONSTRAINT_SCHEMA
-          WHERE rc.CONSTRAINT_SCHEMA = DATABASE()
-            AND kcu.TABLE_NAME = :t
-            AND kcu.COLUMN_NAME = :c
-          LIMIT 1',
-        [':t' => $table, ':c' => $column],
-    )->queryOne();
-
-    expect($fk('elementId'))->toBe(['ref' => $db->getSchema()->getRawTableName('{{%elements}}'), 'rule' => 'CASCADE']);
-    expect($fk('siteId'))->toBe(['ref' => $db->getSchema()->getRawTableName('{{%sites}}'), 'rule' => 'CASCADE']);
+it('keeps approvals separate from permanent links and cleans them up with their owner or site', function () {
+    $schema = Craft::$app->getDb()->getSchema();
+    $table = \tinch\movieimporter\records\ImportAttempt::tableName();
+    $references = [];
+    foreach ($schema->getTableForeignKeys($schema->getRawTableName($table)) as $key) {
+        $references[implode(',', $key->columnNames)] = [$key->foreignTableName, $key->onDelete];
+    }
+    expect($references)->toHaveCount(2);
+    expect($references['actorId'])->toBe([$schema->getRawTableName('{{%users}}'), 'CASCADE']);
+    expect($references['siteId'])->toBe([$schema->getRawTableName('{{%sites}}'), 'CASCADE']);
 });
 
 it('is idempotent — safeUp() returns true when the table already exists', function () {

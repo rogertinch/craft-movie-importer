@@ -14,7 +14,7 @@
   "require": {
     "php": "^8.2",
     "craftcms/cms": "^5.0.0",
-    "guzzlehttp/guzzle": "^7.2.0"
+    "guzzlehttp/guzzle": "^7.19.1"
   },
   "require-dev": {
     "pestphp/pest": "^3.0"
@@ -33,7 +33,7 @@
     "name": "Movie Importer",
     "handle": "movie-importer",
     "class": "tinch\\movieimporter\\Plugin",
-    "schemaVersion": "1.0.0",
+    "schemaVersion": "1.1.1",
     "hasCpSettings": true,
     "developer": "Tinch.Co",
     "developerUrl": "https://tinch.co",

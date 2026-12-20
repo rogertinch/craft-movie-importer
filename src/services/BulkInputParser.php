@@ -17,6 +17,10 @@ final class BulkInputParser
      */
     public function parse(string $input): array
     {
+        if (mb_strlen($input) > MovieInput::MAX_PASTE) {
+            throw new \LengthException('Paste no more than 10,000 characters at a time.');
+        }
+
         $lines = preg_split('/\R/u', str_replace(["\r\n", "\r"], "\n", $input)) ?: [];
         $values = [];
 
@@ -73,9 +77,9 @@ final class BulkInputParser
         $key = "line-{$lineNumber}";
 
         if (preg_match('/^[+-]?[0-9]+$/', $value) === 1) {
-            $tmdbId = $this->positiveInteger($value);
+            $tmdbId = MovieInput::id(ltrim($value, '0'));
 
-            if ($tmdbId === null || $value[0] === '+' || $value[0] === '-') {
+            if ($tmdbId === null) {
                 return $this->invalid($key, $lineNumber, $value, self::INVALID_ID);
             }
 
@@ -92,34 +96,23 @@ final class BulkInputParser
             return $this->parseUrl($key, $lineNumber, $value, is_array($parts) ? $parts : []);
         }
 
-        if (preg_match('/^title:/i', $value) === 1) {
-            $title = trim((string)preg_replace('/^title:/i', '', $value, 1));
-
-            if ($title === '') {
-                return $this->invalid($key, $lineNumber, $value, self::EMPTY_TITLE);
-            }
-
-            return new BulkInputRow($key, $lineNumber, $value, BulkInputRow::KIND_TITLE, title: $title);
-        }
-
-        if (preg_match('/^(.*?)\s*\(([0-9]{4})\)$/u', $value, $matches) === 1) {
+        $title = $value;
+        $year = null;
+        if (strncasecmp($value, 'title:', 6) === 0) {
+            $title = trim(substr($value, 6));
+        } elseif (preg_match('/^(.*?)\s*\(([0-9]{4})\)$/u', $value, $matches)) {
             $title = trim($matches[1]);
-
-            if ($title === '') {
-                return $this->invalid($key, $lineNumber, $value, self::EMPTY_TITLE);
-            }
-
-            return new BulkInputRow(
-                $key,
-                $lineNumber,
-                $value,
-                BulkInputRow::KIND_TITLE,
-                title: $title,
-                year: (int)$matches[2],
-            );
+            $year = (int)$matches[2];
         }
 
-        return new BulkInputRow($key, $lineNumber, $value, BulkInputRow::KIND_TITLE, title: $value);
+        if ($title === '') {
+            return $this->invalid($key, $lineNumber, $value, self::EMPTY_TITLE);
+        }
+        if (mb_strlen($title) > MovieInput::MAX_QUERY) {
+            return $this->invalid($key, $lineNumber, $value, 'Enter a movie title of up to 150 characters.');
+        }
+
+        return new BulkInputRow($key, $lineNumber, $value, BulkInputRow::KIND_TITLE, title: $title, year: $year);
     }
 
     /**
@@ -137,26 +130,12 @@ final class BulkInputParser
             return $this->invalid($key, $lineNumber, $value, self::INVALID_PATH);
         }
 
-        $tmdbId = $this->positiveInteger($matches[1]);
+        $tmdbId = MovieInput::id(ltrim($matches[1], '0'));
         if ($tmdbId === null) {
             return $this->invalid($key, $lineNumber, $value, self::INVALID_ID);
         }
 
         return new BulkInputRow($key, $lineNumber, $value, BulkInputRow::KIND_TMDB_ID, tmdbId: $tmdbId);
-    }
-
-    private function positiveInteger(string $value): ?int
-    {
-        $normalized = ltrim($value, '0');
-        if ($normalized === '' || strlen($normalized) > strlen((string)PHP_INT_MAX)) {
-            return null;
-        }
-
-        if (strlen($normalized) === strlen((string)PHP_INT_MAX) && strcmp($normalized, (string)PHP_INT_MAX) > 0) {
-            return null;
-        }
-
-        return (int)$normalized;
     }
 
     private function invalid(string $key, int $lineNumber, string $value, string $error): BulkInputRow

@@ -143,3 +143,39 @@ afterEach(function () {
     \Craft::$app->getUser()->setIdentity(null);
     Plugin::$plugin->getSettings()->defaultSectionId = null;
 });
+
+beforeEach(function () {
+    $this->oldActor = Craft::$app->getUser()->getIdentity();
+    Craft::$app->getUser()->setIdentity(\craft\elements\User::find()->admin(true)->one());
+    $settings = \tinch\movieimporter\Plugin::$plugin->getSettings();
+    $settings->defaultSectionId = Seeder::moviesSectionId();
+    $settings->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
+});
+
+afterEach(function () {
+    Craft::$app->getUser()->setIdentity($this->oldActor);
+});
+
+it('rejects ambiguous IDs before requesting a preview', function ($id) {
+    $history = [];
+    FakeTmdb::injectResponses([new GuzzleResponse(200, [], '{"id":550,"title":"Test"}')], $history);
+    $body = ['tmdbId' => $id];
+    $preview = bc_make('movie', $body)->actionMovie();
+    expect($history)->toBe([])->and($preview->statusCode)->toBe(400)
+        ->and($preview->data['reason'])->toBe('invalid');
+})->with('invalid movie IDs');
+
+it('serializes preview recovery information independently of Craft HTTP 400', function ($status, $reason) {
+    if ($status === 0) {
+        FakeTmdb::injectError();
+    } else {
+        FakeTmdb::injectResponses([new GuzzleResponse($status, ['Retry-After' => '7'], '{"status_message":"PRIVATE_BODY"}')]);
+    }
+    $response = bc_make('movie', ['tmdbId' => 550])->actionMovie();
+    (new \yii\web\JsonResponseFormatter())->format($response);
+    $data = json_decode($response->content, true, flags: JSON_THROW_ON_ERROR);
+    expect($response->statusCode)->toBe(400)->and($data['reason'])->toBe($reason)
+        ->and($data['message'])->not->toContain('PRIVATE_BODY')
+        ->and($data['retryAfter'] ?? null)->toBe($status === 429 ? 7 : null);
+})->with([[0, 'unavailable'], [401, 'configuration'], [403, 'configuration'], [404, 'not-found'],
+    [429, 'throttled'], [503, 'unavailable']]);

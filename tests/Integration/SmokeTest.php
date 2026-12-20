@@ -1,6 +1,5 @@
 <?php
 
-use Craft;
 use craft\elements\Entry;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\records\LinkRecord;

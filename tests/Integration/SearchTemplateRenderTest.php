@@ -271,3 +271,9 @@ it('signals whether a resolved row just transitioned or was already in that stat
     // is what turns this assertion red.
     expect($js)->toContain('editUrl, options.fresh)');
 });
+
+it('explains the publishing and overwrite rules to authors in SearchTemplate', function () {
+    $html = str_render();
+    expect($html)->toContain('data-mi-import-rules', 'New movies start disabled', 'new people and genres start enabled',
+        'live entries', 'title', 'Missing values', 'linked files', 'manual headshots');
+});

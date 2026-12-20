@@ -276,6 +276,11 @@
     border-top: 1px solid var(--hairline-color, var(--gray-200));
 }
 
+.mi-bulk [data-mi-import-rules] {
+    max-width: 76ch;
+    margin-bottom: 12px;
+}
+
 .mi-bulk__reimport-warning {
     max-width: 68ch;
     margin: 0 0 12px;

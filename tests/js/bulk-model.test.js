@@ -105,6 +105,34 @@ describe('bulk row state model', () => {
         expect(model.counts()).toMatchObject({ ready: 1, invalid: 2, selectable: 1, blocking: 0 });
     });
 
+    it('counts each movie once by its current status, including a retry', () => {
+        const model = createModel([1, 2, 3, 4, 5, 6, 7].map((id) => ({ key: String(id), kind: 'tmdb-id', tmdbId: id })));
+        for (let id = 1; id <= 7; id += 1) {
+            model.applyExact(String(id), movie(id, 'Film', 1999, true));
+            model.setReimport(String(id), true);
+        }
+        ['queueing', 'queued', 'pending', 'failed', 'imported'].forEach((state, index) => {
+            model.setImportState(String(index + 1), state);
+        });
+        model.setImportState('6', 'failed', { outcome: 'nothing-imported' });
+        expect(model.counts()).toMatchObject({
+            ready: 1, selectable: 1, reimports: 1, queueing: 1, queued: 1, pending: 1, failed: 1, imported: 1, nothingImported: 1,
+        });
+        model.setImportState('4', 'queueing');
+        expect(model.counts()).toMatchObject({ ready: 1, failed: 0, queueing: 2 });
+    });
+
+    it('keeps a submitted movie excluded when an earlier title later matches it', () => {
+        const model = createModel([{ key: 'first', kind: 'title' }, { key: 'next', kind: 'tmdb-id', tmdbId: 1 }]);
+        model.applyExact('next', movie(1, 'Film', 1999, true));
+        model.setReimport('next', true);
+        model.setImportState('next', 'queued');
+        model.applyCandidates('first', [movie(1, 'Film', 1999)]);
+        model.select('first', 1);
+        expect(model.row('first').state).toBe('duplicate');
+        expect(model.counts()).toMatchObject({ duplicate: 1, ready: 0, reimports: 0, queued: 1 });
+    });
+
     it('preserves import state and metadata without letting callers mutate rows', () => {
         const model = createModel([{ key: 'line-1', kind: 'tmdb-id', tmdbId: 550 }]);
         const selectedMovie = movie(550, 'Fight Club', 1999);
@@ -143,6 +171,24 @@ describe('bulk row state model', () => {
             duplicate: 0,
             invalid: 1,
             blocking: 0,
+            reimports: 0,
+            queueing: 0,
+            queued: 0,
+            pending: 0,
+            imported: 0,
+            failed: 0,
+            nothingImported: 0,
         });
+    });
+    it('changes candidates, moves duplicate ownership and resets overwrite consent', () => {
+        const model = createModel([{ key: 'a', kind: 'title' }, { key: 'b', kind: 'tmdb-id', tmdbId: 2 }]);
+        model.applyExact('b', movie(2, 'Dune', 2021));
+        model.applyCandidates('a', [movie(1, 'Dune', 1984, true), movie(2, 'Dune', 2021)]);
+        model.select('a', 1);
+        model.setReimport('a', true);
+        expect(model.select('a', 2)).toMatchObject({ selectedTmdbId: 2, reimport: false, state: 'ready' });
+        expect(model.row('b').state).toBe('duplicate');
+        expect(model.select('a', 1)).toMatchObject({ selectedTmdbId: 1, reimport: false, selectable: false });
+        expect(model.row('b').state).toBe('ready');
     });
 });
