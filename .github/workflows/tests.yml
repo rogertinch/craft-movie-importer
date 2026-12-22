@@ -58,7 +58,7 @@ jobs:
       php: ${{ matrix.php }}
       database: ${{ matrix.database }}
       browser: ${{ matrix.browser == true }}
-      craft: '^5.0.0'
+      craft: '^5.12.7'
 
   extended:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -68,11 +68,12 @@ jobs:
         include:
           # An advisory-blocked floor is a failed compatibility check. Do not
           # install unsupported packages or silently substitute a newer Craft.
-          - {php: '8.2', database: 'mysql:8.0', craft: '5.0.0'}
-          - {php: '8.4', database: 'mariadb:11.4', craft: '^5.0.0'}
-          - {php: '8.2', database: 'postgres:17', craft: '^5.0.0'}
+          - {php: '8.2', database: 'mysql:8.0', craft: '5.12.7', browser: true}
+          - {php: '8.4', database: 'mariadb:11.4', craft: '^5.12.7'}
+          - {php: '8.2', database: 'postgres:17', craft: '^5.12.7'}
     uses: ./.github/workflows/test-host.yml
     with:
       php: ${{ matrix.php }}
       database: ${{ matrix.database }}
       craft: ${{ matrix.craft }}
+      browser: ${{ matrix.browser == true }}

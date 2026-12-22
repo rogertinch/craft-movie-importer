@@ -27,15 +27,14 @@ Review the [update behavior](#checking-an-import) and [artwork options](#artwork
 
 ## Requirements
 
-Composer targets Craft 5.x, PHP 8.2 through 8.x and Guzzle 7.19.1 through 7.x. Use a
-patched installation with a working [Craft queue](https://craftcms.com/docs/5.x/system/queue.html).
+This update requires Craft 5.12.7 or later in the 5.x series, PHP 8.2 through 8.x and
+Guzzle 7.19.1 through 7.x. Use a patched installation with a working [Craft queue](https://craftcms.com/docs/5.x/system/queue.html).
 The Guzzle minimum excludes versions affected by a [security advisory](https://github.com/guzzle/guzzle/security/advisories/GHSA-jxpx-53gf-mvvw).
 Check the full host dependency tree before deployment. Keep Composer advisory blocking enabled.
 
-This unreleased update was exercised on isolated Craft 5.10.13.2 hosts with PHP 8.4 and 8.5.
-Integration tests used prefixed tables on MySQL, PostgreSQL and MariaDB. The TMDB client
-tests also passed on PHP 8.2. The full minimum-version combination and a clean current
-Craft install still need verification. See `tests/README.md` in the source repository for
+The previous minimum was Craft 5.0.0. During release testing, [Craft 5.12.7](https://github.com/craftcms/cms/releases/tag/5.12.7)
+was the earliest Craft 5 version that Composer could install with its default advisory
+checks enabled. See `tests/README.md` in the source repository for
 the test matrix and disposable host setup.
 
 Use your own TMDB v3 API key. Confirm your intended use and image rights before importing.
@@ -128,6 +127,12 @@ before enabling imports for other editors.
   drains a test job. A completed queue job may still carry import warnings.
 
 ## Upgrading from 1.4.0 or earlier
+
+If you run an older Craft version, rehearse the Craft update on staging first. Keep
+Movie Importer at its installed version while checking other plugins and running
+Craft migrations. Verify an existing movie before updating Movie Importer. If a
+dependency blocks the upgrade, resolve it before proceeding. Keep Composer’s
+advisory checks enabled.
 
 1. Pause new submissions. Drain old import jobs and stop old workers. Back up the database,
    asset volumes and Project Config together. Jobs without an identifiable editor and
@@ -354,7 +359,9 @@ for local renditions.
 For first-pass imports, use a static upload folder or a title-backed `{title}` or `{slug}`
 path. A new entry has no `{id}` until Craft saves it. With an ID-based path the importer
 skips that download and warns. Review the saved movie and re-import to fill the field.
-Test generated titles, slug collisions and remote filesystems on staging.
+For a slug-based folder, the importer checks whether Craft needs to add a suffix to
+avoid an existing URL. This check does not reserve the URL. Test custom URL rules,
+generated titles, concurrent imports and remote filesystems on staging.
 
 Only HTTPS transfers from `image.tmdb.org/t/p/` are accepted. No redirects. Raster files
 must decode as JPEG, PNG, GIF or WebP and fit within 20 MiB, 8,192 pixels per side and

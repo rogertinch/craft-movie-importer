@@ -7,6 +7,8 @@
 - Choose whether to keep existing artwork selections or refresh changed images.
 
 ### Changed
+- Require Craft 5.12.7 or later in the 5.x series. Update older Craft installations
+  before installing this version. The minimum PHP version remains 8.2.
 - Check the movie destination and local key before review and submission. Explain optional
   setup gaps, numeric titles and read-only deployments.
 - Translate validation, job descriptions and saved outcomes in the editor’s language.
@@ -36,6 +38,8 @@
   separately. The internal jobId response now contains a private status token.
 
 ### Fixed
+- Put artwork in the correct slug folder when Craft adds a suffix to distinguish
+  two movies with the same title.
 - Require a fresh review when import settings change. Reload open import tabs after
   upgrading. Keep delayed failures from replacing newer search results.
 - Preserve section-specific entry types when reopening settings.

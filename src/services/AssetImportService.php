@@ -10,6 +10,7 @@ use craft\elements\User;
 use craft\events\AssetEvent;
 use craft\fields\Assets;
 use craft\helpers\Assets as AssetsHelper;
+use craft\helpers\ElementHelper;
 use Throwable;
 use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\Plugin;
@@ -115,6 +116,14 @@ final class AssetImportService extends Component
                 $code = 'folder';
                 $warnings[] = "Skipped the {$type} image. The folder needs an entry ID. Save and re-import to add it.";
                 return null;
+            }
+            // Craft may suffix a new movie's slug to avoid an existing URI.
+            // Preview that decision for the folder without changing the entry being saved.
+            if ($element instanceof Entry && !$element->id && $element->slug
+                && preg_match('/\{\{?\s*(?:(?:object|entry)\.)?slug\b/', (string)$subpath)
+                && ElementHelper::doesUriFormatHaveSlugTag($element->getUriFormat() ?? '')) {
+                $element = clone $element;
+                ElementHelper::setUniqueUri($element);
             }
             // Unknown override values must never authorize replacement.
             if (!self::allowsReplacement($this->artworkPolicy)

@@ -53,6 +53,20 @@ afterEach(function () {
     SettingsReset::people(Plugin::$plugin->getSettings());
 });
 
+function ii_removeFixtureFolder(string $root): void
+{
+    $base = Seeder::uploadsPath() . '/' . $root;
+    foreach (glob("$base/*/tmdb-*.png") as $file) {
+        if (!is_link($file) && file_get_contents($file) === FakeImages::png()) {
+            unlink($file);
+        }
+    }
+    foreach (glob("$base/*", GLOB_ONLYDIR) as $dir) {
+        @rmdir($dir);
+    }
+    @rmdir($base);
+}
+
 /** The one related asset on a field, as a saved Asset element. */
 function ii_relatedAsset(int $entryId, string $fieldHandle): Asset
 {
@@ -692,15 +706,45 @@ it('blocks an implicit move of attached artwork when the title changes', functio
         $elements->off(craft\services\Elements::EVENT_AUTHORIZE_SAVE, $deny);
         Craft::$app->getUser()->setIdentity($identity);
         [$field->restrictLocation, $field->restrictedLocationSource, $field->restrictedLocationSubpath] = $original;
-        $base = Seeder::uploadsPath() . '/' . $root;
-        foreach (glob("$base/*/tmdb-*.png") as $file) {
-            if (!is_link($file) && file_get_contents($file) === FakeImages::png()) {
-                unlink($file);
-            }
-        }
-        foreach (glob("$base/*", GLOB_ONLYDIR) as $dir) {
-            @rmdir($dir);
-        }
-        @rmdir($base);
+        ii_removeFixtureFolder($root);
     }
 })->with([true, false]);
+
+it('uses the final slug folder when another movie owns the requested URI', function (bool $restricted) {
+    $siteId = Craft::$app->getSites()->getPrimarySite()->id;
+    $site = Craft::$app->getEntries()->getSectionById(Seeder::moviesSectionId())->getSiteSettings()[$siteId];
+    $field = Seeder::movieEntryType()->getFieldLayout()->getFieldByHandle(Seeder::IMG_POSTER_FIELD);
+    $original = [
+        $site->hasUrls, $site->uriFormat, $field->restrictLocation, $field->restrictedLocationSource,
+        $field->restrictedLocationSubpath, $field->defaultUploadLocationSubpath,
+    ];
+    $root = 'mitest-' . bin2hex(random_bytes(6));
+    try {
+        $site->hasUrls = true;
+        $site->uriFormat = "$root/{slug}";
+        $existing = Seeder::movieEntry('Fight Club');
+        $existing->slug = 'fight-club';
+        expect(Craft::$app->getElements()->saveElement($existing))->toBeTrue()
+            ->and($existing->uri)->toBe("$root/fight-club");
+
+        $field->restrictLocation = $restricted;
+        $field->restrictedLocationSource = $field->defaultUploadLocationSource;
+        $field->restrictedLocationSubpath = $field->defaultUploadLocationSubpath = "$root/{slug}";
+        Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+        FakeImages::inject(FakeImages::pngResponse());
+        $result = (new ImportService())->import(II_TMDB_ID);
+        expect($result->status)->toBe(ImportResult::STATUS_CREATED)
+            ->and($result->warnings)->toBe([]);
+        $entry = Entry::find()->id($result->elementId)->status(null)->one();
+        $asset = ii_relatedAsset($result->elementId, $field->handle);
+        expect($entry->slug)->toBe('fight-club-2')
+            ->and($asset->getPath())->toBe("$entry->uri/$asset->filename")
+            ->and(FakeImages::requestedUrls())->toHaveCount(1);
+    } finally {
+        [
+            $site->hasUrls, $site->uriFormat, $field->restrictLocation, $field->restrictedLocationSource,
+            $field->restrictedLocationSubpath, $field->defaultUploadLocationSubpath,
+        ] = $original;
+        ii_removeFixtureFolder($root);
+    }
+})->with([false, true]);

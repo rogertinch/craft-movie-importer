@@ -8,7 +8,7 @@ See [Craft requirements](https://craftcms.com/docs/5.x/requirements.html).
 ## Fast checks
 
 ```sh
-composer update --with 'craftcms/cms:^5.0.0'
+composer update --with 'craftcms/cms:^5.12.7'
 composer show craftcms/cms
 composer show guzzlehttp/guzzle
 composer test
@@ -98,11 +98,11 @@ dependency tree per job and prints actual versions. Every integration job uses p
 
 | When | Craft constraint | PHP and database |
 | --- | --- | --- |
-| Every run | `^5.0.0` | 8.2 on MySQL 8, 8.5 on PostgreSQL 17 |
-| Every run, including PHPStan and the CP browser | `^5.0.0` | 8.4 on MySQL 8 |
-| Weekly and manual additions | `^5.0.0` | 8.4 on MariaDB 11.4, 8.2 on PostgreSQL 17 |
-| Weekly and manual minimum | `5.0.0` | 8.2 on MySQL 8 |
+| Every run | `^5.12.7` | 8.2 on MySQL 8, 8.5 on PostgreSQL 17 |
+| Every run, including PHPStan and the CP browser | `^5.12.7` | 8.4 on MySQL 8 |
+| Weekly and manual additions | `^5.12.7` | 8.4 on MariaDB 11.4, 8.2 on PostgreSQL 17 |
+| Weekly and manual minimum, including PHPStan and the CP browser | `5.12.7` | 8.2 on MySQL 8 |
 
-To check the exact floor in a separate checkout, substitute `--with 'craftcms/cms:5.0.0'`
+To check the exact floor in a separate checkout, substitute `--with 'craftcms/cms:5.12.7'`
 in the Composer command. A newer release cannot verify that floor. Record actual installed
 versions when reporting results. The matrix lists test targets. Only completed runs count as compatibility evidence.
