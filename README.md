@@ -3,9 +3,10 @@
 Search [TMDB](https://www.themoviedb.org/) from Craft’s control panel or paste a list
 of films. Review the matches and import them into your existing movie section.
 
-> This README describes the unreleased update. For the version currently on the
-> [Plugin Store](https://plugins.craftcms.com/movie-importer), see the
-> [1.4.0 instructions](https://github.com/rogertinch/craft-movie-importer/blob/1.4.0/README.md).
+> [!IMPORTANT]
+> **Upgrading to 1.5.0?** Update Craft to 5.12.7 or later in the 5.x series first.
+> Drain pending imports before updating Movie Importer. Older jobs require fresh
+> approval. Follow the [upgrade steps](#upgrading-from-140-or-earlier) before deploying.
 
 ## Features
 
@@ -27,15 +28,15 @@ Review the [update behavior](#checking-an-import) and [artwork options](#artwork
 
 ## Requirements
 
-This update requires Craft 5.12.7 or later in the 5.x series, PHP 8.2 through 8.x and
+Movie Importer 1.5.0 requires Craft 5.12.7 or later in the 5.x series, PHP 8.2 through 8.x and
 Guzzle 7.19.1 through 7.x. Use a patched installation with a working [Craft queue](https://craftcms.com/docs/5.x/system/queue.html).
 The Guzzle minimum excludes versions affected by a [security advisory](https://github.com/guzzle/guzzle/security/advisories/GHSA-jxpx-53gf-mvvw).
 Check the full host dependency tree before deployment. Keep Composer advisory blocking enabled.
 
-The previous minimum was Craft 5.0.0. During release testing, [Craft 5.12.7](https://github.com/craftcms/cms/releases/tag/5.12.7)
-was the earliest Craft 5 version that Composer could install with its default advisory
-checks enabled. See `tests/README.md` in the source repository for
-the test matrix and disposable host setup.
+We tested [Craft 5.12.7](https://github.com/craftcms/cms/releases/tag/5.12.7) with PHP 8.2,
+8.4 and 8.5 across MySQL 8, MariaDB 11.4 and PostgreSQL 17.
+See the [test matrix](https://github.com/rogertinch/craft-movie-importer/blob/1.5.0/tests/README.md)
+for the specific combinations and disposable host setup.
 
 Use your own TMDB v3 API key. Confirm your intended use and image rights before importing.
 See [Attribution and data handling](#attribution-and-data-handling).

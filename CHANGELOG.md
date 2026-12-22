@@ -1,14 +1,20 @@
 # Release Notes for Movie Importer
 
-## Unreleased
+## 1.5.0 - 2026-12-21
+
+> [!IMPORTANT]
+> This release requires Craft 5.12.7 or later in the 5.x series, PHP 8.2 through 8.x
+> and Guzzle 7.19.1 through 7.x. Update Craft first. Drain pending imports and stop
+> workers before updating Movie Importer. Older jobs require fresh approval.
+> Run `php craft up` for schema 1.3.0, verify destinations and editor permissions,
+> re-save settings and restart workers. Follow the
+> [upgrade guide](https://github.com/rogertinch/craft-movie-importer/blob/1.5.0/README.md#upgrading-from-140-or-earlier).
 
 ### Added
 - Review recent submissions from Search and Bulk import, including movies saved with warnings.
 - Choose whether to keep existing artwork selections or refresh changed images.
 
 ### Changed
-- Require Craft 5.12.7 or later in the 5.x series. Update older Craft installations
-  before installing this version. The minimum PHP version remains 8.2.
 - Check the movie destination and local key before review and submission. Explain optional
   setup gaps, numeric titles and read-only deployments.
 - Translate validation, job descriptions and saved outcomes in the editor’s language.
@@ -29,10 +35,7 @@
 - Search, the Entries slideout and Bulk review explain when updates go live, which values
   change and when existing files replace manual selections.
 - Settings lists file overrides and distinguishes cached image sizes from a connection check.
-- Drain pending imports before upgrading. Run Craft migrations for schema 1.3.0, verify
-  destinations on the source environment, re-save settings and restart queue workers.
-  Jobs from earlier versions require fresh approval. See the README upgrade instructions.
-- Require Guzzle 7.19.1 or newer in the 7.x series for the HTTP proxy security fix.
+- Raise the Guzzle minimum for the HTTP proxy security fix.
 - New settings saves use portable section and entry type UIDs. Legacy references remain readable.
 - The control panel identifies the primary site, shows TMDB credits and tracks each submission
   separately. The internal jobId response now contains a private status token.
