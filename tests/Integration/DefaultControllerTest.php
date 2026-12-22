@@ -61,8 +61,11 @@ function dc_bulkPage(): array
     return [$controller->renderedTemplate, $controller->renderedVariables, $view->assetBundles];
 }
 
+beforeEach(function () {
+    $this->configureDestination();
+});
+
 afterEach(function () {
-    Plugin::$plugin->getSettings()->defaultSectionId = null;
     Craft::$app->getView()->assetBundles = [];
 });
 
@@ -92,9 +95,15 @@ it('shares real CP URLs between the search and bulk tabs', function () {
     ]);
 });
 
-it('registers the bulk import CP route before the bare section route', function () {
+it('leaves CP route handlers off the console application', function () {
     $event = new RegisterUrlRulesEvent();
     Event::trigger(UrlManager::class, UrlManager::EVENT_REGISTER_CP_URL_RULES, $event);
+    expect($event->rules)->not->toHaveKey('movie-importer');
+});
+
+it('registers the bulk import CP route before the bare section route', function () {
+    $event = new RegisterUrlRulesEvent();
+    Plugin::registerCpRoutes($event);
 
     expect($event->rules)->toMatchArray([
         'movie-importer/bulk' => 'movie-importer/default/bulk',
@@ -132,3 +141,28 @@ it('renders an unavailable destination state without the bulk asset bundle', fun
     'never configured' => [null, false],
     'deleted section' => [99999999, true],
 ]);
+
+it('blocks unavailable movie setups before publishing review assets', function ($type, $key, $problem) {
+    $s = Plugin::$plugin->getSettings();
+    $s->defaultSectionId = Seeder::moviesSectionId();
+    $s->defaultEntryTypeHandle = $type;
+    $s->apiKey = $key;
+    [, $vars, $assets] = dc_bulkPage();
+    expect($vars['section'])->toBeNull()
+        ->and($vars['setupIssue'])->toContain($problem)
+        ->and($assets)->not->toHaveKey(BulkAsset::class);
+})->with([
+    ['missing_type', 'fixture', 'entry type'],
+    [Seeder::MOVIES_TYPE, '$MI_NO_SUCH_CREDENTIAL', 'API key'],
+]);
+
+it('keeps a scalar-only import available with an incomplete optional destination', function () {
+    $s = Plugin::$plugin->getSettings();
+    $s->defaultSectionId = Seeder::moviesSectionId();
+    $s->peopleSectionId = null;
+    $s->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+    [, $vars, $assets] = dc_bulkPage();
+    expect($vars['section'])->not->toBeNull()
+        ->and($assets)->toHaveKey(BulkAsset::class)
+        ->and(implode(' ', $vars['siteWarnings']))->toContain('Credits will be skipped');
+});

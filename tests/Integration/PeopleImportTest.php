@@ -310,3 +310,15 @@ it('still relates people for an install that only has the legacy peopleMap key',
     expect(pi_titlesOn($result->elementId, Seeder::PEOPLE_CAST_FIELD))->toBe(['MI Norton', 'MI Pitt']);
     expect(pi_titlesOn($result->elementId, Seeder::PEOPLE_DIRECTOR_FIELD))->toBe(['MI Fincher']);
 });
+
+it('prevents excess person creation on a limited field', function () {
+    $s = Plugin::$plugin->getSettings();
+    $s->defaultEntryTypeHandle = 'mitest_typed';
+    $s->relationMap = ['mitest_one' => 'cast'];
+    FakeTmdb::injectMovie(PI_TMDB_ID, pi_movieWithCredits());
+    $result = (new ImportService())->import(PI_TMDB_ID);
+    expect($result->isSuccess())->toBeTrue()
+        ->and(implode(' ', $result->warnings))->toContain('mitest_one', 'full')
+        ->and(pi_titlesOn($result->elementId, 'mitest_one'))->toBe(['MI Norton'])
+        ->and(Entry::find()->sectionId($s->peopleSectionId)->status(null)->title('MI Pitt')->exists())->toBeFalse();
+});

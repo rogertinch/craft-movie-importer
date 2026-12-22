@@ -395,3 +395,26 @@ it('splits unmappable rows per tab, not globally', function () {
     expect($tables[2]['unmappableRows'])->toHaveCount(1);
     expect($tables[2]['unmappableRows'][0]['handle'])->toBe(Seeder::UNMAPPABLE_FIELD);
 });
+
+it('keeps scalar choices separate by field capability in the same builder', function () {
+    $builder = new MappingOptionsBuilder();
+    $options = fn($field) => mob_values($builder->optionsForField($field));
+    expect($options(new PlainText()))->toContain('title', 'id', 'release_date', 'vote_average')
+        ->and($options(new craft\fields\Number()))->toContain('runtime', 'vote_average', 'id')->not->toContain('title')
+        ->and($options(new craft\fields\Date()))->toBe(['', 'release_date'])
+        ->and($options(new craft\fields\Date(['showDate' => false, 'showTime' => true])))->toBe([]);
+    foreach ([new class extends PlainText {}, new craft\fields\Table(), new craft\fields\Lightswitch(), new craft\fields\Dropdown()] as $field) {
+        expect($options($field))->toBe([]);
+    }
+});
+
+it('uses each layout alias for repeated Plain Text fields', function () {
+    $layout = new FieldLayout(['type' => Entry::class]);
+    $layout->setTabs([['name' => 'Content', 'elements' => array_map(fn($alias) => [
+        'type' => CustomField::class, 'fieldUid' => Seeder::field(Seeder::TEXT_FIELD)->uid, 'handle' => $alias,
+    ], ['firstLine', 'secondLine'])]]);
+    $type = new EntryType();
+    $type->setFieldLayout($layout);
+    $tables = (new MappingOptionsBuilder())->tablesForEntryType($type, new Settings());
+    expect(array_column($tables[1]['rows'], 'handle'))->toBe(['firstLine', 'secondLine']);
+});

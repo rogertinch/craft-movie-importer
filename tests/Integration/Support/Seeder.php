@@ -149,6 +149,7 @@ final class Seeder
         ]);
 
         $uploadsVolume = self::ensureUploadsVolume();
+        self::ensureUploadsVolume('mitest_second');
         $uploadSource = "volume:{$uploadsVolume->uid}";
 
         // Three separate fields because ImageMap is keyed field handle => type,
@@ -194,6 +195,21 @@ final class Seeder
             'sources' => ["section:{$peopleUid}"],
         ]);
         self::ensureFieldsOnType(self::MOVIES_TYPE, [$peopleCast, $peopleDirector, $peopleWriters]);
+
+        $typed = self::ensureEntryType('mitest_typed', 'Mitest Typed');
+        self::ensureEntryTypeOnSection($moviesSection, 'mitest_typed');
+        self::ensureFieldsOnType($typed->handle, [
+            self::ensureField(Entries::class, 'mitest_one', 'One relation', ['sources' => '*', 'maxRelations' => 1]),
+            self::ensureField(\craft\fields\Number::class, 'mitest_score', 'Score', ['decimals' => 1, 'max' => 10]),
+            self::ensureField(\craft\fields\Number::class, 'mitest_minutes', 'Minutes', ['max' => 300]),
+            self::ensureField(\craft\fields\Date::class, 'mitest_date', 'Release'),
+            self::ensureField(\craft\fields\Lightswitch::class, 'mitest_toggle', 'Toggle'),
+            self::ensureField(\craft\fields\Table::class, 'mitest_table', 'Table'),
+            self::ensureField(\craft\fields\Dropdown::class, 'mitest_options', 'Options', [
+                'options' => [['label' => 'Manual', 'value' => 'manual']],
+            ]),
+            $textField,
+        ]);
 
         self::ensureTitlelessEntryType();
         self::ensureEntryTypeOnSection($moviesSection, self::TITLELESS_TYPE);
@@ -278,39 +294,39 @@ final class Seeder
      * saveModifiedConfigData() call forces the same durability sections/
      * fields/volumes get for free from their own tables.
      */
-    private static function ensureUploadsVolume(): Volume
+    private static function ensureUploadsVolume(string $handle = self::UPLOADS_VOLUME): Volume
     {
-        if (Craft::$app->getFs()->getFilesystemByHandle(self::UPLOADS_FS) === null) {
+        if (Craft::$app->getFs()->getFilesystemByHandle($handle) === null) {
             $fs = new Local();
-            $fs->handle = self::UPLOADS_FS;
-            $fs->name = 'Mitest Uploads';
-            $fs->path = '@storage/mitest-uploads';
+            $fs->handle = $handle;
+            $fs->name = ($handle === self::UPLOADS_VOLUME ? 'Mitest Uploads' : 'Mitest Second');
+            $fs->path = '@storage/' . str_replace('_', '-', $handle);
             $fs->hasUrls = false;
 
             if (!Craft::$app->getFs()->saveFilesystem($fs)) {
                 throw new \RuntimeException('Seeder: could not save filesystem ' .
-                    self::UPLOADS_FS . ': ' . json_encode($fs->getErrors()));
+                    $handle . ': ' . json_encode($fs->getErrors()));
             }
 
             Craft::$app->getProjectConfig()->saveModifiedConfigData();
         }
 
-        $existing = Craft::$app->getVolumes()->getVolumeByHandle(self::UPLOADS_VOLUME);
+        $existing = Craft::$app->getVolumes()->getVolumeByHandle($handle);
         if ($existing !== null) {
             return $existing;
         }
 
         $volume = new Volume();
-        $volume->handle = self::UPLOADS_VOLUME;
-        $volume->name = 'Mitest Uploads';
-        $volume->setFsHandle(self::UPLOADS_FS);
+        $volume->handle = $handle;
+        $volume->name = ($handle === self::UPLOADS_VOLUME ? 'Mitest Uploads' : 'Mitest Second');
+        $volume->setFsHandle($handle);
 
         if (!Craft::$app->getVolumes()->saveVolume($volume)) {
             throw new \RuntimeException('Seeder: could not save volume ' .
-                self::UPLOADS_VOLUME . ': ' . json_encode($volume->getErrors()));
+                $handle . ': ' . json_encode($volume->getErrors()));
         }
 
-        return Craft::$app->getVolumes()->getVolumeByHandle(self::UPLOADS_VOLUME);
+        return Craft::$app->getVolumes()->getVolumeByHandle($handle);
     }
 
     public static function uploadsVolumeId(): int

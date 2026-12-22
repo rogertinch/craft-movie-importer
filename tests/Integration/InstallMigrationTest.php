@@ -1,7 +1,7 @@
 <?php
 
-use tinch\movieimporter\migrations\Install;
 use tinch\movieimporter\records\LinkRecord;
+use tinch\movieimporter\records\PendingUpload;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
 use yii\db\IntegrityException;
 
@@ -12,8 +12,8 @@ use yii\db\IntegrityException;
  * live schema and exercise its constraints with DML (which rolls back with the
  * per-test transaction). We deliberately never run safeDown() or a table-creating
  * safeUp() here: MySQL DDL implicitly commits and cannot be rolled back, so doing
- * so would destroy the shared install's table for every other test. safeDown()
- * (a one-line dropTableIfExists) is therefore left framework-trusted.
+ * so would destroy the shared install. tests/ci/lifecycle.sh verifies uninstall
+ * and reinstall in a separate disposable application before this suite runs.
  */
 
 /** A throwaway entry to satisfy links.elementId (NOT NULL FK); rolls back with the test. */
@@ -46,9 +46,16 @@ it('created the links table with the expected columns', function () {
     $cols = $schema->getColumnNames();
     sort($cols);
     expect($cols)->toBe([
-        'dateCreated', 'dateUpdated', 'elementId', 'id',
+        'artworkSource', 'dateCreated', 'dateUpdated', 'elementId', 'id',
         'lastImported', 'siteId', 'tmdbId', 'type', 'uid',
     ]);
+});
+
+it('adds optional warning details without requiring a historical backfill', function () {
+    $schema = Craft::$app->getDb()->getSchema()->getTableSchema(
+        \tinch\movieimporter\records\ImportAttempt::tableName(),
+    );
+    expect($schema->getColumn('warningDetails')->allowNull)->toBeTrue();
 });
 
 it('enforces a unique index on (tmdbId, type, siteId)', function () {
@@ -94,8 +101,20 @@ it('keeps approvals separate from permanent links and cleans them up with their 
     expect($references['siteId'])->toBe([$schema->getRawTableName('{{%sites}}'), 'CASCADE']);
 });
 
-it('is idempotent — safeUp() returns true when the table already exists', function () {
-    // The table exists (plugin installed), so safeUp() hits its early return and
-    // runs no DDL — safe to call against the shared install.
-    expect((new Install())->safeUp())->toBeTrue();
+it('keeps at most one pending file per identity and removes it with its site', function () {
+    $schema = Craft::$app->getDb()->getSchema();
+    $name = $schema->getRawTableName(PendingUpload::tableName());
+    $foreignKeys = $schema->getTableForeignKeys($name);
+    expect($foreignKeys)->toHaveCount(1);
+    $site = reset($foreignKeys);
+    expect($site->columnNames)->toBe(['siteId']);
+    expect($site->foreignTableName)->toBe($schema->getRawTableName('{{%sites}}'));
+    expect($site->onDelete)->toBe('CASCADE');
+    $unique = [];
+    foreach ($schema->getTableIndexes($name) as $index) {
+        if ($index->isUnique) {
+            $unique[] = $index->columnNames;
+        }
+    }
+    expect($unique)->toContain(['tmdbId', 'type', 'siteId']);
 });

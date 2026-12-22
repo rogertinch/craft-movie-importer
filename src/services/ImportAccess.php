@@ -16,19 +16,38 @@ final class ImportAccess
     public const GENRE_SITE_ERROR = 'Genres will be skipped. Choose a genre section available on the primary site.';
     public const PEOPLE_SITE_ERROR = 'Credits will be skipped. Choose a people section available on the primary site.';
 
+    /** Local checks only. A real search confirms authentication. */
+    public static function setupIssue(Settings $settings): ?string
+    {
+        $primary = Craft::$app->getSites()->getPrimarySite()->id;
+        $movie = Destination::resolve($settings->defaultSectionId, $settings->defaultEntryTypeHandle, $primary);
+        return match (true) {
+            !$movie->section => Craft::t('movie-importer', 'Choose a movie section and entry type in Movie Importer settings.'),
+            !Destination::selectable($movie->section, $primary) => Craft::t('movie-importer', 'The movie destination must be a Channel or Structure available on the primary site.'),
+            !$movie->entryType => Craft::t('movie-importer', 'The movie entry type is missing or no longer belongs to this section.'),
+            $settings->getResolvedApiKey() === '' => Craft::t('movie-importer', 'The TMDB API key is missing in this environment. Check the environment variable.'),
+            default => null,
+        };
+    }
+
     /** @return list<string> Only warn for destinations the map actually uses. */
     public static function siteWarnings(Settings $settings): array
     {
         $primary = Craft::$app->getSites()->getPrimarySite()->id;
-        $destinations = [
-            self::GENRE_SITE_ERROR => $settings->genreFields() ? $settings->genreSectionId : null,
-            self::PEOPLE_SITE_ERROR => $settings->peopleRoles() ? $settings->peopleSectionId : null,
-        ];
         $warnings = [];
-        foreach ($destinations as $message => $id) {
-            $section = $id ? Craft::$app->getEntries()->getSectionById($id) : null;
-            if ($section && !in_array($primary, $section->getSiteIds(), true)) {
-                $warnings[] = Craft::t('movie-importer', $message);
+        foreach (['genre' => $settings->genreFields(), 'people' => $settings->peopleRoles()] as $group => $fields) {
+            if (!array_filter($fields)) {
+                continue;
+            }
+            $destination = Destination::resolve(
+                $settings->{$group . 'SectionId'}, $settings->{$group . 'EntryTypeHandle'}, $primary,
+            );
+            if ($destination->section && !$destination->supportsSite()) {
+                $warnings[] = Craft::t('movie-importer', $group === 'genre' ? self::GENRE_SITE_ERROR : self::PEOPLE_SITE_ERROR);
+            } elseif (!$destination->available()) {
+                $warnings[] = $group === 'genre'
+                    ? Craft::t('movie-importer', 'Genres will be skipped. Choose an available Genre section and entry type.')
+                    : Craft::t('movie-importer', 'Credits will be skipped. Choose an available People section and entry type.');
             }
         }
         return $warnings;
@@ -116,34 +135,22 @@ final class ImportAccess
     public static function target(Settings $settings, ?Entry $existing): ?Entry
     {
         $siteId = Craft::$app->getSites()->getPrimarySite()->id;
-        $section = $settings->defaultSectionId
-            ? Craft::$app->getEntries()->getSectionById($settings->defaultSectionId)
-            : null;
-
-        if (!$section || !in_array($siteId, $section->getSiteIds(), true)) {
+        $destination = Destination::resolve($settings->defaultSectionId, $settings->defaultEntryTypeHandle, $siteId);
+        if (!$destination->available()) {
             return null;
         }
-
-        foreach ($section->getEntryTypes() as $type) {
-            if ($type->handle !== $settings->defaultEntryTypeHandle) {
-                continue;
-            }
-            if ($existing) {
-                return self::matches($existing, $section->id, $type->id, $siteId) ? $existing : null;
-            }
-            if ($section->type === Section::TYPE_SINGLE) {
-                return null;
-            }
-
-            $entry = new Entry();
-            $entry->sectionId = $section->id;
-            $entry->typeId = $type->id;
-            $entry->siteId = $siteId;
-            $entry->enabled = false;
-            return $entry;
+        $sectionId = $destination->section->id;
+        $typeId = $destination->entryType->id;
+        if ($existing) {
+            return self::matches($existing, $sectionId, $typeId, $siteId) ? $existing : null;
         }
 
-        return null;
+        $entry = new Entry();
+        $entry->sectionId = $sectionId;
+        $entry->typeId = $typeId;
+        $entry->siteId = $siteId;
+        $entry->enabled = false;
+        return $entry;
     }
 
     /** Compare the approved mapping and writable values, even for edits in the same second. */
@@ -156,6 +163,7 @@ final class ImportAccess
         return hash('sha256', json_encode([
             $config, $target->sectionId, $target->typeId, $target->siteId,
             $target->id, $target->id ? $target->uid : null, $target->title, $target->enabled,
+            $target->id ? $target->getAuthorIds() : [], $target->getEnabledForSite(), $target->slug,
             $target->dateUpdated?->getTimestamp(), $values,
         ], JSON_THROW_ON_ERROR));
     }

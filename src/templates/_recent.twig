@@ -11,15 +11,20 @@
             {% for row in recentImports %}
                 <tr>
                     <th scope="row">
-                        {% if row.editUrl %}<a href="{{ row.editUrl }}">{{ row.title ?: 'Untitled'|t('movie-importer') }}</a> {% endif %}
+                        {% if row.editUrl %}<a href="{{ row.editUrl|e }}">{{ (row.title ?: 'Untitled'|t('movie-importer'))|e }}</a> {% endif %}
                         TMDB #{{ row.tmdbId }}
                     </th>
                     <td>{{ row.submitted|datetime('short') }}</td>
                     <td>
                         {% if row.error ?? null %}
-                            {{ row.error }}
+                            {{ row.error|e }}
                         {% elseif row.state == 'imported' %}
-                            {{ (row.reason ?? null) == 'warnings' ? 'Saved with warnings. Review the entry and ask an administrator to check the logs.'|t('movie-importer') : 'Imported'|t('movie-importer') }}
+                            {% if (row.reason ?? null) == 'warnings' %}
+                                <strong>{{ 'Saved with warnings'|t('movie-importer') }}</strong>
+                                <div dir="auto">{{ (row.warningSummary ?? 'Review the entry and ask an administrator to check the logs.'|t('movie-importer'))|e }}</div>
+                            {% else %}
+                                {{ 'Imported'|t('movie-importer') }}
+                            {% endif %}
                         {% elseif row.state == 'failed' %}
                             {{ 'Import failed'|t('movie-importer') }}
                         {% elseif row.state == 'nothing-imported' %}

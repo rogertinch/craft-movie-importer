@@ -2,14 +2,20 @@
 
 namespace tinch\movieimporter\services;
 
-use craft\base\ElementContainerFieldInterface;
+use Craft;
 use craft\base\FieldInterface;
-use craft\base\RelationalFieldInterface;
+use craft\elements\Asset;
+use craft\elements\conditions\entries\SectionConditionRule;
+use craft\elements\conditions\entries\TypeConditionRule;
 use craft\elements\Entry;
 use craft\fields\Assets;
 use craft\fields\BaseRelationField;
+use craft\fields\Date;
+use craft\fields\Number;
+use craft\fields\PlainText;
 use craft\models\EntryType;
 use craft\models\Section;
+use tinch\movieimporter\tmdb\dto\MovieDetail;
 
 /**
  * The single source of truth for what a TMDB movie may be written to on the
@@ -20,18 +26,49 @@ use craft\models\Section;
  */
 final class ImportMappingPolicy
 {
-    /**
-     * Whether a TMDB scalar may be mapped onto the given field.
-     *
-     * Relational fields (Assets, Categories, Entries, Tags, Users, Link) and
-     * element container fields (Matrix, Addresses) either throw or silently
-     * drop a plain string handed to setFieldValue(), so they are never
-     * eligible.
-     */
+    /** @return list<string> Only expose field contracts we know how to round-trip. */
+    public function scalarPaths(FieldInterface $field): array
+    {
+        return match ($field::class) {
+            PlainText::class => array_keys(MovieDetail::mappablePaths()),
+            Number::class => ['runtime', 'budget', 'revenue', 'vote_average', 'vote_count', 'id'],
+            Date::class => $field->showDate ? ['release_date'] : [],
+            default => [],
+        };
+    }
+
     public function isScalarMappable(FieldInterface $field): bool
     {
-        return !($field instanceof RelationalFieldInterface)
-            && !($field instanceof ElementContainerFieldInterface);
+        return $this->scalarPaths($field) !== [];
+    }
+
+    /** A missing or incompatible value must never clear an editorial value. */
+    public function scalarValue(FieldInterface $field, string $path, string|int|float $value, Entry $entry): mixed
+    {
+        if (!in_array($path, $this->scalarPaths($field), true)) {
+            return null;
+        }
+
+        if ($field instanceof Date) {
+            // TMDB provides a calendar date, with no UTC offset or time of day.
+            $value = \DateTime::createFromFormat('!Y-m-d', (string)$value, new \DateTimeZone(Craft::$app->getTimeZone()));
+            if (!$value || ($field->min && $value->format('Y-m-d') < $field->min->format('Y-m-d'))
+                || ($field->max && $value->format('Y-m-d') > $field->max->format('Y-m-d'))) {
+                return null;
+            }
+        } elseif ($field instanceof Number) {
+            $value = $field->serializeValue($value, $entry);
+            if (($field->min !== null && $value < $field->min) || ($field->max !== null && $value > $field->max)) {
+                return null;
+            }
+        } else {
+            $value = (string)$value;
+            if (($field->charLimit && mb_strlen($value) > $field->charLimit)
+                || ($field->byteLimit && strlen($value) > $field->byteLimit)) {
+                return null;
+            }
+        }
+        return $field->normalizeValue($value, $entry);
     }
 
     /**
@@ -57,23 +94,12 @@ final class ImportMappingPolicy
      */
     public function isImageMappable(FieldInterface $field): bool
     {
-        return $field instanceof Assets;
+        return $field instanceof Assets
+            && (!$field->restrictFiles || in_array(Asset::KIND_IMAGE, $field->allowedKinds ?? [], true));
     }
 
     /**
-     * Whether the given field may hold a relation to entries — i.e. it is a
-     * relational field whose related element type is Entry (the Entries field,
-     * and any subclass). Consulted by settings.twig (to filter the genre and
-     * people field dropdowns) and by ImportService::applyGenres()/applyPeople().
-     *
-     * Genres and people share this rule exactly, so they share this method
-     * rather than one of them getting a differently-named alias for it — the
-     * call sites keep their own vocabulary in the warning nouns
-     * resolveMappableField() takes ('genre relation', 'people relation').
-     *
-     * Keyed on BaseRelationField + elementType() rather than `instanceof
-     * Entries` so it survives Craft 6's rename of craft\fields\Entries to
-     * CraftCms\Cms\Field\Entries.
+     * Use the related element type to support Entries-compatible relation fields.
      */
     public function isEntriesRelation(FieldInterface $field): bool
     {
@@ -94,9 +120,9 @@ final class ImportMappingPolicy
         }
 
         /** @var BaseRelationField $field */
-        // Craft's own source resolution — reads $source vs $sources depending on
-        // allowMultipleSources, so we don't reimplement (or drift from) that rule.
-        $sources = $field->getInputSources();
+        // Craft's Entries CP input additionally filters by the signed-in user.
+        // Workers have no CP session. ImportAccess checks the queued actor separately.
+        $sources = $field->allowMultipleSources ? $field->sources : [$field->source];
 
         // '*' means "all sources"; otherwise sources is a list of keys such as
         // "section:<uid>".
@@ -105,5 +131,30 @@ final class ImportMappingPolicy
         }
 
         return in_array("section:{$section->uid}", (array)$sources, true);
+    }
+
+    public function canRelate(BaseRelationField $field, Destination $destination): bool
+    {
+        if (!$destination->available() || !$this->canRelateToSection($field, $destination->section)) {
+            return false;
+        }
+        if ($field->targetSiteId && Craft::$app->getIsMultiSite()
+            && $field->targetSiteId !== Craft::$app->getSites()->getSiteById($destination->siteId)->uid) {
+            return false;
+        }
+        // Only these rules depend exclusively on already-known attributes.
+        foreach ($field->getSelectionCondition()?->getConditionRules() ?? [] as $rule) {
+            if ($rule instanceof TypeConditionRule || $rule instanceof SectionConditionRule) {
+                $candidate = new Entry([
+                    'siteId' => $destination->siteId,
+                    'sectionId' => $destination->section->id,
+                    'typeId' => $destination->entryType->id,
+                ]);
+                if (!$rule->matchElement($candidate)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 }

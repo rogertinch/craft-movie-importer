@@ -97,19 +97,15 @@ it('scopes the overwrite claim to scalar/image rows and states the relation rows
     );
 });
 
+function sr_cascadeData(): array
+{
+    $html = sr_renderSettings();
+    expect(preg_match('/data-mi-settings="([^"]+)"/', $html, $matches))->toBe(1);
+    return json_decode(html_entity_decode($matches[1], ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR);
+}
+
 it('registers a typesBySection map keyed by the same section UIDs as the selects', function () {
-    sr_renderSettings();
-
-    // The cascade's {% js %} registers into the View, not the returned HTML
-    // string. getBodyHtml() renders the registered scripts.
-    $body = Craft::$app->getView()->getBodyHtml();
-
-    expect($body)->toContain('typesBySection');
-
-    // Extract the object literal: var typesBySection = {...};
-    expect(preg_match('/typesBySection\s*=\s*(\{.*?\});/s', $body, $mm))->toBe(1);
-    $map = json_decode($mm[1], true);
-    expect($map)->toBeArray();
+    $map = sr_cascadeData()['typesBySection'];
     expect($map)->not->toBe([]);
 
     $sectionUids = array_column(Craft::$app->getEntries()->getAllSections(), 'uid');
@@ -356,20 +352,9 @@ it('round-trips a saved relationMap mapping while no movie entry type resolves',
         ->toContain('<input type="hidden" name="relationMap[' . Seeder::PEOPLE_CAST_FIELD . ']" value="cast">');
 });
 
-it('emits an Assets-field map keyed by entry type handle so the headshot select can cascade', function () {
-    // The screen renders every other region from the SAVED movie entry type,
-    // server-side. The headshot select is driven by a SECOND layout — the
-    // people entry type's — which the editor can change without saving, so the
-    // cascade needs that layout client-side. This pins the map the extended
-    // cascade reads; nothing in either suite executes the script itself.
+it('scopes headshot choices to the selected entry type UID', function () {
     sr_configurePeople();
-    sr_renderSettings();
-
-    $body = Craft::$app->getView()->getBodyHtml();
-
-    expect(preg_match('/assetFieldsByType\s*=\s*(\{.*?\});/s', $body, $mm))->toBe(1);
-    $map = json_decode($mm[1], true);
-    expect($map)->toBeArray();
+    $map = sr_cascadeData()['assetFieldsByType'];
 
     // Keyed per entry type and NOT merged: the people type offers its own
     // headshot field and none of the movie type's Assets fields, which is the
@@ -1022,8 +1007,7 @@ it('shows a safe settings warning for an offline image configuration endpoint', 
         \tinch\movieimporter\tests\Integration\Support\FakeTmdb::injectResponses([
             new \GuzzleHttp\Psr7\Response(503, [], '{"status_message":"PRIVATE_RESPONSE_SENTINEL"}'),
         ]);
-        (new ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin,
-            new \tinch\movieimporter\tmdb\TmdbConfig(Plugin::$plugin->getTmdb()));
+        Plugin::$plugin->set('tmdbConfig', new \tinch\movieimporter\tmdb\TmdbConfig(Plugin::$plugin->getTmdb()));
         $html = sr_renderSettings();
         expect($html)->not->toContain('PRIVATE_RESPONSE_SENTINEL', 'PRIVATE_KEY_SENTINEL')
             ->and($html)->toContain('TMDB is unavailable');
@@ -1040,8 +1024,7 @@ it('diagnoses an unresolved key without remote configuration even on a cache hit
         new \GuzzleHttp\Psr7\Response(200, [], '{"images":{}}'),
     ], $history);
     if (!$warm) {
-        (new ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin,
-            new \tinch\movieimporter\tmdb\TmdbConfig(Plugin::$plugin->getTmdb()));
+        Plugin::$plugin->set('tmdbConfig', new \tinch\movieimporter\tmdb\TmdbConfig(Plugin::$plugin->getTmdb()));
     }
     $html = sr_renderSettings();
     expect($history)->toHaveCount(0);
@@ -1051,9 +1034,10 @@ it('diagnoses an unresolved key without remote configuration even on a cache hit
 
 it('separates cached sizes from active credentials after rotation', function () {
     $plugin = Plugin::$plugin;
-    $client = $plugin->getTmdb();
     $history = [];
-    $transport = (new ReflectionProperty($client, 'http'))->getValue($client);
+    $transport = new \GuzzleHttp\Client();
+    $plugin->set('tmdbHttp', $transport);
+    $client = $plugin->getTmdb();
     $stack = $transport->getConfig('handler');
     $stack->setHandler(new \GuzzleHttp\Handler\MockHandler([
         new \GuzzleHttp\Psr7\Response(200, [], '{"results":[]}'),
@@ -1091,3 +1075,85 @@ it('identifies settings controlled by a config file without displaying the key',
         Craft::$app->set('config', $config);
     }
 });
+
+it('warns before dropping visible unsupported mappings and only preserves absent handles', function () {
+    sr_configureMovie();
+    $settings = Plugin::$plugin->getSettings();
+    $settings->movieMap = [Seeder::UNMAPPABLE_FIELD => 'title', 'missingText' => 'overview', Seeder::IMG_POSTER_FIELD => 'title'];
+    $settings->imageMap = [Seeder::UNMAPPABLE_FIELD => 'logo'];
+    $settings->peopleMap = [Seeder::UNMAPPABLE_FIELD => 'cast', 'missingRole' => 'job:Director'];
+    $html = sr_renderSettings();
+    expect($html)->not->toContain('name="movieMap[mitest_unmappable]"', 'name="imageMap[mitest_unmappable]"',
+        'name="relationMap[mitest_unmappable]"', 'name="movieMap[' . Seeder::IMG_POSTER_FIELD . ']"')
+        ->and($html)->toContain('name="movieMap[missingText]"', 'name="relationMap[missingRole]"', 'Saving removes');
+    $dom = new DOMDocument();
+    @$dom->loadHTML($html);
+    $pairs = [];
+    foreach ((new DOMXPath($dom))->query('//input[@name and not(@disabled)] | //select[@name and not(@disabled)]') as $control) {
+        $name = $control->getAttribute('name');
+        if (!preg_match('/^(movieMap|imageMap|relationMap)\[/', $name)) {
+            continue;
+        }
+        $value = $control->getAttribute('value');
+        foreach ($control->getElementsByTagName('option') as $option) {
+            if ($option->hasAttribute('selected')) {
+                $value = $option->getAttribute('value');
+            }
+        }
+        $pairs[] = urlencode($name) . '=' . urlencode($value);
+    }
+    parse_str(implode('&', $pairs), $posted);
+
+    // Match Plugins::savePluginSettings(), which persists posted keys only.
+    $settings->setAttributes($posted, false);
+    $packed = \craft\helpers\ProjectConfig::packAssociativeArrays($settings->toArray(array_keys($posted)));
+    $restored = new Settings(\craft\helpers\ProjectConfig::unpackAssociativeArrays($packed));
+    expect(array_filter($restored->movieMap))->toBe(['missingText' => 'overview'])
+        ->and(array_filter($restored->imageMap))->toBe([])
+        ->and(array_filter($restored->peopleRoles()))->toBe(['missingRole' => 'job:Director']);
+});
+
+it('keeps a saved single recoverable only on its own select', function () {
+    sr_configureMovie();
+    $section = Craft::$app->getEntries()->getSectionById(Seeder::moviesSectionId());
+    $original = $section->type;
+    try {
+        $section->type = craft\models\Section::TYPE_SINGLE;
+        $html = sr_renderSettings();
+        expect(substr_count($html, 'value="' . $section->uid . '"'))->toBe(1)
+            ->and($html)->toContain('Channel or Structure');
+    } finally {
+        $section->type = $original;
+    }
+});
+
+it('keeps section-local type handles selected when submitting settings', function (bool $legacy) {
+    $settings = Plugin::$plugin->getSettings();
+    $original = [];
+    try {
+        foreach (['default' => Seeder::moviesSectionId(), 'genre' => Seeder::genresSectionId(), 'people' => Seeder::peopleSectionId()] as $prefix => $id) {
+            $section = Craft::$app->getEntries()->getSectionById($id);
+            $types = $section->getEntryTypes();
+            $original[$prefix] = [$section, $types];
+            $alias = 'local_' . $prefix;
+            $section->setEntryTypes([['uid' => $types[0]->uid, 'handle' => $alias]]);
+            $settings->{$prefix . 'SectionId'} = $id;
+            $settings->{$prefix . 'EntryTypeHandle'} = $legacy ? $alias : null;
+            $settings->{$prefix . 'EntryTypeUid'} = $legacy ? null : $types[0]->uid;
+        }
+        $doc = new DOMDocument();
+        @$doc->loadHTML(sr_renderSettings());
+        $xpath = new DOMXPath($doc);
+        foreach ($original as $prefix => [$section, $types]) {
+            $name = $prefix . 'EntryTypeUid';
+            $selected = $xpath->query("//select[@name='$name']/option[@selected]")->item(0);
+            expect($selected?->getAttribute('value'))->toBe($types[0]->uid);
+            $settings->$name = $selected->getAttribute('value');
+            expect($settings->resolved()->{$prefix . 'EntryTypeHandle'})->toBe('local_' . $prefix);
+        }
+    } finally {
+        foreach ($original as [$section, $types]) {
+            $section->setEntryTypes($types);
+        }
+    }
+})->with([true, false]);

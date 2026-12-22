@@ -6,7 +6,6 @@ use Craft;
 use craft\base\FieldInterface;
 use craft\errors\FieldNotFoundException;
 use craft\models\EntryType;
-use craft\models\Section;
 use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\PeopleMap;
 use tinch\movieimporter\models\Settings;
@@ -35,13 +34,8 @@ final class MappingOptionsBuilder
     public const MAP_RELATION = 'relationMap';
 
     /**
-     * The three option vocabularies, built at most once per instance.
-     *
-     * optionsForField() runs per row, so on a 16-field entry type the 27-option
-     * relation list was rebuilt for every Entries field and the scalar list for
-     * every mappable one — re-walking PeopleMap::roles() and
-     * MovieDetail::mappablePaths() each time. They cannot vary within a render:
-     * nothing here depends on the field, only on the map key.
+     * Share identical options within this render. Scalar lists depend on
+     * field capabilities, so a Number must not inherit Plain Text choices.
      *
      * @var array<string, list<array<string, string>>>
      */
@@ -90,13 +84,9 @@ final class MappingOptionsBuilder
     {
         // Resolved once. A per-row lookup would issue one query per Entries
         // field on the entry type for two values that cannot change mid-render.
-        $genreSection = $settings->genreSectionId !== null
-            ? Craft::$app->getEntries()->getSectionById($settings->genreSectionId)
-            : null;
-
-        $peopleSection = $settings->peopleSectionId !== null
-            ? Craft::$app->getEntries()->getSectionById($settings->peopleSectionId)
-            : null;
+        $siteId = Craft::$app->getSites()->getPrimarySite()->id;
+        $genres = Destination::resolve($settings->genreSectionId, $settings->genreEntryTypeHandle, $siteId);
+        $people = Destination::resolve($settings->peopleSectionId, $settings->peopleEntryTypeHandle, $siteId);
 
         $tables = [[
             'heading' => null,
@@ -125,7 +115,7 @@ final class MappingOptionsBuilder
                     continue;
                 }
 
-                $rows[] = $this->fieldRow($field, $settings, $genreSection, $peopleSection);
+                $rows[] = $this->fieldRow($field, $settings, $genres, $people);
             }
 
             if ($rows === []) {
@@ -182,8 +172,8 @@ final class MappingOptionsBuilder
     private function fieldRow(
         FieldInterface $field,
         Settings $settings,
-        ?Section $genreSection,
-        ?Section $peopleSection,
+        Destination $genres,
+        Destination $people,
     ): array {
         $mapKey = $this->mapKeyForField($field);
         $value = $this->savedValue($field->handle, $mapKey, $settings);
@@ -198,7 +188,7 @@ final class MappingOptionsBuilder
             'locked' => false,
             'lockedLabel' => null,
             'warning' => $mapKey === self::MAP_RELATION
-                ? $this->relationWarning($field, $value, $settings, $genreSection, $peopleSection)
+                ? $this->relationWarning($field, $value, $settings, $genres, $people)
                 : null,
         ];
     }
@@ -226,8 +216,8 @@ final class MappingOptionsBuilder
         FieldInterface $field,
         string $value,
         Settings $settings,
-        ?Section $genreSection,
-        ?Section $peopleSection,
+        Destination $genres,
+        Destination $people,
     ): ?string {
         if ($value === '') {
             return null;
@@ -245,14 +235,8 @@ final class MappingOptionsBuilder
         }
 
         $isGenre = $value === Settings::ROLE_GENRE;
-        $section = $isGenre ? $genreSection : $peopleSection;
-
-        // A destination that isn't configured is the ONE state this screen used
-        // to stay silent about, and it is silent at the other end too:
-        // ImportService::applyGenres()/applyPeople() return an empty warnings
-        // array when the section id is null, so the queue log carries nothing
-        // either. The row looks healthy, the import reports success, and the
-        // field is empty forever. Warn here, and warn there.
+        $destination = $isGenre ? $genres : $people;
+        $section = $destination->section;
         if ($section === null) {
             return $isGenre
                 ? Craft::t('movie-importer', 'The “{field}” field is mapped to genres, but no Genre section is set — nothing will be imported into it. Choose one under Related entry destinations.', [
@@ -263,8 +247,6 @@ final class MappingOptionsBuilder
                 ]);
         }
 
-        // The section alone isn't enough: both apply methods also require the
-        // entry type, and bail just as quietly without it.
         $entryTypeHandle = $isGenre
             ? $settings->genreEntryTypeHandle
             : $settings->peopleEntryTypeHandle;
@@ -280,7 +262,10 @@ final class MappingOptionsBuilder
         }
 
         if ($this->policy->canRelateToSection($field, $section)) {
-            return null;
+            return $this->policy->canRelate($field, $destination) ? null : Craft::t('movie-importer',
+                'Check the site, section and allowed entry types for “{field}” before importing.',
+                ['field' => $this->isolate($field->name)],
+            );
         }
 
         return Craft::t('movie-importer', 'The “{field}” field can’t relate entries from the “{section}” section, so what it receives won’t be saved on import. Add that section to the field’s sources, or choose a different field or section.', [
@@ -322,8 +307,10 @@ final class MappingOptionsBuilder
             return [];
         }
 
-        return $this->optionCache[$mapKey] ??= match ($mapKey) {
-            self::MAP_MOVIE => $this->scalarOptions(),
+        $paths = $this->policy->scalarPaths($field);
+        $key = $mapKey . ':' . implode(',', $paths);
+        return $this->optionCache[$key] ??= match ($mapKey) {
+            self::MAP_MOVIE => $this->scalarOptions($paths),
             self::MAP_IMAGE => $this->imageOptions(),
             self::MAP_RELATION => $this->relationOptions(),
         };
@@ -393,21 +380,9 @@ final class MappingOptionsBuilder
         return [['label' => '—', 'value' => '']];
     }
 
-    /** @return list<array<string, string>> */
     /**
-     * Which group each TMDB scalar path belongs to on the settings screen.
-     *
-     * Presentation only — it changes nothing about what may be mapped where.
-     * ImportMappingPolicy::isScalarMappable() is a purely NEGATIVE test (not
-     * relational, not a container), so Date, Time, Money, Lightswitch, Color,
-     * Table and friends all pass it and are each offered all fifteen paths.
-     * Grouping does not fix that, but it makes the mismatch visible at the
-     * moment of choosing: a developer mapping a Date field sees "Dates" with
-     * one member in it. Narrowing the vocabulary per field type is the real
-     * fix and is deliberately NOT done here — it would have to default
-     * permissive for unknown third-party field types, which is a behaviour
-     * change with its own risk, and this screen shipping a visible signal is
-     * worth more than it shipping a guess.
+     * Presentation order only. ImportMappingPolicy::scalarPaths() filters
+     * these choices for each field type during mapping and import.
      *
      * @var array<string, list<string>>
      */
@@ -419,9 +394,9 @@ final class MappingOptionsBuilder
     ];
 
     /** @return list<array<string, string>> */
-    private function scalarOptions(): array
+    private function scalarOptions(array $allowed): array
     {
-        $paths = MovieDetail::mappablePaths();
+        $paths = array_intersect_key(MovieDetail::mappablePaths(), array_flip($allowed));
         $options = $this->blank();
 
         foreach (self::SCALAR_GROUPS as $group => $groupPaths) {

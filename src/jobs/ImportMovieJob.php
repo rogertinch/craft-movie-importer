@@ -3,6 +3,7 @@
 namespace tinch\movieimporter\jobs;
 
 use Craft;
+use craft\i18n\Translation;
 use craft\queue\BaseJob;
 use tinch\movieimporter\models\ImportResult;
 use tinch\movieimporter\models\ImportState;
@@ -40,7 +41,7 @@ class ImportMovieJob extends BaseJob implements RetryableJobInterface
     public function execute($queue): void
     {
         if (!$this->attemptUid) {
-            throw new \RuntimeException('This legacy import must be reviewed and queued again.');
+            throw new \RuntimeException(Craft::t('movie-importer', 'This legacy import must be reviewed and queued again.'));
         }
 
         $budget = $this->createBudget();
@@ -89,14 +90,16 @@ class ImportMovieJob extends BaseJob implements RetryableJobInterface
                 }
             }
             $reference = ImportFailure::report($claimed ? 'worker' : 'claim', 'failed', $this->tmdbId, $attempt->uid ?? null);
-            throw new \RuntimeException("Movie import $reference failed. Review and resubmit.");
+            throw new \RuntimeException(Craft::t('movie-importer', 'Movie import {reference} failed. Review and resubmit.', [
+                'reference' => $reference,
+            ]));
         }
     }
 
     protected function defaultDescription(): ?string
     {
         return $this->movieTitle !== null
-            ? "Importing “{$this->movieTitle}” from TMDB"
-            : "Importing TMDB movie {$this->tmdbId}";
+            ? Translation::prep('movie-importer', 'Importing “{title}” from TMDB', ['title' => $this->movieTitle])
+            : Translation::prep('movie-importer', 'Importing TMDB movie {id}', ['id' => (string)$this->tmdbId]);
     }
 }

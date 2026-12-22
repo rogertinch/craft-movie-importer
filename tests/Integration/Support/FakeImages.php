@@ -45,10 +45,7 @@ final class FakeImages
         $stack->push(Middleware::history(self::$history));
         $client = new Client(['handler' => $stack]);
 
-        // Private since PHP 8.1 needs no setAccessible() — that call is itself
-        // deprecated on 8.5. Same approach as FakeTmdb.
-        (new \ReflectionProperty(Plugin::class, 'imageDownloader'))
-            ->setValue(Plugin::$plugin, new ImageDownloader($client));
+        Plugin::$plugin->set('imageDownloader', new ImageDownloader($client));
     }
 
     /**

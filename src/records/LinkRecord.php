@@ -10,6 +10,8 @@ use DateTime;
 use RuntimeException;
 use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\ImportState;
+use tinch\movieimporter\services\AssetImportService;
+use tinch\movieimporter\services\ImportWarnings;
 
 /**
  * @property int $id
@@ -17,6 +19,7 @@ use tinch\movieimporter\models\ImportState;
  * @property int $elementId
  * @property string $type
  * @property int $siteId
+ * @property string|null $artworkSource
  * @property string|null $lastImported
  */
 class LinkRecord extends ActiveRecord
@@ -62,6 +65,22 @@ class LinkRecord extends ActiveRecord
         }
     }
 
+    /**
+     * Craft's editor does not share our TMDB mutex. Serialize the final
+     * re-read and save against native edits, after all remote I/O is done.
+     */
+    public static function withLockedTarget(int $entryId, callable $work): mixed
+    {
+        $db = Craft::$app->getDb();
+        return $db->transaction(static function () use ($db, $entryId, $work) {
+            $params = [':id' => $entryId];
+            $db->createCommand('SELECT [[id]] FROM {{%elements}} WHERE [[id]] = :id FOR UPDATE', $params)->queryScalar();
+            $db->createCommand('SELECT [[id]] FROM {{%elements_sites}} WHERE [[elementId]] = :id FOR UPDATE', $params)->queryColumn();
+            $db->createCommand('SELECT [[id]] FROM ' . self::tableName() . ' WHERE [[elementId]] = :id FOR UPDATE', $params)->queryColumn();
+            return $work();
+        }, $db->getIsMysql() ? \yii\db\Transaction::READ_COMMITTED : null);
+    }
+
     /** Element, permanent identity and successful outcome share one short transaction. */
     public static function saveEntry(
         Entry $entry,
@@ -70,20 +89,21 @@ class LinkRecord extends ActiveRecord
         ?self $link,
         ?ImportAttempt $attempt = null,
         bool $warnings = false,
+        ?ImportWarnings $notices = null,
     ): bool {
         $db = Craft::$app->getDb();
         // Independent entry inserts can contend on InnoDB gap locks when
         // Craft replaces author rows. Scope isolation to this transaction.
         $tx = $db->beginTransaction($db->getIsMysql() ? \yii\db\Transaction::READ_COMMITTED : null);
         try {
-            if (!Craft::$app->getElements()->saveElement($entry)) {
+            if (!AssetImportService::saveWithoutMovingAssets($entry)) {
                 $tx->rollBack();
                 return false;
             }
             if (!self::write($tmdbId, $entry->id, $type, $entry->siteId, $link)) {
                 throw new RuntimeException('Could not save the TMDB link.');
             }
-            $attempt?->finish(ImportState::IMPORTED, $entry->id, $warnings ? 'warnings' : null);
+            $attempt?->finish(ImportState::IMPORTED, $entry->id, $warnings ? 'warnings' : null, notices: $notices);
             $tx->commit();
             return true;
         } catch (\Throwable $e) {
@@ -135,12 +155,14 @@ class LinkRecord extends ActiveRecord
         string $type,
         int $siteId,
         ?self $existing = null,
+        ?string $artworkSource = null,
     ): bool {
         $link = $existing ?? new static();
         $link->tmdbId = $tmdbId;
         $link->elementId = $elementId;
         $link->type = $type;
         $link->siteId = $siteId;
+        $link->artworkSource = $artworkSource;
         $link->lastImported = new DateTime();
 
         return $link->save();

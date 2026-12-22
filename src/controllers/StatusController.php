@@ -25,7 +25,7 @@ class StatusController extends BaseController
         $items = $this->request->getRequiredBodyParam('items');
 
         if (!is_array($items) || $items === []) {
-            return $this->asFailure('A non-empty list of items is required.');
+            return $this->asFailure(Craft::t('movie-importer', 'A non-empty list of items is required.'));
         }
 
         $requests = [];

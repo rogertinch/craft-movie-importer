@@ -13,6 +13,7 @@ use tinch\movieimporter\web\EntryIndexHook;
  * which is fully tested, and handle() is left as the thin registering wrapper.
  */
 beforeEach(function () {
+    $this->configureDestination();
     // Start from a known settings baseline; the settings model is an
     // in-memory singleton whose mutations aren't rolled back with the DB
     // transaction.
@@ -118,4 +119,10 @@ it('returns nothing when the user lacks permission', function () {
     $context = eih_context();
 
     expect($this->hook->handle($context))->toBeNull();
+});
+
+it('omits the index action for an unresolved credential', function () {
+    eih_admin();
+    Plugin::$plugin->getSettings()->apiKey = '$MI_NO_SUCH_CREDENTIAL';
+    expect($this->hook->destinationFor(eih_context()))->toBeNull();
 });

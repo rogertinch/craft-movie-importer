@@ -47,9 +47,7 @@ final class FakeTmdb
         $client = new Client(['handler' => $stack]);
         $tmdb = new TmdbClient($client, 'test-key');
 
-        // Private since PHP 8.1 needs no setAccessible() — that call is itself
-        // deprecated on 8.5.
-        (new \ReflectionProperty(Plugin::class, 'tmdb'))->setValue(Plugin::$plugin, $tmdb);
+        Plugin::$plugin->set('tmdb', $tmdb);
     }
 
     public static function fixture(string $name): string
@@ -102,7 +100,7 @@ final class FakeTmdb
             new ConnectException('Simulated TMDB transport failure', new GuzzleRequest('GET', 'search/movie')),
         ]);
         $client = new Client(['handler' => HandlerStack::create($mock)]);
-        (new \ReflectionProperty(Plugin::class, 'tmdb'))->setValue(Plugin::$plugin, new TmdbClient($client, 'test-key'));
+        Plugin::$plugin->set('tmdb', new TmdbClient($client, 'test-key'));
     }
 
     /**
@@ -115,7 +113,7 @@ final class FakeTmdb
         $client = new TmdbClient(new Client(['handler' => HandlerStack::create(new MockHandler([]))]), 'test-key');
         $cache = static fn(string $key, callable $generate): array => [
             'images' => [
-                'secure_base_url' => 'https://img.test/',
+                'secure_base_url' => 'https://image.tmdb.org/t/p/',
                 'poster_sizes' => ['w92', 'w500', 'original'],
                 'backdrop_sizes' => ['w300', 'original'],
                 // imageUrl() falls back to 'original' for a missing group, so a
@@ -131,7 +129,7 @@ final class FakeTmdb
                 'profile_sizes' => ['w45', 'w185', 'h632', 'original'],
             ],
         ];
-        (new \ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, new TmdbConfig($client, $cache));
+        Plugin::$plugin->set('tmdbConfig', new TmdbConfig($client, $cache));
     }
 
     /**
@@ -147,23 +145,5 @@ final class FakeTmdb
         $movie['images'] = ['logos' => $logos];
 
         return json_encode($movie);
-    }
-
-    /**
-     * A TmdbConfig whose image base URL cannot be connected to, so a download
-     * fails fast and deterministically. Port 1 is used rather than a .test
-     * hostname: this machine resolves .test locally, and a local web server
-     * answering the request would make the failure path untestable.
-     */
-    public static function injectUnreachableConfig(): void
-    {
-        $client = new TmdbClient(new Client(['handler' => HandlerStack::create(new MockHandler([]))]), 'test-key');
-        $cache = static fn(string $key, callable $generate): array => [
-            'images' => [
-                'secure_base_url' => 'http://127.0.0.1:1/',
-                'logo_sizes' => ['w500', 'original'],
-            ],
-        ];
-        (new \ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, new TmdbConfig($client, $cache));
     }
 }

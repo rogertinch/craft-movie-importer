@@ -1,4 +1,16 @@
-<div class="light" id="{{ idPrefix }}rules" data-mi-import-rules>
-    <p>{{ "New movies start disabled. Any new people and genres start enabled. Mapped photos can replace manual headshots."|t('movie-importer') }}</p>
-    <p>{{ "Re-import replaces the title and mapped values in place, including on live entries. Missing values are skipped. Genres and credits are added. Existing linked files are reused."|t('movie-importer') }}</p>
+{% set importSettings = craft.app.plugins.getPlugin('movie-importer').settings.resolved() %}
+<div class="light" id="{{ idPrefix }}rules" data-mi-import-rules data-mi-rules-version="{{ importSettings.rulesVersion() }}">
+    {% set artworkPolicy = importSettings.artworkPolicy %}
+    {% if artworkPolicy == 'reuse' %}
+        <p>{{ "New movies start disabled. Any new people and genres start enabled. Mapped photos can replace manual headshots."|t('movie-importer') }}</p>
+        <p>{{ "Re-import replaces the title and mapped values in place, including on live entries. Missing values are skipped. Genres and credits are added. Existing linked files are reused."|t('movie-importer') }}</p>
+    {% else %}
+        <p>{{ "New movies start disabled. Any new people and genres start enabled."|t('movie-importer') }}</p>
+        <p>{{ "Re-import replaces the title and mapped values in place, including on live entries. Missing values are skipped. Genres and credits are added."|t('movie-importer') }}</p>
+        {% if artworkPolicy == 'refresh' %}
+            <p>{{ "Changed artwork and older linked files without source history download again. This can replace manual artwork and headshots. Older files stay in Craft."|t('movie-importer') }}</p>
+        {% else %}
+            <p>{{ "Populated artwork fields and manual headshots are kept. Empty fields can use linked files."|t('movie-importer') }}</p>
+        {% endif %}
+    {% endif %}
 </div>

@@ -8,7 +8,7 @@ use tinch\movieimporter\tests\Integration\Support\Seeder;
 it('serves canned bytes through the real ImageDownloader', function () {
     FakeImages::inject(FakeImages::pngResponse());
 
-    $downloaded = Plugin::$plugin->getImageDownloader()->download('https://img.test/w500/poster.jpg');
+    $downloaded = Plugin::$plugin->getImageDownloader()->download('https://image.tmdb.org/t/p/w500/poster.jpg');
 
     // The extension comes from the header, not the ".jpg" URL. This is the
     // property ImageImportTest's filename assertion rests on, so it is pinned
@@ -24,7 +24,7 @@ it('throws when the response queue is exhausted', function () {
     // than quietly returning something, or "it didn't download" is unprovable.
     FakeImages::inject();
 
-    expect(fn() => Plugin::$plugin->getImageDownloader()->download('https://img.test/w500/poster.jpg'))
+    expect(fn() => Plugin::$plugin->getImageDownloader()->download('https://image.tmdb.org/t/p/w500/poster.jpg'))
         ->toThrow(OutOfBoundsException::class);
 });
 
@@ -32,7 +32,7 @@ it('serves a logo size through the faked TMDB configuration', function () {
     FakeTmdb::injectConfig();
 
     expect(Plugin::$plugin->getTmdbConfig()->imageUrl('/logo.png', 'w500', 'logo'))
-        ->toBe('https://img.test/w500/logo.png');
+        ->toBe('https://image.tmdb.org/t/p/w500/logo.png');
 });
 
 it('preserves existing files when cleaning up synthetic upload fixtures', function () {

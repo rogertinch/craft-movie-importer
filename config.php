@@ -39,5 +39,6 @@
  * relationMap for any new or ongoing per-environment override.
  */
 return [
+    // 'artworkPolicy' => 'preserve', // reuse (default), preserve nonempty fields, or refresh changes
     'apiKey' => '$TMDB_API_KEY',
 ];

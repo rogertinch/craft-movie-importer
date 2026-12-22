@@ -14,3 +14,5 @@
 /package-lock.json        export-ignore
 /eslint.config.mjs        export-ignore
 /vitest.config.mjs        export-ignore
+/phpstan.neon.dist        export-ignore
+/phpcs.xml.dist           export-ignore

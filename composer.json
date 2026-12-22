@@ -1,6 +1,6 @@
 {
   "name": "tinch/craft-movie-importer",
-  "description": "Import movies from TMDB into Craft entries.",
+  "description": "Search TMDB or review a list of movies and import them into your existing Craft fields.",
   "type": "craft-plugin",
   "license": "proprietary",
   "homepage": "https://github.com/rogertinch/craft-movie-importer",
@@ -33,7 +33,7 @@
     "name": "Movie Importer",
     "handle": "movie-importer",
     "class": "tinch\\movieimporter\\Plugin",
-    "schemaVersion": "1.1.1",
+    "schemaVersion": "1.3.0",
     "hasCpSettings": true,
     "developer": "Tinch.Co",
     "developerUrl": "https://tinch.co",

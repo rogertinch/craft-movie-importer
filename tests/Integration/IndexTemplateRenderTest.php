@@ -88,3 +88,15 @@ it('points a non-admin at an administrator rather than a settings screen', funct
     expect($html)->not->toContain('Go to settings');
     expect($html)->not->toContain('/admin/settings/plugins/movie-importer');
 });
+
+it('keeps a saved warning and safe edit link visible on a read-only deployment with missing credentials', function () {
+    $html = itr_render([
+        'section' => null, 'setupIssue' => 'Missing API key', 'readOnlyAdmin' => true, 'canConfigure' => false,
+        'recentImports' => [[
+            'title' => '<b>Movie</b>', 'tmdbId' => 123, 'submitted' => new DateTime(), 'editUrl' => '/edit',
+            'state' => 'imported', 'reason' => 'warnings', 'warningSummary' => 'Check <b>Logo</b>.',
+        ]],
+    ]);
+    expect($html)->toContain('read-only here', 'Missing API key', 'Saved with warnings', '&lt;b&gt;Movie&lt;/b&gt;', 'Check &lt;b&gt;Logo&lt;/b&gt;.', 'href="/edit"')
+        ->not->toContain('Go to settings', 'data-movie-importer-search');
+});

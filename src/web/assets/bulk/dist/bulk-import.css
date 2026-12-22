@@ -299,8 +299,16 @@
     outline-offset: 2px;
 }
 
-/* Craft adds .collapsed based on available table width. Its data-title
-   pseudo-labels remain visible; these rules only improve the content below. */
+/* Keep Craft’s collapsed data-title labels above the interactive content. */
+.mi-bulk__table.collapsed tbody td[data-title] {
+    max-width: none;
+}
+
+.mi-bulk__table.collapsed tbody td[data-title]::before {
+    display: block;
+    margin-inline-end: 0;
+}
+
 .mi-bulk__table.collapsed .mi-bulk__movie,
 .mi-bulk__table.collapsed .mi-bulk__candidates {
     margin-top: 4px;

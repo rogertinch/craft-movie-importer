@@ -2,7 +2,23 @@
 
 ## Unreleased
 
+### Added
+- Review recent submissions from Search and Bulk import, including movies saved with warnings.
+- Choose whether to keep existing artwork selections or refresh changed images.
+
 ### Changed
+- Check the movie destination and local key before review and submission. Explain optional
+  setup gaps, numeric titles and read-only deployments.
+- Translate validation, job descriptions and saved outcomes in the editor’s language.
+- Document queue checks, upgrade diagnostics and link recovery after uninstall.
+- Match scalar choices to Plain Text, Number and Date fields. Preserve calendar dates and
+  existing values when a mapping is incompatible. Warn before removing stale mappings.
+- Check destination type, site, relation sources and remaining capacity before creating
+  entries. Preserve disabled and manually selected relations.
+- Keep linked artwork reuse as the default for existing installations.
+- Validate streamed images and upload destinations. New movies using ID-based folders
+  require a re-import after the first save. See the README for file limits.
+- Load Entries integration only in the Control Panel and skip unsupported index helpers.
 - Fetch only the movie details needed for mapped roles and artwork. Existing PHP callers
   of `getMovie()` still receive credits and images by default.
 - Batch reads for linked genres, people and unchanged headshots on repeat imports.
@@ -11,16 +27,24 @@
 - Search, the Entries slideout and Bulk review explain when updates go live, which values
   change and when existing files replace manual selections.
 - Settings lists file overrides and distinguishes cached image sizes from a connection check.
-- Drain pending imports before upgrading. Run Craft migrations for schema 1.1.1, verify
+- Drain pending imports before upgrading. Run Craft migrations for schema 1.3.0, verify
   destinations on the source environment, re-save settings and restart queue workers.
   Jobs from earlier versions require fresh approval. See the README upgrade instructions.
 - Require Guzzle 7.19.1 or newer in the 7.x series for the HTTP proxy security fix.
-- Search and Bulk import now show the submitting editor’s recent results after a reload.
 - New settings saves use portable section and entry type UIDs. Legacy references remain readable.
 - The control panel identifies the primary site, shows TMDB credits and tracks each submission
   separately. The internal jobId response now contains a private status token.
 
 ### Fixed
+- Require a fresh review when import settings change. Reload open import tabs after
+  upgrading. Keep delayed failures from replacing newer search results.
+- Preserve section-specific entry types when reopening settings.
+- Check permissions and competing edits after remote requests and at save time.
+  Stop saves that would relocate existing artwork in restricted folders.
+- Stop oversized image downloads early and reject incomplete transfers.
+- Repair missing unique indexes and foreign keys when retrying partial migrations.
+- Keep bulk matches readable in narrow panes. Focus the search field when reopening
+  the Entries panel with reduced motion enabled.
 - Limit failed image configuration lookups to one per operation. Keep search results
   usable during outages and allow the next search or job to recover.
 - Retry transient movie detail failures before saving. Show the remaining wait in the
@@ -31,11 +55,11 @@
 - Limit failure messages to safe descriptions and log the stage, reason and reference.
 - Keep hidden rows connected to status tracking. Count only eligible movies and re-imports
   for the next submission, and separate queued work from completed imports.
-- Check the editor’s permissions and the reviewed destination before importing. Prevent
-  duplicate deliveries and stale refreshes from overwriting another editor’s changes.
+- Check the submitting editor’s permissions, destination and reviewed entry before
+  writing. Ask for a new review when those checks detect a conflict.
 - Serialize concurrent imports by source ID and save each element with its TMDB link.
-- Record pending asset uploads so a retry does not create a duplicate after an interrupted
-  file write. Review and reconcile flagged files before retrying.
+- Record pending asset uploads to detect interrupted writes. Review and reconcile
+  flagged files before retrying.
 - Refresh permissions in long-lived workers and recover from early browser polling timers.
 - Reject invalid movie identities and titles before writing. Skip malformed optional metadata.
 - Ignore late search responses, preserve alternate bulk matches and reset overwrite approval

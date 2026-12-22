@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; form-action 'none'; base-uri 'none'">
+    <title>Review changes · Movie Importer pilot</title>
+    <link rel="stylesheet" href="pilot.css">
+    <script defer src="review.js"></script>
+    <script defer src="pilot.js"></script>
+</head>
+<body>
+    <header><div class="wrap">
+        <strong>Movie Importer</strong>
+        <nav aria-label="Pilot exercises">
+            <a aria-current="page" href="index.html">Review changes</a>
+            <a href="market.html">Release market</a>
+        </nav>
+        <span class="sandbox">Local demo · Sample data only</span>
+    </div></header>
+    <main class="wrap">
+        <div class="tools">
+            <h1 id="review-heading" tabindex="-1">Review changes</h1>
+            <label>Example
+                <select id="example">
+                    <option value="published">Published movie</option>
+                    <option value="legacy">Legacy import</option>
+                    <option value="draft">Draft</option>
+                </select>
+            </label>
+            <button id="reset">Reset example</button>
+        </div>
+        <div class="pane">
+            <div class="movie">
+                <div class="poster" aria-hidden="true"></div>
+                <div><h2>The Island Cinema <span id="year"></span></h2>
+                    <p><span id="status"></span> · Main site · <span id="entry"></span></p>
+                </div>
+            </div>
+            <p id="notice"></p>
+            <table aria-label="Choose movie fields to update" aria-describedby="notice">
+                <thead><tr><th scope="col">Field</th><th scope="col">In Craft</th><th scope="col">From TMDB</th><th scope="col">Your choice</th></tr></thead>
+                <tbody id="changes"></tbody>
+            </table>
+            <template id="field">
+                <tr><th scope="row"><span class="name"></span><span class="reason"></span></th>
+                    <td><span class="mobile">In Craft</span><span class="current"></span></td>
+                    <td><span class="mobile">From TMDB</span><span class="incoming"></span></td>
+                    <td><label><input type="checkbox"><span class="action"></span></label></td>
+                </tr>
+            </template>
+            <details id="preserved">
+                <summary>Keep the title, artwork, genres and credits unchanged</summary>
+                <p id="poster-note"></p>
+                <p id="credit-note"></p>
+            </details>
+            <div class="actions">
+                <p id="result" tabindex="-1" role="status"></p>
+                <button id="reload">Review again</button>
+                <button class="primary" id="apply" disabled>Apply changes</button>
+            </div>
+        </div>
+        <details>
+            <summary>Try a change during review</summary>
+            <p>Select a field above, simulate a change, then try applying your selection.</p>
+            <div class="tools">
+                <button id="other-editor">Simulate an editor’s change</button>
+                <button id="next-source">Simulate new TMDB data</button>
+                <span id="simulation" role="status"></span>
+            </div>
+        </details>
+        <footer>All edits are temporary. This exercise has no connection to Craft or TMDB.</footer>
+    </main>
+</body>
+</html>

@@ -104,6 +104,7 @@
         const emptyState = root.querySelector('[data-mi-bulk-empty]');
         const reimportWarning = root.querySelector('[data-mi-bulk-reimport-warning]');
         const importButton = root.querySelector('[data-mi-bulk-import]');
+        const rules = root.querySelector('[data-mi-import-rules]');
         const reviewHeading = reviewView.querySelector('h2');
 
         let model = null;
@@ -122,6 +123,17 @@
         const retryableRows = new Set();
         const automaticRetries = new Map();
         const renderedRowSignatures = new Map();
+
+        // Craft discovers collapsible tables on page load. Review rows arrive
+        // later, so apply the same layout based on the available pane width.
+        if (window.ResizeObserver) {
+            new window.ResizeObserver(function ([entry]) {
+                const table = tableContainer.querySelector('.mi-bulk__table');
+                if (table) {
+                    table.classList.toggle('collapsed', entry.contentRect.width < 720);
+                }
+            }).observe(tableContainer);
+        }
 
         function pastedRowCount(value) {
             return value.replace(/\r\n?/g, '\n').split('\n').filter(function (line) {
@@ -400,7 +412,6 @@
             wrapper.className = 'mi-bulk__reimport';
 
             checkbox.type = 'checkbox';
-            const rules = root.querySelector('[data-mi-import-rules]');
             if (rules) {
                 checkbox.setAttribute('aria-describedby', rules.id);
             }
@@ -445,6 +456,10 @@
         }
 
         function stateLabel(row) {
+            if (row.importState === 'imported' && row.importData?.warningSummary) {
+                return t('Saved with warnings');
+            }
+
             if (row.importState !== null) {
                 if (row.importState === 'failed'
                     && row.importData && row.importData.outcome === 'nothing-imported') {
@@ -494,9 +509,10 @@
 
             if (row.importState === 'imported') {
                 appendEditLink(container, row, data.editUrl);
-                if (data.warning) {
+                if (data.warningSummary) {
                     const note = document.createElement('p');
-                    note.textContent = t('Saved with warnings. Review the entry and ask an administrator to check the logs.');
+                    note.dir = 'auto';
+                    note.textContent = data.warningSummary;
                     container.appendChild(note);
                 }
                 return;
@@ -602,7 +618,7 @@
 
         function rowNeedsAttention(row) {
             if (row.importState !== null) {
-                return ['failed', 'pending'].includes(row.importState);
+                return !!row.importData?.warningSummary || ['failed', 'pending'].includes(row.importState);
             }
 
             return ['resolving', 'choose-match', 'invalid'].includes(row.state);
@@ -622,6 +638,7 @@
                 counts.queued,
                 counts.pending,
                 counts.imported,
+                counts.withWarnings,
                 counts.nothingImported,
             ].join(':');
 
@@ -641,8 +658,11 @@
                 if (counts.queued) {
                     parts.push(t('{count} queued or importing.', { count: counts.queued }));
                 }
-                if (counts.imported) {
-                    parts.push(t('{count} imported.', { count: counts.imported }));
+                if (counts.imported > counts.withWarnings) {
+                    parts.push(t('{count} imported.', { count: counts.imported - counts.withWarnings }));
+                }
+                if (counts.withWarnings) {
+                    parts.push(t('{count} saved with warnings.', { count: counts.withWarnings }));
                 }
                 if (counts.pending) {
                     parts.push(t('{count} unconfirmed.', { count: counts.pending }));
@@ -744,7 +764,9 @@
             }
 
             announce(t('{title}: {state}', {
-                state: stateLabel(row),
+                state: row.importData?.warningSummary
+                    ? t('{state}. {detail}', { state: stateLabel(row), detail: row.importData.warningSummary })
+                    : stateLabel(row),
                 title: labelFor(row.movie),
             }), function () {
                 return rowIsConnected(key, outcomeGeneration);
@@ -767,7 +789,9 @@
             if (state === 'imported') {
                 model.setImportState(key, 'imported', {
                     editUrl: result.editUrl || null,
-                    warning: result.reason === 'warnings',
+                    warningSummary: result.reason === 'warnings'
+                        ? result.warningSummary || t('Review the entry and ask an administrator to check the logs.')
+                        : null,
                     jobId: jobId,
                     outcome: state,
                 });
@@ -781,7 +805,7 @@
                 model.setImportState(key, 'failed', {
                     error: result.error || null,
                     needsReview: Boolean(result.retryAfter)
-                        || ['conflict', 'permission', 'expired', 'interrupted', 'configuration', 'invalid-response', 'throttled'].includes(result.reason),
+                        || ['conflict', 'permission', 'expired', 'interrupted', 'configuration', 'invalid-response', 'throttled', 'asset-move'].includes(result.reason),
                     jobId: jobId,
                     outcome: state,
                 });
@@ -836,6 +860,7 @@
                 reimport: current.reimport === true,
                 review: current.movie.review,
                 primarySiteId: root.dataset.miPrimarySite,
+                rulesVersion: rules?.dataset.miRulesVersion,
                 isConnected: function () {
                     // Filtering the table removes the row node, not the subscription.
                     return root.isConnected && importTaskIsCurrent(task);

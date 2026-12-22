@@ -17,6 +17,9 @@ class ImportController extends BaseController
     {
         $this->requirePostRequest();
         $this->requireAcceptsJson();
+        if ($failure = $this->setupFailure('submission')) {
+            return $failure;
+        }
 
         $tmdbId = MovieInput::id($this->request->getRequiredBodyParam('tmdbId'));
         if ($tmdbId === null) {
@@ -48,6 +51,10 @@ class ImportController extends BaseController
     {
         $actor = Craft::$app->getUser()->getIdentity();
         $settings = Plugin::$plugin->getSettings()->resolved();
+        $rules = $this->request->getBodyParam('rulesVersion');
+        if (!is_string($rules) || !hash_equals($settings->rulesVersion(), $rules)) {
+            return $this->asFailure(Craft::t('movie-importer', 'Import settings changed. Reload the page and review the import rules before continuing.'), ['reason' => 'submission']);
+        }
         $reimport = $this->request->getBodyParam('reimport', false) === true;
         $links = $this->linkedEntries([$tmdbId]);
         $existing = $links[$tmdbId] ?? null;
@@ -78,7 +85,7 @@ class ImportController extends BaseController
         try {
             $queueId = Craft::$app->getQueue()->push(new ImportMovieJob([
                 'tmdbId' => $tmdbId,
-                'movieTitle' => is_string($title) ? mb_substr(strip_tags($title), 0, 200) : null,
+                'movieTitle' => $title === null ? null : mb_substr(strip_tags($title), 0, 200),
                 'attemptUid' => $attempt->uid,
             ]));
         } catch (\Throwable) {
@@ -91,6 +98,6 @@ class ImportController extends BaseController
         }
 
         // Keep the wire key, but never give the browser a Craft queue identifier.
-        return $this->asSuccess('Import queued.', ['jobId' => $attempt->uid]);
+        return $this->asSuccess(Craft::t('movie-importer', 'Import queued.'), ['jobId' => $attempt->uid]);
     }
 }

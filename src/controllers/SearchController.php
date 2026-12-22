@@ -14,6 +14,9 @@ class SearchController extends BaseController
     {
         $this->requirePostRequest();
         $this->requireAcceptsJson();
+        if ($failure = $this->setupFailure()) {
+            return $failure;
+        }
 
         $query = $this->request->getBodyParam('query', '');
         if (!is_string($query) || mb_strlen($query) > MovieInput::MAX_QUERY) {

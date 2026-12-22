@@ -17,6 +17,7 @@ function ic_make(array $body): array
     Craft::$app->set('queue', $queue);
 
     $controller = new ImportController('import', \tinch\movieimporter\Plugin::$plugin);
+    $body['rulesVersion'] = \tinch\movieimporter\Plugin::$plugin->getSettings()->resolved()->rulesVersion();
     $controller->request = new FakeRequest(bodyParams: $body);
     $controller->response = new \craft\web\Response();
 
@@ -103,6 +104,7 @@ it('returns a private import token rather than the underlying queue id', functio
 });
 
 beforeEach(function () {
+    $this->configureDestination();
     // Craft::$app->set('queue', null) doesn't just clear the cached instance —
     // yii\di\ServiceLocator::set() with a null definition removes the component
     // definition entirely, so later tests that trigger queue use (e.g. Craft's
@@ -120,9 +122,6 @@ afterEach(function () {
 beforeEach(function () {
     $this->oldActor = Craft::$app->getUser()->getIdentity();
     Craft::$app->getUser()->setIdentity(\craft\elements\User::find()->admin(true)->one());
-    $settings = \tinch\movieimporter\Plugin::$plugin->getSettings();
-    $settings->defaultSectionId = Seeder::moviesSectionId();
-    $settings->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
 });
 
 afterEach(function () {
@@ -155,3 +154,26 @@ it('does not send an internal lookup exception to the requester', function () {
     expect($result->statusCode)->toBe(400)->and($result->data['reason'])->toBe('submission')
         ->and(json_encode($result->data))->not->toContain('PRIVATE_LOOKUP');
 });
+
+it('prevents a stale submission when a credential disappears', function () {
+    \tinch\movieimporter\Plugin::$plugin->getSettings()->apiKey = '$MI_NO_SUCH_CREDENTIAL';
+    [$controller, $queue] = ic_make(['tmdbId' => '990550']);
+    $response = $controller->actionIndex();
+    expect($response->statusCode)->toBe(400)->and($response->data['message'])->toContain('API key')
+        ->and($queue->pushed)->toBe([]);
+});
+
+it('requires the rules shown on the page even for a new movie', function (bool $missing) {
+    $settings = \tinch\movieimporter\Plugin::$plugin->getSettings();
+    $settings->artworkPolicy = 'preserve';
+    [$controller, $queue] = ic_make(['tmdbId' => 990551]);
+    if ($missing) {
+        $controller->request = new FakeRequest(bodyParams: ['tmdbId' => 990551]);
+    } else {
+        $settings->artworkPolicy = 'refresh';
+    }
+    $response = $controller->actionIndex();
+    expect($response->statusCode)->toBe(400)
+        ->and($response->data['message'])->toContain('Reload')
+        ->and($queue->pushed)->toBe([]);
+})->with([true, false]);

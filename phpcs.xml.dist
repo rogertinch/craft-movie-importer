@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<ruleset name="Movie Importer">
+    <description>Shared PHP and Craft conventions without enforcing a full reformat.</description>
+    <file>src</file>
+    <file>tests</file>
+    <file>config.php</file>
+    <arg name="extensions" value="php"/>
+    <rule ref="Generic.Files.ByteOrderMark"/>
+    <rule ref="Generic.PHP.DisallowShortOpenTag"/>
+    <rule ref="PSR12.Files.ImportStatement"/>
+    <rule ref="PSR2.Files.ClosingTag"/>
+    <rule ref="Squiz.WhiteSpace.SuperfluousWhitespace">
+        <exclude name="Squiz.WhiteSpace.SuperfluousWhitespace.EmptyLines"/>
+    </rule>
+</ruleset>

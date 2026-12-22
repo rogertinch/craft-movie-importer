@@ -20,7 +20,7 @@ describe('search import actions', () => {
                 <input data-mi-query>
                 <p data-mi-status></p>
                 <ul data-mi-results></ul>
-                <p id="test-rules" data-mi-import-rules>Import rules</p>
+                <p id="test-rules" data-mi-import-rules data-mi-rules-version="page-version">Import rules</p>
             </div>
         `;
 
@@ -95,6 +95,27 @@ describe('search import actions', () => {
         expect(window.Craft.cp.displayError.mock.calls[0][0]).not.toContain('PRIVATE_HOST');
     });
 
+    it.each([
+        'Check <b>Logo</b>.',
+        'Review People links, permissions and settings before re-importing.',
+        'A separate person was created with the same name. Check the linked credits. Re-importing will not merge them.',
+    ])('shows and announces partial saves as text with an edit link: %s', async (warningSummary) => {
+        const input = document.querySelector('[data-mi-query]');
+        input.value = 'Fight Club';
+        input.dispatchEvent(new Event('input'));
+        await vi.advanceTimersByTimeAsync(350);
+        [...document.querySelectorAll('.mi-search__action')].find((button) => button.textContent === 'Re-import').click();
+        submit.mock.calls[0][0].onResolve({
+            state: 'imported', reason: 'warnings', warningSummary, editUrl: '/edit',
+        });
+        const result = document.querySelector('[data-mi-results]');
+        expect(result.textContent).toContain('Saved with warnings');
+        expect(result.textContent).toContain(warningSummary);
+        expect(result.querySelector('a').getAttribute('href')).toBe('/edit');
+        expect(result.textContent).not.toContain('Retry import');
+        expect(window.MovieImporterImportTracker.announce.mock.calls.at(-1)[0].message).toContain('Saved with warnings. ' + warningSummary);
+    });
+
     it.each(['configuration', 'invalid-response', 'throttled', 'unavailable'])('shows %s guidance without immediate resubmission', async (reason) => {
         const input = document.querySelector('[data-mi-query]');
         input.value = 'Fight Club';
@@ -148,6 +169,35 @@ describe('search import actions', () => {
         await vi.advanceTimersByTimeAsync(350);
         expect(window.Craft.sendActionRequest).toHaveBeenCalledTimes(2);
     });
+    it('never revives a failed re-import while the editor types another query', async () => {
+        const input = document.querySelector('[data-mi-query]');
+        input.value = 'Fight Club';
+        input.dispatchEvent(new Event('input'));
+        await vi.advanceTimersByTimeAsync(350);
+        Array.from(document.querySelectorAll('.mi-search__action')).find(a => a.textContent === 'Re-import').click();
+        input.value = 'Arrival';
+        input.dispatchEvent(new Event('input'));
+        submit.mock.calls[0][0].onSubmitError(new Error('Offline'));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        expect(submit).toHaveBeenCalledOnce();
+        expect(document.querySelector('button.mi-search__row').disabled).toBe(true);
+    });
+
+    it('ignores a retry for the old query during debounce', async () => {
+        window.Craft.sendActionRequest.mockRejectedValueOnce(new Error('Offline'));
+        const input = document.querySelector('[data-mi-query]');
+        input.value = 'Alien';
+        input.dispatchEvent(new Event('input'));
+        await vi.advanceTimersByTimeAsync(350);
+        const retry = document.querySelector('.mi-search__retry');
+        input.value = 'Arrival';
+        input.dispatchEvent(new Event('input'));
+        retry.click();
+        expect(window.Craft.sendActionRequest).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(350);
+        expect(window.Craft.sendActionRequest.mock.calls[1][2].data.query).toBe('Arrival');
+    });
+
     it('keeps the primary destination and overwrite label after a failed submission', async () => {
         const root = document.querySelector('[data-movie-importer-search]');
         root.dataset.miPrimarySite = '27';
@@ -158,6 +208,7 @@ describe('search import actions', () => {
         Array.from(root.querySelectorAll('.mi-search__action')).find(a => a.textContent === 'Re-import').click();
         const request = submit.mock.calls[0][0];
         expect(request.primarySiteId).toBe('27');
+        expect(request.rulesVersion).toBe('page-version');
         request.onSubmitError(new Error('Offline'));
         const retry = root.querySelector('button.mi-search__row');
         expect(retry.getAttribute('aria-label')).toContain('Re-import');

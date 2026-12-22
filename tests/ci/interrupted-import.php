@@ -15,11 +15,10 @@ use tinch\movieimporter\tests\Integration\Support\Seeder;
 use yii\base\Event;
 use yii\queue\file\Queue;
 
-if (PHP_SAPI !== 'cli' || !getenv('MITEST_CRAFT_BASE_PATH') || !getenv('MITEST_DB_DATABASE')
-    || getenv('MITEST_DISPOSABLE_DATABASE') !== getenv('MITEST_DB_DATABASE')) {
-    fwrite(STDERR, "Set MITEST_DISPOSABLE_DATABASE to the disposable MITEST_DB_DATABASE name.\n");
+if (PHP_SAPI !== 'cli') {
     exit(1);
 }
+require __DIR__ . '/fixture.php';
 require dirname(__DIR__) . '/bootstrap-craft.php';
 
 $id = isset($argv[1]) ? (int)$argv[1] : random_int(1700000000, 1999999999);
@@ -28,6 +27,7 @@ $queue = new Queue(['path' => Craft::$app->getPath()->getRuntimePath() . "/mi-in
 Craft::$app->set('queue', $queue);
 $settings = Plugin::$plugin->getSettings();
 $settings->setAttributes((new \tinch\movieimporter\models\Settings())->getAttributes(), false);
+$settings->apiKey = 'fixture';
 $settings->defaultSectionId = Seeder::moviesSectionId();
 $settings->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
 $settings->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
@@ -53,7 +53,7 @@ if (isset($argv[1])) {
 
 function submitFixture(int $id, bool $refresh = false): ImportAttempt
 {
-    $params = ['tmdbId' => $id, 'reimport' => $refresh];
+    $params = ['tmdbId' => $id, 'reimport' => $refresh, 'rulesVersion' => Plugin::$plugin->getSettings()->resolved()->rulesVersion()];
     if ($refresh) {
         $entry = \craft\elements\Entry::find()->status(null)->id(LinkRecord::findOne(['type' => 'movie', 'tmdbId' => $id])->elementId)->one();
         $params['review'] = \tinch\movieimporter\services\ImportAccess::fingerprint(Plugin::$plugin->getSettings()->resolved(), $entry);

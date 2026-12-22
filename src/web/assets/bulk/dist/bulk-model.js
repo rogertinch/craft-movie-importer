@@ -201,6 +201,7 @@
                 queued: 0,
                 pending: 0,
                 imported: 0,
+                withWarnings: 0,
                 failed: 0,
                 nothingImported: 0,
             };
@@ -212,6 +213,9 @@
                         result.nothingImported += 1;
                     } else {
                         result[record.importState] += 1;
+                        if (record.importState === 'imported' && record.importData?.warningSummary) {
+                            result.withWarnings += 1;
+                        }
                     }
                 } else if (isReady(record)) {
                     result.ready += 1;

@@ -30,34 +30,31 @@ final class GenreRelationService extends Component
 {
     public ?User $actor = null;
 
-    public function resolveIds(MovieDetail $movie, Settings $settings, int $siteId): GenreResolution
-    {
+    /** @param array<string, RelationCapacity> $capacity */
+    public function resolveIds(
+        MovieDetail $movie,
+        Settings $settings,
+        int $siteId,
+        ?Destination $destination = null,
+        array $capacity = [],
+    ): GenreResolution {
         if ($movie->genres === []) {
             return new GenreResolution([], []);
         }
 
         try {
-            $section = $settings->genreSectionId !== null
-                ? Craft::$app->getEntries()->getSectionById($settings->genreSectionId)
-                : null;
-
+            $destination ??= Destination::resolve($settings->genreSectionId, $settings->genreEntryTypeHandle, $siteId);
+            $section = $destination->section;
             if ($section === null) {
                 return new GenreResolution([], ['Skipped genres: the configured genre section no longer exists.']);
             }
 
-            if (!in_array($siteId, $section->getSiteIds(), true)) {
+            if ($destination->siteId !== $siteId || !$destination->supportsSite()) {
                 return new GenreResolution([], [Craft::t('movie-importer', ImportAccess::GENRE_SITE_ERROR)]);
             }
 
-            $entryTypeId = null;
-            foreach ($section->getEntryTypes() as $type) {
-                if ($type->handle === $settings->genreEntryTypeHandle) {
-                    $entryTypeId = (int)$type->id;
-                    break;
-                }
-            }
-
-            if ($entryTypeId === null) {
+            $entryTypeId = $destination->entryType?->id;
+            if (!$destination->available()) {
                 return new GenreResolution([], ['Skipped genres: the configured genre entry type no longer exists.']);
             }
 
@@ -72,7 +69,11 @@ final class GenreRelationService extends Component
                 $existing = []; // Fall back to the individual locked reads.
             }
             foreach ($movie->genres as $genre) {
-                $id = $existing[$genre->id]->id ?? LinkRecord::locked(
+                $known = $existing[$genre->id]->id ?? null;
+                if ($capacity && !array_filter($capacity, fn(RelationCapacity $field) => $field->accepts($known))) {
+                    continue;
+                }
+                $id = $known ?? LinkRecord::locked(
                     $genre->id, LinkRecord::TYPE_GENRE, $siteId,
                     function () use ($genre, $section, $entryTypeId, $siteId, &$warnings) {
                         return $this->resolveOne($genre, $section, $entryTypeId, $siteId, $warnings);
@@ -80,6 +81,9 @@ final class GenreRelationService extends Component
                 );
                 if ($id !== null) {
                     $ids[] = $id;
+                    foreach ($capacity as $field) {
+                        $field->add($id);
+                    }
                 }
             }
 
@@ -97,11 +101,7 @@ final class GenreRelationService extends Component
         try {
             // 1. Reuse: a links row for this TMDB genre id whose entry still exists.
             //    status(null) so a disabled entry still matches (see ImportService).
-            $link = LinkRecord::findOne([
-                'tmdbId' => $genre->id,
-                'type' => LinkRecord::TYPE_GENRE,
-                'siteId' => $siteId,
-            ]);
+            $link = LinkRecord::forTmdbId($genre->id, LinkRecord::TYPE_GENRE, $siteId);
 
             if ($link !== null) {
                 $existing = Entry::find()->id($link->elementId)->siteId($siteId)->status(null)->one();
@@ -131,7 +131,8 @@ final class GenreRelationService extends Component
                 ->one();
 
             if ($adopted !== null) {
-                if (($this->actor && !Craft::$app->getElements()->canView($adopted, $this->actor))
+                $actor = $this->actor ? ImportAccess::workerActor((int)$this->actor->id) : null;
+                if (($this->actor && (!$actor || !Craft::$app->getElements()->canView($adopted, $actor)))
                     || !LinkRecord::write($genre->id, $adopted->id, LinkRecord::TYPE_GENRE, $siteId, $link)) {
                     $warnings[] = 'The existing genre could not be linked.';
                     return null;
@@ -148,11 +149,12 @@ final class GenreRelationService extends Component
             $entry->title = $genre->name;
 
             if ($this->actor) {
-                if (!ImportAccess::writable($entry, $this->actor)) {
+                $creator = ImportAccess::workerActor((int)$this->actor->id);
+                if (!$creator || !ImportAccess::writable($entry, $creator)) {
                     $warnings[] = 'You cannot create this genre entry.';
                     return null;
                 }
-                $entry->setAuthor($this->actor);
+                $entry->setAuthor($creator);
             }
 
             try {

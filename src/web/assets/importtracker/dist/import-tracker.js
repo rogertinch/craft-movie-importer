@@ -142,6 +142,7 @@
                     error: status.error || null,
                     ...(status.review ? { review: status.review } : {}),
                     ...(status.reason ? { reason: status.reason } : {}),
+                    ...(typeof status.warningSummary === 'string' ? { warningSummary: status.warningSummary } : {}),
                     ...(status.retryAfter ? { retryAfter: status.retryAfter } : {}),
                     editUrl: status.editUrl || null,
                     jobId: entry.jobId,
@@ -208,7 +209,7 @@
 
     function submit(options) {
         const subscriber = subscriberFrom(options);
-        const key = JSON.stringify([options.tmdbId, options.primarySiteId, options.reimport === true, options.review]);
+        const key = JSON.stringify([options.tmdbId, options.primarySiteId, options.rulesVersion, options.reimport === true, options.review]);
         const existing = active.get(key);
 
         if (existing) {
@@ -234,6 +235,7 @@
         entry.submitPromise = Craft.sendActionRequest('POST', 'movie-importer/import', {
             data: {
                 reimport: options.reimport === true,
+                ...(options.rulesVersion ? { rulesVersion: options.rulesVersion } : {}),
                 ...(options.primarySiteId ? { primarySiteId: options.primarySiteId } : {}),
                 ...(options.review ? { review: options.review } : {}),
                 tmdbId: options.tmdbId,

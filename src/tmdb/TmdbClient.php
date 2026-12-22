@@ -48,7 +48,7 @@ final class TmdbClient
             throw new TmdbException('TMDB returned no usable results.');
         }
 
-        return array_slice(array_values($results), 0, $limit);
+        return array_slice($results, 0, $limit);
     }
 
     public function getMoviePreview(int $tmdbId): MovieSearchResult

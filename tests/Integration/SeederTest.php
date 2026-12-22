@@ -83,7 +83,7 @@ it('persists the filesystem to the projectconfig table, not just in-memory state
     // for the rest of this one process while being silently gone on the
     // next boot.
     expect((new Query())
-        ->from('projectconfig')
+        ->from(\craft\db\Table::PROJECTCONFIG)
         ->where(['path' => 'fs.mitest_uploads.type'])
         ->exists())->toBeTrue();
 });

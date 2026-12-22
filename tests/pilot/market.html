@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; form-action 'none'; base-uri 'none'">
+    <title>Release market · Movie Importer pilot</title>
+    <link rel="stylesheet" href="pilot.css">
+    <script defer src="market.js"></script>
+</head>
+<body>
+    <header><div class="wrap">
+        <strong>Movie Importer</strong>
+        <nav aria-label="Pilot exercises">
+            <a href="index.html">Review changes</a>
+            <a href="market.html" aria-current="page">Release market</a>
+        </nav>
+        <span class="sandbox">Local demo · Sample data only</span>
+    </div></header>
+    <main class="wrap">
+        <div class="tools">
+            <h1>Release market</h1>
+            <button id="reset">Reset example</button>
+        </div>
+        <div class="pane market">
+            <h2>Which opening date belongs on your site?</h2>
+            <p>Compare the movie’s general release with its theatrical opening in a particular country.
+                Change the language separately to see how missing translations appear.</p>
+            <div class="tools">
+                <label>Movie
+                    <select id="movie">
+                        <option value="412">The Island Cinema (2026) · Drama · 412</option>
+                        <option value="626">The Island Cinema (2026) · Documentary · 626</option>
+                    </select>
+                </label>
+                <label>Language
+                    <select id="language">
+                        <option value="">Current default</option>
+                        <option value="en-US">English (US)</option>
+                        <option value="fr-CA">French (Canada)</option>
+                        <option value="es-MX">Spanish (Mexico)</option>
+                    </select>
+                </label>
+                <label>Release market
+                    <select id="region">
+                        <option value="">General release</option>
+                        <option value="CA">Canada</option>
+                        <option value="US">United States</option>
+                        <option value="MX">Mexico</option>
+                    </select>
+                </label>
+            </div>
+            <section aria-live="polite" aria-atomic="true">
+                <h2 id="title"></h2>
+                <p id="synopsis"></p>
+                <p id="fallback"></p>
+                <dl>
+                    <div><dt>General release</dt><dd id="general"></dd></div>
+                    <div><dt>Proposed date</dt><dd id="date"></dd><dd id="method"></dd></div>
+                    <div><dt>Logo language</dt><dd id="logo"></dd></div>
+                </dl>
+            </section>
+            <details open>
+                <summary>How the pilot chooses a date</summary>
+                <p>Use the first regular theatrical release in the selected market. If it has only a limited
+                    theatrical run, show that date and label it. Skip premieres, streaming and physical releases.
+                    Leave a missing local date empty. The general date stays visible for comparison.</p>
+            </details>
+        </div>
+        <footer>Fictional examples only. Changing this preview cannot update a movie or change your site settings.</footer>
+    </main>
+</body>
+</html>

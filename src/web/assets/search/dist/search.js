@@ -346,10 +346,16 @@
                     if (document.activeElement === retry) {
                         input.focus();
                     }
-                    search(lastQuery);
+                    if (retry.isConnected && input.value.trim() === lastQuery) {
+                        search(lastQuery);
+                    }
                 });
                 status.appendChild(retry);
             }
+        }
+
+        function currentResults() {
+            return !list.inert && resultsQuery === input.value.trim();
         }
 
         function clearResults() {
@@ -473,14 +479,16 @@
                 stateEl.className += ' ' + spec.modifier;
             }
             stateEl.innerHTML = spec.icon;
-            stateEl.appendChild(document.createTextNode(t(spec.label)));
+            const partial = state === 'imported' && options.reason === 'warnings';
+            const label = partial ? t('Saved with warnings') : t(spec.label);
+            stateEl.appendChild(document.createTextNode(label));
             row.appendChild(stateEl);
 
             let detail = options.error || null;
             if (result.blocked) {
                 detail = t('This linked entry is unavailable for re-import.');
-            } else if (options.reason === 'warnings') {
-                detail = t('Saved with warnings. Review the entry and ask an administrator to check the logs.');
+            } else if (partial) {
+                detail = options.warningSummary || t('Review the entry and ask an administrator to check the logs.');
             } else if (state === 'pending') {
                 detail = t('Completion is unconfirmed. Check again before resubmitting.');
             }
@@ -528,7 +536,7 @@
                     actions.appendChild(refresh);
                 }
             } else if (state === 'failed' && !options.retryAfter
-                && !['conflict', 'permission', 'expired', 'interrupted', 'configuration', 'invalid-response', 'throttled'].includes(options.reason)) {
+                && !['conflict', 'permission', 'expired', 'interrupted', 'configuration', 'invalid-response', 'throttled', 'asset-move'].includes(options.reason)) {
                 actions.appendChild(actionButton(
                     t('Retry import'),
                     t('Retry importing {title}', { title: labelFor(result) }),
@@ -577,7 +585,7 @@
                 // whatever it says by the time the timer fires.
                 const message = t('{title}: {state}', {
                     title: labelFor(result),
-                    state: stateEl.textContent.trim(),
+                    state: partial ? t('{state}. {detail}', { state: label, detail }) : label,
                 });
 
                 MovieImporterImportTracker.announce({
@@ -608,6 +616,9 @@
             // the eventual resolveRow — closes over that one. Keeping the old <li>
             // and moving only the children would leave all of it pointing at a
             // detached node, and the retry would stall after "Importing…".
+            if (!currentResults() || !li.isConnected) {
+                return;
+            }
             const fresh = renderResult(Object.assign({}, result, {
                 imported: false,
                 reimport: reimport === true,
@@ -637,6 +648,7 @@
                         state: outcome.state,
                         review: outcome.review,
                         reason: outcome.reason,
+                        warningSummary: outcome.warningSummary,
                         retryAfter: outcome.retryAfter,
                         error: outcome.error,
                         editUrl: outcome.editUrl,
@@ -736,6 +748,9 @@
             });
 
             button.addEventListener('click', function () {
+                if (!currentResults() || !li.isConnected) {
+                    return;
+                }
                 // Read this before disabling: a disabled button is dropped from the
                 // focus order immediately, so by the time the import resolves there
                 // is no longer any evidence the keyboard was ever here.
@@ -754,6 +769,7 @@
                     reimport: result.reimport === true,
                     review: result.review,
                     primarySiteId: root.dataset.miPrimarySite,
+                    rulesVersion: rules?.dataset.miRulesVersion,
                     isConnected: function () {
                         return li.isConnected;
                     },
@@ -784,6 +800,7 @@
                             state: outcome.state,
                             review: outcome.review,
                             reason: outcome.reason,
+                            warningSummary: outcome.warningSummary,
                             retryAfter: outcome.retryAfter,
                             error: outcome.error,
                             editUrl: outcome.editUrl,
@@ -794,7 +811,7 @@
                         });
                     },
                     onSubmitError: function (error) {
-                        button.disabled = false;
+                        button.disabled = !currentResults();
                         button.removeAttribute('aria-busy');
                         state.className = 'mi-search__state mi-search__state--cta';
                         state.textContent = t(result.reimport ? 'Re-import' : 'Import');
@@ -891,6 +908,9 @@
                 return;
             }
 
+            if (query !== lastQuery && status.querySelector('.mi-search__retry')) {
+                setStatus(t('Searching…'));
+            }
             // TMDB is rate limited; do not fire on every keystroke.
             timer = window.setTimeout(function () {
                 search(query);
@@ -911,7 +931,7 @@
                 // and imported something several rows down that the editor never
                 // chose: a content write for the wrong film, reported as success.
                 const top = list.firstElementChild;
-                if (!top) {
+                if (!top || !currentResults()) {
                     return;
                 }
 

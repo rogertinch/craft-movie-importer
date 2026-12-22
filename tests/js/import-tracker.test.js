@@ -161,12 +161,13 @@ describe('shared import tracker', () => {
     });
 
     it('forwards explicit re-import consent to the import action', () => {
-        void tracker.submit(requestFor(550, vi.fn(), { reimport: true, primarySiteId: '7', review: 'confirmed' }));
+        void tracker.submit(requestFor(550, vi.fn(), { reimport: true, primarySiteId: '7', rulesVersion: 'page-version', review: 'confirmed' }));
 
         expect(imports[0].options.data).toEqual({
             reimport: true,
             review: 'confirmed',
             primarySiteId: '7',
+            rulesVersion: 'page-version',
             title: 'Movie 550',
             tmdbId: 550,
         });
@@ -345,8 +346,8 @@ describe('shared import tracker', () => {
         expect(imports[0].options.data.review).toBe('first');
         resolveImport('token');
         await flushPromises();
-        await nextStatusTick({ 42: { state: 'imported', review: 'next', reason: 'warnings' } });
-        expect(done.mock.calls[0][0]).toMatchObject({ review: 'next', reason: 'warnings' });
+        await nextStatusTick({ 42: { state: 'imported', review: 'next', reason: 'warnings', warningSummary: 'Check Logo.' } });
+        expect(done.mock.calls[0][0]).toMatchObject({ review: 'next', reason: 'warnings', warningSummary: 'Check Logo.' });
     });
 
     it('keeps two attempts for the same film distinct when rechecking status', async () => {

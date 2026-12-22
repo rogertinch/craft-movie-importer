@@ -6,10 +6,10 @@ use Craft;
 use craft\base\Model;
 use craft\base\Plugin as BasePlugin;
 use craft\events\RegisterUrlRulesEvent;
-use craft\models\EntryType;
 use craft\web\UrlManager;
 use tinch\movieimporter\models\ImageMap;
 use tinch\movieimporter\models\Settings;
+use tinch\movieimporter\services\Destination;
 use tinch\movieimporter\services\ImportAccess;
 use tinch\movieimporter\services\ImportFailure;
 use tinch\movieimporter\services\ImportMappingPolicy;
@@ -25,13 +25,9 @@ class Plugin extends BasePlugin
 {
     public static Plugin $plugin;
 
-    public string $schemaVersion = '1.1.1';
+    public string $schemaVersion = '1.3.0';
     public bool $hasCpSettings = true;
     public bool $hasCpSection = true;
-
-    private ?TmdbClient $tmdb = null;
-    private ?TmdbConfig $tmdbConfig = null;
-    private ?ImageDownloader $imageDownloader = null;
 
     public function init(): void
     {
@@ -40,24 +36,25 @@ class Plugin extends BasePlugin
 
         $this->setComponents([
             'import' => ImportService::class,
+            'tmdbHttp' => static fn() => Craft::createGuzzleClient(),
+            'tmdb' => fn() => new TmdbClient(
+                $this->get('tmdbHttp'),
+                fn(): string => $this->getSettings()->getResolvedApiKey(),
+            ),
+            'tmdbConfig' => fn() => new TmdbConfig(
+                $this->getTmdb(),
+                static fn(string $key, callable $generate): array => Craft::$app->getCache()
+                    ->getOrSet($key, $generate, 86400),
+            ),
+            'imageDownloader' => static fn() => new ImageDownloader(
+                Craft::createGuzzleClient(['timeout' => ImageDownloader::TIMEOUT, 'connect_timeout' => 5]),
+            ),
         ]);
 
-        Event::on(
-            UrlManager::class,
-            UrlManager::EVENT_REGISTER_CP_URL_RULES,
-            static function (RegisterUrlRulesEvent $event): void {
-                // Without this, a bare `movie-importer` CP request never
-                // reaches DefaultController: craft\web\UrlManager has no
-                // Yii-style "unmatched path becomes the route" fallback, so
-                // an unmatched request falls through to _getTemplateRoute()
-                // and renders src/templates/index.twig directly via
-                // templates/render — bypassing requireImportPermission()
-                // entirely. This rule is what makes the controller (and its
-                // permission check) the thing that actually runs.
-                $event->rules['movie-importer/bulk'] = 'movie-importer/default/bulk';
-                $event->rules['movie-importer'] = 'movie-importer/default/index';
-            },
-        );
+        if (!Craft::$app->getRequest()->getIsCpRequest()) {
+            return;
+        }
+        Event::on(UrlManager::class, UrlManager::EVENT_REGISTER_CP_URL_RULES, self::registerCpRoutes(...));
 
         // Craft has no PHP API for adding a button to an element index toolbar,
         // so this registers the client module that adds one — see EntryIndexHook
@@ -68,6 +65,20 @@ class Plugin extends BasePlugin
         );
     }
 
+    public static function registerCpRoutes(RegisterUrlRulesEvent $event): void
+    {
+        // Without this, a bare `movie-importer` CP request never
+        // reaches DefaultController: craft\web\UrlManager has no
+        // Yii-style "unmatched path becomes the route" fallback, so
+        // an unmatched request falls through to _getTemplateRoute()
+        // and renders src/templates/index.twig directly via
+        // templates/render — bypassing requireImportPermission()
+        // entirely. This rule is what makes the controller (and its
+        // permission check) the thing that actually runs.
+        $event->rules['movie-importer/bulk'] = 'movie-importer/default/bulk';
+        $event->rules['movie-importer'] = 'movie-importer/default/index';
+    }
+
     public function getImport(): ImportService
     {
         return $this->get('import');
@@ -75,35 +86,24 @@ class Plugin extends BasePlugin
 
     public function getTmdb(): TmdbClient
     {
-        return $this->tmdb ??= new TmdbClient(
-            Craft::createGuzzleClient(),
-            fn(): string => $this->getSettings()->getResolvedApiKey(),
-        );
+        return $this->get('tmdb');
     }
 
     public function beginImageOperation(): void
     {
-        $this->tmdbConfig?->reset();
+        if ($this->has('tmdbConfig', true)) {
+            $this->getTmdbConfig()->reset();
+        }
     }
 
     public function getTmdbConfig(): TmdbConfig
     {
-        return $this->tmdbConfig ??= new TmdbConfig(
-            $this->getTmdb(),
-            static fn(string $key, callable $generate): array => Craft::$app->getCache()
-                ->getOrSet($key, $generate, 86400),
-        );
+        return $this->get('tmdbConfig');
     }
 
     public function getImageDownloader(): ImageDownloader
     {
-        // Bounded timeouts: image downloads run synchronously inside the queue
-        // job, so a hung or slow TMDB image CDN would otherwise block the
-        // worker on the socket for the OS default. Craft::createGuzzleClient()
-        // sets no timeout of its own.
-        return $this->imageDownloader ??= new ImageDownloader(
-            Craft::createGuzzleClient(['timeout' => ImageDownloader::TIMEOUT, 'connect_timeout' => 5]),
-        );
+        return $this->get('imageDownloader');
     }
 
     protected function createSettingsModel(): ?Model
@@ -168,11 +168,35 @@ class Plugin extends BasePlugin
 
         // Null whenever the section or entry type is unset or has been deleted —
         // the three states the template already renders explanatory copy for.
-        $targetType = $this->resolveTargetEntryType($settings);
+        $targetType = Destination::resolve(
+            $settings->defaultSectionId, $settings->defaultEntryTypeHandle, Craft::$app->getSites()->getPrimarySite()->id,
+        )->entryType;
+
+        $siteId = Craft::$app->getSites()->getPrimarySite()->id;
+        $sectionOptions = ['default' => [], 'genre' => [], 'people' => []];
+        $warnings = ImportAccess::siteWarnings($settings);
+        $sections = [];
+        foreach (Craft::$app->getEntries()->getAllSections() as $section) {
+            $available = Destination::selectable($section, $siteId);
+            foreach (array_keys($sectionOptions) as $key) {
+                if (!$available && $settings->{$key . 'SectionId'} !== $section->id) {
+                    continue;
+                }
+                $sections[$section->id] = $section;
+                $sectionOptions[$key][] = ['value' => $section->uid, 'label' => $section->name];
+                if (!$available) {
+                    $warnings[] = Craft::t('movie-importer', 'Replace “{section}” with a Channel or Structure available on the primary site.', [
+                        'section' => $section->name,
+                    ]);
+                }
+            }
+        }
 
         return Craft::$app->getView()->renderTemplate('movie-importer/settings', [
+            'sections' => $sections,
+            'destinations' => $sectionOptions,
             'settings' => $settings,
-            'siteWarnings' => ImportAccess::siteWarnings($settings),
+            'siteWarnings' => array_unique($warnings),
             'policy' => $policy,
             'tmdbError' => $tmdbError,
             'overrideKeys' => $overrideKeys,
@@ -181,32 +205,5 @@ class Plugin extends BasePlugin
                 ? $builder->tablesForEntryType($targetType, $settings)
                 : [],
         ]);
-    }
-
-    /**
-     * The SAVED movie entry type, or null when the section or entry type is
-     * unset or no longer exists. Resolved here rather than in Twig so the
-     * template and the table builder cannot disagree about which entry type
-     * they describe.
-     */
-    private function resolveTargetEntryType(Settings $settings): ?EntryType
-    {
-        if ($settings->defaultSectionId === null || !$settings->defaultEntryTypeHandle) {
-            return null;
-        }
-
-        $section = Craft::$app->getEntries()->getSectionById($settings->defaultSectionId);
-
-        if ($section === null) {
-            return null;
-        }
-
-        foreach ($section->getEntryTypes() as $entryType) {
-            if ($entryType->handle === $settings->defaultEntryTypeHandle) {
-                return $entryType;
-            }
-        }
-
-        return null;
     }
 }

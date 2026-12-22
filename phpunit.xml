@@ -3,10 +3,26 @@
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="vendor/autoload.php"
          cacheDirectory=".phpunit.cache"
-         colors="true">
+         colors="true"
+         displayDetailsOnTestsThatTriggerWarnings="true"
+         displayDetailsOnTestsThatTriggerDeprecations="true"
+         displayDetailsOnTestsThatTriggerNotices="true"
+         failOnDeprecation="true"
+         failOnNotice="true"
+         failOnWarning="true">
   <testsuites>
     <testsuite name="Unit">
       <directory>tests/Unit</directory>
     </testsuite>
   </testsuites>
+  <extensions>
+    <bootstrap class="tinch\movieimporter\tests\ProjectDiagnostics"/>
+  </extensions>
+  <!-- Keep project and directly triggered diagnostics visible. -->
+  <source ignoreIndirectDeprecations="true" restrictWarnings="true" restrictNotices="true">
+    <include>
+      <directory>src</directory>
+      <directory>tests</directory>
+    </include>
+  </source>
 </phpunit>

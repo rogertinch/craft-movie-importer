@@ -17,10 +17,26 @@ use yii\db\Transaction;
 abstract class CraftTestCase extends TestCase
 {
     private ?Transaction $tx = null;
+    private array $transports = [];
+    private array $priorConfig;
+
+    protected function configureDestination(): void
+    {
+        $settings = Plugin::$plugin->getSettings();
+        $settings->setAttributes((new \tinch\movieimporter\models\Settings())->getAttributes(), false);
+        $settings->apiKey = 'fixture';
+        $settings->defaultSectionId = Seeder::moviesSectionId();
+        $settings->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
+    }
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->priorConfig = Plugin::$plugin->getSettings()->getAttributes();
+        $this->transports = array_intersect_key(Plugin::$plugin->getComponents(), array_flip([
+            'tmdbHttp', 'tmdb', 'tmdbConfig', 'imageDownloader',
+        ]));
+        Plugin::$plugin->setComponents($this->transports);
         $this->tx = Craft::$app->getDb()->beginTransaction();
     }
 
@@ -35,13 +51,8 @@ abstract class CraftTestCase extends TestCase
         // isn't served from memory to the next test.
         Craft::$app->getElements()->invalidateAllCaches();
 
-        // Reset any faked TMDB client/config/image downloader injected via
-        // FakeTmdb or FakeImages so it doesn't leak to a later test (the plugin
-        // lazily rebuilds real ones on demand).
-        (new \ReflectionProperty(Plugin::class, 'tmdb'))->setValue(Plugin::$plugin, null);
-        (new \ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, null);
-        (new \ReflectionProperty(Plugin::class, 'imageDownloader'))->setValue(Plugin::$plugin, null);
-
+        Plugin::$plugin->setComponents($this->transports);
+        Plugin::$plugin->getSettings()->setAttributes($this->priorConfig, false);
         parent::tearDown();
     }
 }

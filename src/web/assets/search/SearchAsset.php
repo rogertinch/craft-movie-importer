@@ -63,7 +63,9 @@ class SearchAsset extends TranslatedAssetBundle
         return [
             'Re-import replaces the title and mapped values. Changes to live movies can appear immediately.',
             'This linked entry is unavailable for re-import.',
-            'Saved with warnings. Review the entry and ask an administrator to check the logs.',
+            'Saved with warnings',
+            'Review the entry and ask an administrator to check the logs.',
+            '{state}. {detail}',
             'Completion is unconfirmed. Check again before resubmitting.',
             'Check again',
             'Check again for {title}',

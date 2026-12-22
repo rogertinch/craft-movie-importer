@@ -35,7 +35,7 @@ it('renders labelled paste and review regions without inline behavior', function
         'idPrefix' => 'mi-bulk-fixed-',
     ]);
 
-    expect($html)->toContain('data-movie-importer-bulk');
+    expect($html)->toContain('data-movie-importer-bulk', 'title: 1917');
     expect($html)->toContain('role="region" aria-labelledby="mi-bulk-fixed-input-label"');
     expect($html)->toContain('id="mi-bulk-fixed-input-label" for="mi-bulk-fixed-input"');
     expect($html)->toContain('for="mi-bulk-fixed-input"');

@@ -175,7 +175,7 @@ it('does not leave the index refresh promise unhandled', function () {
     // together put an uncaught error in the editor's console for something
     // that worked. Browser-verified 2026-08-11: without the catch, the console
     // carries "Uncaught (in promise) Error: Request cancelled".
-    expect($js)->toContain('updateElements().catch(');
+    expect($js)->toContain('Promise.resolve(index.updateElements()).catch(');
 });
 
 it('gives the slideout dialog an accessible name', function () {

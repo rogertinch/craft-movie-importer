@@ -10,6 +10,7 @@ use craft\helpers\StringHelper;
 use DateTimeImmutable;
 use RuntimeException;
 use tinch\movieimporter\models\ImportState;
+use tinch\movieimporter\services\ImportWarnings;
 use tinch\movieimporter\services\ImportFailure;
 
 /**
@@ -24,6 +25,7 @@ use tinch\movieimporter\services\ImportFailure;
  * @property string $fingerprint
  * @property string $state
  * @property string|null $reason
+ * @property string|null $warningDetails
  */
 final class ImportAttempt extends ActiveRecord
 {
@@ -92,7 +94,7 @@ final class ImportAttempt extends ActiveRecord
             $reason = 'expired';
         }
         $outcome = ['state' => $state];
-        if ($state === ImportState::FAILED && preg_match('/^(configuration|invalid-response|throttled|unavailable)(?::([0-9]{1,10}))?$/D', $reason ?? '', $parts)) {
+        if ($state === ImportState::FAILED && preg_match('/^(configuration|invalid-response|throttled|unavailable|asset-move)(?::([0-9]{1,10}))?$/D', $reason ?? '', $parts)) {
             $outcome['reason'] = $parts[1];
             $outcome['error'] = ImportFailure::message($parts[1]);
             if (isset($parts[2])) {
@@ -106,6 +108,9 @@ final class ImportAttempt extends ActiveRecord
                 }
             }
             return $outcome;
+        }
+        if ($state === ImportState::IMPORTED && $reason === 'warnings') {
+            $outcome += ImportWarnings::outcome($this->warningDetails);
         }
         if (in_array($reason, ['conflict', 'permission', 'expired', 'interrupted', 'warnings', 'submission', 'failed'], true)) {
             $outcome['reason'] = $reason;
@@ -144,6 +149,7 @@ final class ImportAttempt extends ActiveRecord
         ?int $elementId = null,
         ?string $reason = null,
         ?int $retryAfter = null,
+        ?ImportWarnings $notices = null,
     ): void {
         if (!in_array($this->state, [ImportState::PENDING, self::RUNNING], true)) {
             throw new RuntimeException('This import has already finished.');
@@ -154,10 +160,12 @@ final class ImportAttempt extends ActiveRecord
             $reason .= ':' . min(2147483647, $retryAfter);
         }
         $now = Db::prepareDateForDb(new DateTimeImmutable());
+        $details = $reason === 'warnings' ? $notices?->encode() : null;
         $affected = self::updateAll([
             'state' => $state,
             'elementId' => $elementId,
             'reason' => $reason,
+            'warningDetails' => $details,
             'dateUpdated' => $now,
         ], ['uid' => $this->uid, 'state' => $this->state]);
         if ($affected !== 1) {
@@ -165,6 +173,7 @@ final class ImportAttempt extends ActiveRecord
         }
         $this->state = $state;
         $this->reason = $reason;
+        $this->warningDetails = $details;
         $this->dateUpdated = $now;
         $this->elementId = $elementId;
     }

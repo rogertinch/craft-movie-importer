@@ -33,6 +33,7 @@ function safetySubmit(bool $refresh = false, ?string $review = null): \yii\web\R
 {
     $controller = new ImportController('import', Plugin::$plugin);
     $controller->request = new FakeRequest(bodyParams: ['tmdbId' => 998001, 'reimport' => $refresh,
+        'rulesVersion' => Plugin::$plugin->getSettings()->resolved()->rulesVersion(),
         'review' => $review ?? ($refresh ? safetyReview() : null)]);
     $controller->response = new craft\web\Response();
     return $controller->actionIndex();
@@ -65,6 +66,7 @@ beforeEach(function () {
     $this->settings = Plugin::$plugin->getSettings();
     $this->priorSettings = $this->settings->getAttributes();
     $this->settings->setAttributes((new tinch\movieimporter\models\Settings())->getAttributes(), false);
+    $this->settings->apiKey = 'fixture';
     $this->settings->defaultSectionId = Seeder::moviesSectionId();
     $this->settings->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
     Craft::$app->getUser()->setIdentity(User::find()->admin(true)->one());
@@ -669,6 +671,9 @@ it('keeps upstream names and optional validation details out of worker logs', fu
         $token = safetySubmit()->data['jobId'];
         safetyJobs($this->queue)[0]->execute($this->queue);
         expect(safetyStatus($token))->toMatchArray(['state' => 'imported', 'reason' => 'warnings']);
+        $details = \tinch\movieimporter\records\ImportAttempt::findOne(['uid' => $token])->warningDetails;
+        expect($details)->toContain('genres');
+        expect($details . json_encode(safetyStatus($token)))->not->toContain('PRIVATE_OPTIONAL', 'PRIVATE_GENRE');
         expect(safetyDiagnostics())->toContain('stage=genres', $token)
             ->not->toContain('PRIVATE_OPTIONAL', 'PRIVATE_GENRE');
     } finally {
@@ -676,7 +681,8 @@ it('keeps upstream names and optional validation details out of worker logs', fu
     }
 });
 
-it('refreshes an enabled movie in place with reused files and preserves manual relations and missing text', function () {
+it('refreshes an enabled movie with the selected artwork policy and preserves manual relations and missing text', function ($policy) {
+    $this->settings->artworkPolicy = $policy;
     $files = FakeImages::snapshot();
     try {
         safetyRelations($this->settings);
@@ -732,7 +738,7 @@ it('refreshes an enabled movie in place with reused files and preserves manual r
         $detail['poster_path'] = '/changed.png';
         $detail['credits']['cast'][0]['profile_path'] = '/changed-profile.png';
         FakeTmdb::inject(json_encode($detail));
-        FakeImages::inject();
+        FakeImages::inject(...($policy === 'refresh' ? [FakeImages::pngResponse(), FakeImages::pngResponse()] : []));
         $token = safetySubmit(true)->data['jobId'];
         safetyJobs($this->queue)[1]->execute($this->queue);
         expect(safetyStatus($token)['state'])->toBe('imported');
@@ -740,14 +746,22 @@ it('refreshes an enabled movie in place with reused files and preserves manual r
         expect($updated->id)->toBe($movie->id)->and($updated->enabled)->toBeTrue()
             ->and($updated->title)->toBe('Updated film')
             ->and($updated->getFieldValue(Seeder::TEXT_FIELD))->toBe('Keep this copy')
-            ->and($updated->getFieldValue(Seeder::GENRES_FIELD)->status(null)->ids())->toContain($manual->id, $genre->id)
-            ->and($updated->getFieldValue(Seeder::IMG_POSTER_FIELD)->ids())->toBe($poster)
-            ->and($load(998003, LinkRecord::TYPE_PERSON)->getFieldValue(Seeder::HEADSHOT_FIELD)->ids())->toBe($profile)
-            ->and(FakeImages::requestedUrls())->toBe([]);
+            ->and($updated->getFieldValue(Seeder::GENRES_FIELD)->status(null)->ids())->toContain($manual->id, $genre->id);
+        $nowPoster = $updated->getFieldValue(Seeder::IMG_POSTER_FIELD)->ids();
+        $nowProfile = $load(998003, LinkRecord::TYPE_PERSON)->getFieldValue(Seeder::HEADSHOT_FIELD)->ids();
+        if ($policy === 'refresh') {
+            expect(FakeImages::requestedUrls())->toHaveCount(2)
+                ->and($nowPoster)->toHaveCount(1)->not->toBe($poster)->not->toBe($profile)
+                ->and($nowProfile)->toHaveCount(1)->not->toBe($poster)->not->toBe($profile);
+        } else {
+            expect($nowPoster)->toBe($policy === 'preserve' ? $profile : $poster)
+                ->and($nowProfile)->toBe($policy === 'preserve' ? $poster : $profile)
+                ->and(FakeImages::requestedUrls())->toBe([]);
+        }
     } finally {
         FakeImages::removeNewFixtures($files);
     }
-});
+})->with(['reuse', 'refresh', 'preserve']);
 
 it('shares one configuration failure across artwork and recovers in the next job on the same worker', function () {
     $this->settings->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster', Seeder::IMG_BACKDROP_FIELD => 'backdrop'];
@@ -755,9 +769,9 @@ it('shares one configuration failure across artwork and recovers in the next job
     $movie = new Response(200, [], '{"id":998001,"title":"Movie","poster_path":"/p.jpg","backdrop_path":"/b.jpg"}');
     $history = [];
     FakeTmdb::injectResponses([$movie, new Response(503), $movie, new Response(200, [],
-        '{"images":{"secure_base_url":"https://img.test/","poster_sizes":["original"],"backdrop_sizes":["original"]}}')], $history);
+        '{"images":{"secure_base_url":"https://image.tmdb.org/t/p/","poster_sizes":["original"],"backdrop_sizes":["original"]}}')], $history);
     $config = new tinch\movieimporter\tmdb\TmdbConfig(Plugin::$plugin->getTmdb());
-    (new ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, $config);
+    Plugin::$plugin->set('tmdbConfig', $config);
     FakeImages::inject(FakeImages::pngResponse(), FakeImages::pngResponse());
     try {
         foreach ([false, true] as $i => $refresh) {
@@ -837,9 +851,201 @@ it('stops optional downloads when a slow profile consumes the artwork window', f
         expect(FakeImages::requestedUrls())->toHaveCount(1)
             ->and(safetyStatus($token)['state'])->toBe('imported')
             ->and(safetyStatus($token)['reason'])->toBe('warnings')
+            ->and(safetyStatus($token)['warningSummary'])->toContain('Mitest Headshot')
             ->and((int)LinkRecord::find()->where(['type' => 'person', 'tmdbId' => [998003, 998004]])->count())->toBe(2)
             ->and((int)Entry::find()->title('Slow')->status(null)->count())->toBe(1);
     } finally {
+        FakeImages::removeNewFixtures($files);
+    }
+});
+
+it('keeps partial import guidance identical in status and recent history', function ($code, $action) {
+    if ($code === 'images') {
+        $this->settings->imageMap = [Seeder::IMG_LOGO_FIELD => 'logo'];
+        FakeTmdb::injectConfig();
+        FakeImages::inject(new Response(503, [], 'PRIVATE_DOWNLOAD'));
+        FakeTmdb::inject('{"id":998001,"title":"Feature","images":{"logos":[{"file_path":"/logo.png","iso_639_1":"en"}]}}');
+    } elseif ($code === 'collision') {
+        safetyRelations($this->settings);
+        $entry = new Entry();
+        $entry->sectionId = Seeder::peopleSectionId();
+        $entry->typeId = Craft::$app->getEntries()->getSectionById($entry->sectionId)->getEntryTypes()[0]->id;
+        $entry->title = 'PRIVATE_NAME';
+        expect(Craft::$app->getElements()->saveElement($entry))->toBeTrue();
+        FakeTmdb::inject('{"id":998001,"title":"Feature","credits":{"cast":[{"id":998003,"name":"PRIVATE_NAME"}]}}');
+    } else {
+        $this->settings->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+    }
+    $token = safetySubmit()->data['jobId'];
+    safetyJobs($this->queue)[0]->execute($this->queue);
+    $live = safetyStatus($token);
+    expect($live)->toMatchArray(['state' => 'imported', 'reason' => 'warnings', 'warningCodes' => [$code]]);
+    expect($live['editUrl'])->not->toBeEmpty();
+    expect($live['warningSummary'])->toContain($action);
+    expect(safetyHistory()[0])->toMatchArray(array_intersect_key($live, array_flip([
+        'state', 'reason', 'editUrl', 'warningSummary', 'warningCodes',
+    ])));
+    $details = \tinch\movieimporter\records\ImportAttempt::findOne(['uid' => $token])->warningDetails;
+    expect($details . json_encode($live))->not->toContain('PRIVATE_');
+})->with([['images', 'Mitest Image Logo'], ['collision', 'same name'], ['people', 'People']]);
+
+it('keeps optional missing logos quiet on both surfaces', function () {
+    $this->settings->imageMap = [Seeder::IMG_LOGO_FIELD => 'logo'];
+    $token = safetySubmit()->data['jobId'];
+    safetyJobs($this->queue)[0]->execute($this->queue);
+    foreach ([safetyStatus($token), safetyHistory()[0]] as $row) {
+        expect($row['state'])->toBe('imported');
+        expect($row)->not->toHaveKey('warningCodes')->not->toHaveKey('warningSummary');
+    }
+});
+
+it('keeps multiple warning groups and local labels visible after a key disappears', function () {
+    $this->settings->relationMap = [Seeder::PEOPLE_CAST_FIELD => 'cast'];
+    $this->settings->movieMap = [Seeder::IMG_LOGO_FIELD => 'tagline'];
+    FakeTmdb::inject('{"id":998001,"title":"Feature","tagline":"PRIVATE_TAGLINE"}');
+    $token = safetySubmit()->data['jobId'];
+    safetyJobs($this->queue)[0]->execute($this->queue);
+    $this->settings->apiKey = '';
+    foreach ([safetyStatus($token), safetyHistory()[0]] as $row) {
+        expect($row['warningCodes'])->toBe(['fields', 'people']);
+        expect($row['warningSummary'])->toContain('Mitest Image Logo', 'Mitest People Cast')
+            ->not->toContain('PRIVATE_TAGLINE');
+    }
+});
+
+it('stops before publishing supporting entries when the editor is suspended during the detail request', function () {
+    safetyRelations($this->settings);
+    $token = safetySubmit()->data['jobId'];
+    FakeTmdb::injectResponses([static function () {
+        Craft::$app->getDb()->createCommand()->update('{{%users}}', ['suspended' => true], ['id' => Craft::$app->getUser()->getId()])->execute();
+        return new Response(200, [], '{"id":998001,"title":"Feature","genres":[{"id":998002,"name":"New genre"}],"credits":{"cast":[{"id":998003,"name":"New person"}]}}');
+    }]);
+    safetyJobs($this->queue)[0]->execute($this->queue);
+    expect(safetyStatus($token))->toMatchArray(['state' => 'failed', 'reason' => 'permission'])
+        ->and(LinkRecord::find()->where(['tmdbId' => [998001, 998002, 998003]])->exists())->toBeFalse();
+});
+
+it('rechecks the uploader after receiving the image bytes', function () {
+    $files = FakeImages::snapshot();
+    $this->settings->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+    FakeTmdb::inject('{"id":998001,"title":"Feature","poster_path":"/poster.png"}');
+    FakeTmdb::injectConfig();
+    FakeImages::inject(static function () {
+        Craft::$app->getDb()->createCommand()->update('{{%users}}', ['suspended' => true], ['id' => Craft::$app->getUser()->getId()])->execute();
+        return FakeImages::pngResponse();
+    });
+    try {
+        $token = safetySubmit()->data['jobId'];
+        safetyJobs($this->queue)[0]->execute($this->queue);
+        expect(FakeImages::requestedUrls())->toHaveCount(1)
+            ->and(safetyStatus($token))->toMatchArray(['state' => 'failed', 'reason' => 'permission'])
+            ->and(LinkRecord::find()->where(['tmdbId' => 998001])->exists())->toBeFalse()
+            ->and(FakeImages::snapshot())->toBe($files);
+    } finally {
+        FakeImages::removeNewFixtures($files);
+    }
+});
+
+it('keeps the new owner when an author changes without a timestamp change', function () {
+    safetyRelations($this->settings);
+    $entry = Seeder::movieEntry('Original');
+    Seeder::movieLink(998001, $entry->id);
+    $token = safetySubmit(true)->data['jobId'];
+    $edition = Craft::$app->getEdition();
+    try {
+        Craft::$app->setEdition(craft\enums\CmsEdition::Pro);
+        $owner = new User(['username' => 'new-owner', 'email' => 'owner@example.test', 'active' => true]);
+        expect(Craft::$app->getElements()->saveElement($owner))->toBeTrue();
+    } finally {
+        Craft::$app->setEdition($edition);
+    }
+    FakeTmdb::injectResponses([static function () use ($entry, $owner) {
+        $db = Craft::$app->getDb();
+        $db->createCommand()->delete('{{%entries_authors}}', ['entryId' => $entry->id])->execute();
+        $db->createCommand()->insert('{{%entries_authors}}', ['entryId' => $entry->id, 'authorId' => $owner->id, 'sortOrder' => 1])->execute();
+        return new Response(200, [], '{"id":998001,"title":"New title","genres":[{"id":998002,"name":"New genre"}]}');
+    }]);
+    safetyJobs($this->queue)[0]->execute($this->queue);
+    $saved = Entry::find()->id($entry->id)->status(null)->one();
+    expect(LinkRecord::findOne(['tmdbId' => 998002]))->toBeNull()
+        ->and(safetyStatus($token))->toMatchArray(['state' => 'failed', 'reason' => 'conflict'])
+        ->and($saved->getAuthorIds())->toBe([$owner->id])->and($saved->title)->toBe('Original');
+});
+
+it('keeps a headshot selected by an editor during the download', function () {
+    $files = FakeImages::snapshot();
+    try {
+        safetyRelations($this->settings);
+        $this->settings->artworkPolicy = 'preserve';
+        $this->settings->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+        $this->settings->personImageFieldHandle = Seeder::HEADSHOT_FIELD;
+        FakeTmdb::inject('{"id":998001,"title":"Feature","poster_path":"/poster.png","credits":{"cast":[{"id":998003,"name":"Person","profile_path":"/face.png"}]}}');
+        FakeTmdb::injectConfig();
+        $edited = false;
+        FakeImages::inject(FakeImages::pngResponse(), static function () use (&$edited) {
+            $person = Entry::find()->id(LinkRecord::findOne(['tmdbId' => 998003, 'type' => 'person'])->elementId)->one();
+            $poster = LinkRecord::findOne(['tmdbId' => 998001, 'type' => 'poster']);
+            $person->title = 'Editor credit';
+            $person->setFieldValue(Seeder::HEADSHOT_FIELD, [$poster->elementId]);
+            $edited = Craft::$app->getElements()->saveElement($person);
+            return FakeImages::pngResponse();
+        });
+        $token = safetySubmit()->data['jobId'];
+        safetyJobs($this->queue)[0]->execute($this->queue);
+        $person = Entry::find()->id(LinkRecord::findOne(['tmdbId' => 998003, 'type' => 'person'])->elementId)->one();
+        $poster = LinkRecord::findOne(['tmdbId' => 998001, 'type' => 'poster']);
+        expect($edited)->toBeTrue()
+            ->and(LinkRecord::findOne(['tmdbId' => 998003, 'type' => 'profile']))->toBeNull()
+            ->and($person->title)->toBe('Editor credit')
+            ->and($person->getFieldValue(Seeder::HEADSHOT_FIELD)->ids())->toBe([(int)$poster->elementId])
+            ->and(safetyStatus($token)['state'])->toBe('imported');
+    } finally {
+        FakeImages::removeNewFixtures($files);
+    }
+});
+
+it('preserves a simultaneous edit during a synchronous PHP re-import', function () {
+    $entry = Seeder::movieEntry('Original');
+    Seeder::movieLink(998001, $entry->id);
+    FakeTmdb::injectResponses([static function () use ($entry) {
+        $entry->title = 'Editor title';
+        Craft::$app->getElements()->saveElement($entry);
+        return new Response(200, [], '{"id":998001,"title":"Remote title"}');
+    }]);
+    $result = Plugin::$plugin->getImport()->import(998001);
+    expect(Entry::find()->id($entry->id)->status(null)->one()->title)->toBe('Editor title')
+        ->and($result->isSuccess())->toBeFalse();
+});
+
+it('declines an upload if a different editor takes over the movie during transfer', function () {
+    $entry = Seeder::movieEntry('Original');
+    Seeder::movieLink(998001, $entry->id);
+    $files = FakeImages::snapshot();
+    safetyRelations($this->settings);
+    $this->settings->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+    FakeTmdb::inject('{"id":998001,"title":"Feature","poster_path":"/poster.png","genres":[{"id":998002,"name":"New genre"}]}');
+    FakeTmdb::injectConfig();
+    FakeImages::inject(static function () use ($entry) {
+        Craft::$app->getDb()->createCommand()->delete('{{%entries_authors}}', ['entryId' => $entry->id])->execute();
+        return FakeImages::pngResponse();
+    });
+    $deny = static function (AuthorizationCheckEvent $event) use ($entry) {
+        if ($event->element instanceof Entry && $event->element->id === $entry->id && !$event->element->getAuthorIds()) {
+            $event->authorized = false;
+        }
+    };
+    $elements = Craft::$app->getElements();
+    $elements->on(Elements::EVENT_AUTHORIZE_SAVE, $deny);
+    try {
+        $token = safetySubmit(true)->data['jobId'];
+        safetyJobs($this->queue)[0]->execute($this->queue);
+        expect(FakeImages::requestedUrls())->toHaveCount(1)
+            ->and(safetyStatus($token)['state'])->toBe('failed')
+            ->and(LinkRecord::findOne(['tmdbId' => 998002]))->toBeNull()
+            ->and(LinkRecord::find()->where(['tmdbId' => 998001, 'type' => 'poster'])->exists())->toBeFalse()
+            ->and(FakeImages::snapshot())->toBe($files);
+    } finally {
+        $elements->off(Elements::EVENT_AUTHORIZE_SAVE, $deny);
         FakeImages::removeNewFixtures($files);
     }
 });

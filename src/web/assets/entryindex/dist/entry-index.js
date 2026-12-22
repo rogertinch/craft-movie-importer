@@ -11,6 +11,16 @@
 (function () {
     'use strict';
 
+    // This integration is optional. Search and Bulk do not depend on the index.
+    if (typeof window.Garnish?.on !== 'function'
+        || typeof window.Craft?.BaseElementIndex !== 'function'
+        || typeof Craft.Slideout !== 'function'
+        || typeof Craft.ui?.createButton !== 'function'
+        || typeof Craft.MovieImporter?.boot !== 'function'
+        || typeof Craft.t !== 'function') {
+        return;
+    }
+
     function t(message, params) {
         return Craft.t('movie-importer', message, params || {});
     }
@@ -35,7 +45,7 @@
      * arrival visible.
      */
     function isDestinationSource(index, sectionHandle) {
-        return !!index.$source && index.$source.data('handle') === sectionHandle;
+        return typeof index.$source?.data === 'function' && index.$source.data('handle') === sectionHandle;
     }
 
     // One slideout per page, built on first use. Not rebuilt per open, and never
@@ -123,6 +133,7 @@
             // threading `attach()`'s own `sectionHandle` local through — same
             // source of truth, no extra parameter to plumb.
             if (event.detail.state === 'imported' && event.detail.fresh
+                && String(index.siteId ?? Craft.siteId) === template.dataset.miPrimarySite
                 && isDestinationSource(index, template.dataset.miSectionHandle)) {
                 // Fire-and-forget, but not *unhandled*. updateElements() returns
                 // a promise that rejects on request failure and on cancellation
@@ -133,7 +144,7 @@
                 // as an uncaught error for something that worked. Craft already
                 // reports a genuine failure itself, from inside updateElements()
                 // (Craft.cp.displayError), so there is nothing left to do here.
-                index.updateElements().catch(function () {});
+                Promise.resolve(index.updateElements()).catch(function () {});
             }
         });
 
@@ -178,6 +189,13 @@
         // during construction, before this handler is registered, so the first
         // open is still boot()'s to focus.
         slideout.on('open', function () {
+            // With reduced motion Craft synchronously focuses Close before
+            // this event. Redirect only that initial focus. A subsequent
+            // click or Tab to Close must still win over any delayed retry.
+            if (document.activeElement === close) {
+                content.querySelector('[data-mi-query]')?.focus();
+                return;
+            }
             let attempts = 10;
 
             const claimFocus = function () {
@@ -295,7 +313,11 @@
 
         // afterInit fires for element selector modals too, which are picking an
         // existing entry rather than making one.
-        if (index.settings.context !== 'index') {
+        if (index?.settings?.context !== 'index'
+            || typeof index.on !== 'function'
+            || typeof index.getButtonContainer !== 'function'
+            || typeof index.addButton !== 'function'
+            || typeof index.updateElements !== 'function') {
             return;
         }
 

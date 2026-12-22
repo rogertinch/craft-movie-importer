@@ -145,11 +145,9 @@ afterEach(function () {
 });
 
 beforeEach(function () {
+    $this->configureDestination();
     $this->oldActor = Craft::$app->getUser()->getIdentity();
     Craft::$app->getUser()->setIdentity(\craft\elements\User::find()->admin(true)->one());
-    $settings = \tinch\movieimporter\Plugin::$plugin->getSettings();
-    $settings->defaultSectionId = Seeder::moviesSectionId();
-    $settings->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
 });
 
 afterEach(function () {
@@ -179,3 +177,13 @@ it('serializes preview recovery information independently of Craft HTTP 400', fu
         ->and($data['retryAfter'] ?? null)->toBe($status === 429 ? 7 : null);
 })->with([[0, 'unavailable'], [401, 'configuration'], [403, 'configuration'], [404, 'not-found'],
     [429, 'throttled'], [503, 'unavailable']]);
+
+it('stops both bulk actions when a required key disappears', function () {
+    Plugin::$plugin->getSettings()->apiKey = '$MI_NO_SUCH_CREDENTIAL';
+    $history = [];
+    FakeTmdb::injectResponses([new GuzzleResponse(200, [], '{"id":550,"title":"Test"}')], $history);
+    $parse = bc_make('parse', ['input' => 'title: 1917'])->actionParse();
+    $preview = bc_make('movie', ['tmdbId' => '550'])->actionMovie();
+    expect($history)->toBe([])->and($parse->data['reason'])->toBe('configuration')
+        ->and($preview->data['reason'])->toBe('configuration');
+});

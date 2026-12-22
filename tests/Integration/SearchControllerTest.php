@@ -48,7 +48,7 @@ it('maps TMDB results into the CP payload shape', function () {
     expect($first['tmdbId'])->toBe(550);
     expect($first['title'])->toBe('Fight Club');
     expect($first['year'])->toBe('1999');
-    expect($first['poster'])->toBe('https://img.test/w92/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg');
+    expect($first['poster'])->toBe('https://image.tmdb.org/t/p/w92/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg');
     expect($first)->toHaveKeys(['tmdbId', 'title', 'year', 'poster', 'overview', 'imported', 'editUrl']);
 });
 
@@ -127,11 +127,9 @@ it('returns retry-after when TMDB rate limits search', function () {
 });
 
 beforeEach(function () {
+    $this->configureDestination();
     $this->oldActor = Craft::$app->getUser()->getIdentity();
     Craft::$app->getUser()->setIdentity(\craft\elements\User::find()->admin(true)->one());
-    $settings = \tinch\movieimporter\Plugin::$plugin->getSettings();
-    $settings->defaultSectionId = Seeder::moviesSectionId();
-    $settings->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
 });
 
 afterEach(function () {
@@ -159,18 +157,27 @@ it('never describes a failed search endpoint as a missing film', function ($stat
 it('attempts image configuration once per preview batch and recovers on the next search', function (int $status, string $body) {
     $history = [];
     $search = new Response(200, [], sc_searchBody(array_fill(976100, 10, 'Still visible')));
-    $valid = new Response(200, [], '{"images":{"secure_base_url":"https://img.test/","poster_sizes":["w92"]}}');
+    $valid = new Response(200, [], '{"images":{"secure_base_url":"https://image.tmdb.org/t/p/","poster_sizes":["w92"]}}');
     FakeTmdb::injectResponses([$search, new Response($status, [], $body), $search, $valid, $search], $history);
     $cache = new yii\caching\ArrayCache();
     $config = new tinch\movieimporter\tmdb\TmdbConfig(Plugin::$plugin->getTmdb(), $cache->getOrSet(...));
-    (new ReflectionProperty(Plugin::class, 'tmdbConfig'))->setValue(Plugin::$plugin, $config);
+    Plugin::$plugin->set('tmdbConfig', $config);
     $run = fn() => sc_make(['query' => 'visible'])->actionIndex()->data['results'];
     $rows = $run();
     expect($history)->toHaveCount(2)
         ->and(array_column($rows, 'poster'))->toBe(array_fill(0, 10, null))
         ->and(array_column($rows, 'title'))->toBe(array_fill(0, 10, 'Still visible'));
     foreach ([4, 5] as $calls) {
-        expect(array_column($run(), 'poster'))->toBe(array_fill(0, 10, 'https://img.test/w92/poster.jpg'))
+        expect(array_column($run(), 'poster'))->toBe(array_fill(0, 10, 'https://image.tmdb.org/t/p/w92/poster.jpg'))
             ->and($history)->toHaveCount($calls);
     }
-})->with([[503, ''], [429, ''], [200, '{}'], [200, '{"images":{"secure_base_url":"https://img.test/","poster_sizes":[42]}}']]);
+})->with([[503, ''], [429, ''], [200, '{}'], [200, '{"images":{"secure_base_url":"https://image.tmdb.org/t/p/","poster_sizes":[42]}}']]);
+
+it('blocks a stale search without spending a TMDB request', function () {
+    $history = [];
+    FakeTmdb::injectResponses([new Response(200, [], '{"results":[]}')], $history);
+    Plugin::$plugin->getSettings()->defaultEntryTypeHandle = 'removed_type';
+    $result = sc_make(['query' => '1917'])->actionIndex();
+    expect($history)->toBe([])->and($result->statusCode)->toBe(400)
+        ->and($result->data['reason'])->toBe('configuration');
+});

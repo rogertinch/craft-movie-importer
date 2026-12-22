@@ -13,11 +13,6 @@ import globals from 'globals';
  * Scope lives HERE rather than in the npm script's argument, so that a .js file
  * added anywhere else in the repo is linted rather than silently skipped. A
  * check that cannot see a file cannot report a regression in it.
- *
- * Not linted: the ~115 lines of inline JS in src/templates/settings.twig (the
- * section -> entry-type cascade). It cannot be linted where it sits; extracting
- * it into its own bundle is a behaviour-carrying refactor and is tracked as its
- * own item in CLAUDE.md.
  */
 export default [
     {
@@ -84,7 +79,7 @@ export default [
         },
     },
     {
-        files: ['tests/js/**/*.js'],
+        files: ['tests/js/**/*.js', 'tests/ci/*.mjs', 'tests/pilot/*.js'],
         languageOptions: {
             ecmaVersion: 2022,
             sourceType: 'module',

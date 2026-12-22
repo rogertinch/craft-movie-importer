@@ -277,3 +277,14 @@ it('explains the publishing and overwrite rules to authors in SearchTemplate', f
     expect($html)->toContain('data-mi-import-rules', 'New movies start disabled', 'new people and genres start enabled',
         'live entries', 'title', 'Missing values', 'linked files', 'manual headshots');
 });
+
+it('explains the selected replacement policy to editors', function ($policy, $copy) {
+    $settings = \tinch\movieimporter\Plugin::$plugin->getSettings();
+    $prior = $settings->artworkPolicy;
+    try {
+        $settings->artworkPolicy = $policy;
+        expect(str_render())->toContain($copy)->not->toContain('Existing linked files are reused.');
+    } finally {
+        $settings->artworkPolicy = $prior;
+    }
+})->with([['preserve', 'manual headshots are kept'], ['refresh', 'Older files stay in Craft']]);

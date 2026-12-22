@@ -56,6 +56,7 @@ final class ImportFailure
     public static function message(string $reason): string
     {
         return match ($reason) {
+            'asset-move' => Craft::t('movie-importer', 'Saving this entry would move existing artwork. Ask an administrator to review restricted upload folders.'),
             'invalid-response' => Craft::t('movie-importer', 'TMDB returned invalid movie details. Check the movie ID before submitting again.'),
             'configuration' => Craft::t('movie-importer', 'Ask an administrator to check the TMDB API key.'),
             'throttled' => Craft::t('movie-importer', 'TMDB asked us to slow down. Try again later.'),

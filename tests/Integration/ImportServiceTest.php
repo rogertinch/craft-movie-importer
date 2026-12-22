@@ -6,6 +6,7 @@ use tinch\movieimporter\models\Settings;
 use tinch\movieimporter\Plugin;
 use tinch\movieimporter\records\LinkRecord;
 use tinch\movieimporter\services\ImportService;
+use tinch\movieimporter\tests\Integration\Support\FakeImages;
 use tinch\movieimporter\tests\Integration\Support\FakeTmdb;
 use tinch\movieimporter\tests\Integration\Support\Seeder;
 use tinch\movieimporter\tests\Integration\Support\SettingsReset;
@@ -162,12 +163,14 @@ it('records a warning but still creates the entry when a logo cannot be download
     FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::movieWithLogos([
         ['file_path' => '/logo-en.png', 'iso_639_1' => 'en', 'vote_average' => 6.7],
     ]));
-    FakeTmdb::injectUnreachableConfig();
-    Plugin::$plugin->getSettings()->imageMap = [Seeder::ASSETS_FIELD => 'logo'];
+    FakeTmdb::injectConfig();
+    FakeImages::inject(new \GuzzleHttp\Psr7\Response(503));
+    Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_LOGO_FIELD => 'logo'];
 
     $result = (new ImportService())->import(IS_TMDB_ID);
 
     expect($result->status)->toBe(ImportResult::STATUS_CREATED);
+    expect(FakeImages::requestedUrls())->toHaveCount(1);
     expect(implode(' | ', $result->warnings))->toContain('Could not download the logo image');
     expect(LinkRecord::find()->where([
         'tmdbId' => IS_TMDB_ID, 'type' => LinkRecord::TYPE_LOGO,
@@ -249,4 +252,72 @@ it('leaves the logo field empty and warns nothing when the film has no logos', f
     expect(LinkRecord::find()->where([
         'tmdbId' => IS_TMDB_ID, 'type' => LinkRecord::TYPE_LOGO,
     ])->exists())->toBeFalse();
+});
+
+it('round trips typed fields without replacing incompatible values', function () {
+    $s = Plugin::$plugin->getSettings();
+    $s->defaultEntryTypeHandle = 'mitest_typed';
+    $s->movieMap = ['mitest_score' => 'vote_average', 'mitest_minutes' => 'runtime', 'mitest_date' => 'release_date',
+        Seeder::TEXT_FIELD => 'id'];
+    $run = function (float $rating, int $minutes) {
+        FakeTmdb::injectMovie(IS_TMDB_ID, json_encode(['title' => 'Typed', 'vote_average' => $rating,
+            'runtime' => $minutes, 'release_date' => '1999-10-15']));
+        $result = (new ImportService())->import(IS_TMDB_ID);
+        expect($result->isSuccess())->toBeTrue();
+        return [Entry::find()->id($result->elementId)->status(null)->one(), $result->warnings];
+    };
+    try {
+        [$entry, $warnings] = $run(0, 125);
+        expect($warnings)->toBe([])->and($entry->mitest_score)->toEqual(0)
+            ->and($entry->mitest_minutes)->toBe(125)->and($entry->mitest_date->format('Y-m-d'))->toBe('1999-10-15')
+            ->and((string)$entry->getFieldValue(Seeder::TEXT_FIELD))->toBe((string)IS_TMDB_ID);
+        [$entry] = $run(8.438, 140);
+        expect($entry->mitest_score)->toEqual(8.4);
+        $s->movieMap['mitest_score'] = 'title';
+        $s->movieMap['mitest_date'] = 'runtime';
+        $s->movieMap['mitest_toggle'] = 'title';
+        [$entry, $warnings] = $run(5, 999);
+        expect($entry->mitest_score)->toEqual(8.4)->and($entry->mitest_minutes)->toBe(140)
+            ->and($entry->mitest_date->format('Y-m-d'))->toBe('1999-10-15')
+            ->and($entry->mitest_toggle)->toBeFalse()
+            ->and(implode(' ', $warnings))->toContain('mitest_score', 'mitest_minutes', 'mitest_date', 'mitest_toggle');
+    } finally {
+        is_configure();
+    }
+});
+
+it('prevents genre creation when the section is excluded', function () {
+    $s = Plugin::$plugin->getSettings();
+    $s->genreSectionId = Seeder::genresSectionId();
+    $s->genreEntryTypeHandle = Seeder::genresEntryTypeHandle();
+    $s->relationMap = [Seeder::GENRES_FIELD_OTHER => 'genre'];
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::movieWithGenres([990105 => 'Excluded genre']));
+    $result = (new ImportService())->import(IS_TMDB_ID);
+    expect($result->isSuccess())->toBeTrue()
+        ->and(implode(' ', $result->warnings))->toContain(Seeder::GENRES_FIELD_OTHER)
+        ->and(Entry::find()->sectionId($s->genreSectionId)->status(null)->title('Excluded genre')->exists())->toBeFalse();
+});
+
+it('limits genre creation and retains a disabled manual relation at capacity', function () {
+    $s = Plugin::$plugin->getSettings();
+    $s->defaultEntryTypeHandle = 'mitest_typed';
+    $s->genreSectionId = Seeder::genresSectionId();
+    $s->genreEntryTypeHandle = Seeder::genresEntryTypeHandle();
+    $s->relationMap = ['mitest_one' => 'genre'];
+    $import = new ImportService();
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::movieWithGenres([990105 => 'Allowed genre', 990106 => 'Overflow genre']));
+    $result = $import->import(IS_TMDB_ID);
+    expect(implode(' ', $result->warnings))->toContain('mitest_one', 'full')
+        ->and(Entry::find()->sectionId($s->genreSectionId)->status(null)->title('Overflow genre')->exists())->toBeFalse();
+    $entry = Entry::find()->id($result->elementId)->status(null)->one();
+    $manual = new Entry(['sectionId' => $s->genreSectionId, 'typeId' => Craft::$app->getEntries()->getEntryTypeByHandle($s->genreEntryTypeHandle)->id,
+        'title' => 'Disabled hand pick', 'enabled' => false]);
+    expect(Craft::$app->getElements()->saveElement($manual))->toBeTrue();
+    $entry->setFieldValue('mitest_one', [$manual->id]);
+    expect(Craft::$app->getElements()->saveElement($entry))->toBeTrue();
+    FakeTmdb::injectMovie(IS_TMDB_ID, FakeTmdb::movieWithGenres([990107 => 'Another genre']));
+    $result = $import->import(IS_TMDB_ID);
+    expect($result->isSuccess())->toBeTrue()
+        ->and(Entry::find()->id($result->elementId)->status(null)->one()->getFieldValue('mitest_one')->status(null)->ids())->toEqual([$manual->id])
+        ->and(Entry::find()->sectionId($s->genreSectionId)->status(null)->title('Another genre')->exists())->toBeFalse();
 });

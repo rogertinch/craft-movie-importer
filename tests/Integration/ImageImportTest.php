@@ -23,6 +23,7 @@ function ii_configure(): void
     $s->apiKey = '$TMDB_API_KEY';
     $s->defaultSectionId = Seeder::moviesSectionId();
     $s->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
+    $s->artworkPolicy = 'reuse';
     $s->movieMap = [];
     $s->imageMap = [];
     $s->posterSize = 'w500';
@@ -47,6 +48,7 @@ afterEach(function () {
     // rest of it) — reset imageMap so a later test-file run doesn't inherit
     // a mapping this file set, on top of the suite's pre-existing order
     // dependence around defaultSectionId/imageMap in other files.
+    Plugin::$plugin->getSettings()->artworkPolicy = 'reuse';
     Plugin::$plugin->getSettings()->imageMap = [];
     SettingsReset::people(Plugin::$plugin->getSettings());
 });
@@ -301,9 +303,9 @@ it('imports poster, backdrop and logo in one pass with independent link rows', f
     // because 'original' was one of the two sizes and is valid in every group —
     // see the comment above where the sizes are set. w92/w300/w500 close that gap.
     expect(FakeImages::requestedUrls())->toEqualCanonicalizing([
-        'https://img.test/w92/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg', // poster: posterPath + posterSize
-        'https://img.test/w300/hZkgoQYus5vegHoetLkCJzb17zJ.jpg', // backdrop: backdropPath + backdropSize
-        'https://img.test/w500/logo-en.png', // logo: logoPath() + logoSize
+        'https://image.tmdb.org/t/p/w92/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg', // poster: posterPath + posterSize
+        'https://image.tmdb.org/t/p/w300/hZkgoQYus5vegHoetLkCJzb17zJ.jpg', // backdrop: backdropPath + backdropSize
+        'https://image.tmdb.org/t/p/w500/logo-en.png', // logo: logoPath() + logoSize
     ]);
 });
 
@@ -326,9 +328,7 @@ it('warns and cleans up the temp file when the field has no upload location', fu
         ->where(['tmdbId' => II_TMDB_ID, 'type' => LinkRecord::TYPE_POSTER])->exists())
         ->toBeFalse();
 
-    // The download SUCCEEDED before the folder lookup failed, so a temp file
-    // existed. AssetImportService::downloadAndCreate()'s finally block must have unlinked it —
-    // real logic that nothing else in either suite executes.
+    expect(FakeImages::requestedUrls())->toBe([]);
     expect(glob(sys_get_temp_dir() . '/tmdb-img-*') ?: [])->toBe($before);
 });
 
@@ -497,3 +497,210 @@ it('requests only mapped movie expansions in one detail GET', function (bool $cr
     [true, true, 'credits,images', false],
     [true, false, 'credits', true],
 ]);
+
+it('uses final local folders and defers unresolved IDs without a download', function ($token, $expected, $loggedIn) {
+    $identity = Craft::$app->getUser()->getIdentity();
+    $field = Seeder::movieEntryType()->getFieldLayout()->getFieldByHandle(Seeder::IMG_POSTER_FIELD);
+    $original = $field->defaultUploadLocationSubpath;
+    $root = 'mitest-' . bin2hex(random_bytes(6));
+    $file = null;
+    try {
+        Craft::$app->getUser()->setIdentity($loggedIn ? \craft\elements\User::find()->admin(true)->one() : null);
+        $field->defaultUploadLocationSubpath = "$root/$token";
+        Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+        FakeImages::inject(FakeImages::pngResponse());
+        $service = new ImportService();
+        $result = $service->import(II_TMDB_ID);
+        expect($result->isSuccess())->toBeTrue();
+        if (str_contains($token, '{id}')) {
+            expect(FakeImages::requestedUrls())->toBe([])
+                ->and($result->warnings)->toHaveCount(1)
+                ->and($result->warnings[0])->toContain('re-import');
+            $expected = str_replace('{id}', (string)$result->elementId, $token);
+            FakeTmdb::injectMovie(II_TMDB_ID, FakeTmdb::fixture('movie-550.json'));
+            $result = $service->import(II_TMDB_ID);
+        }
+        expect($result->warnings)->toBe([]);
+        $asset = ii_relatedAsset($result->elementId, Seeder::IMG_POSTER_FIELD);
+        $file = Seeder::uploadsPath() . '/' . $asset->getPath();
+        expect($asset->getPath())->toBe("$root/$expected/$asset->filename")
+            ->and($asset->volumeId)->toBe(Seeder::uploadsVolumeId())
+            ->and(file_get_contents($file))->toBe(FakeImages::png())
+            ->and(FakeImages::requestedUrls())->toHaveCount(1);
+    } finally {
+        Craft::$app->getUser()->setIdentity($identity);
+        $field->defaultUploadLocationSubpath = $original;
+        $base = Seeder::uploadsPath() . '/' . $root;
+        if ($file && str_starts_with($file, "$base/") && is_file($file) && file_get_contents($file) === FakeImages::png()) {
+            unlink($file);
+            @rmdir(dirname($file));
+        }
+        @rmdir($base);
+    }
+})->with([['static', 'static'], ['{title}', 'Fight-Club'], ['{slug}', 'fight-club'], ['{id}', null], ['movie-{id}', null]])->with([false, true]);
+
+it('refreshes once per changed size without overwriting shared files and skips removals', function () {
+    $s = Plugin::$plugin->getSettings();
+    $s->artworkPolicy = 'refresh';
+    $s->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster', Seeder::IMG_BACKDROP_FIELD => 'poster'];
+    $service = new ImportService();
+    $run = function ($requests, $removed = false) use ($service) {
+        $movie = json_decode(FakeTmdb::fixture('movie-550.json'), true);
+        if ($removed) {
+            $movie['poster_path'] = null;
+        }
+        FakeTmdb::injectMovie(II_TMDB_ID, json_encode($movie));
+        FakeImages::inject(...($requests ? [FakeImages::pngResponse()] : []));
+        $result = $service->import(II_TMDB_ID);
+        expect($result->warnings)->toBe([])->and(FakeImages::requestedUrls())->toHaveCount($requests);
+        $asset = ii_relatedAsset($result->elementId, Seeder::IMG_POSTER_FIELD);
+        expect(ii_relatedAsset($result->elementId, Seeder::IMG_BACKDROP_FIELD)->id)->toBe($asset->id);
+        return $asset;
+    };
+    $original = $run(1);
+    expect($run(0)->id)->toBe($original->id);
+    $s->posterSize = 'w92';
+    $replacement = $run(1);
+    expect($replacement->id)->not->toBe($original->id)
+        ->and($run(0, true)->id)->toBe($replacement->id)
+        ->and(is_file(Seeder::uploadsPath() . '/' . $original->filename))->toBeTrue()
+        ->and(array_diff(FakeImages::snapshot(), $this->startingFiles))->toHaveCount(2);
+});
+
+it('does not relocate a shared asset into another volume or restricted folder', function ($otherVolume) {
+    $field = Seeder::movieEntryType()->getFieldLayout()->getFieldByHandle(Seeder::IMG_BACKDROP_FIELD);
+    $original = [$field->restrictLocation, $field->restrictedLocationSource, $field->restrictedLocationSubpath];
+    $path = 'mitest-' . bin2hex(random_bytes(6));
+    try {
+        $field->restrictLocation = true;
+        $field->restrictedLocationSource = $otherVolume
+            ? 'volume:' . Craft::$app->getVolumes()->getVolumeByHandle('mitest_second')->uid
+            : $field->defaultUploadLocationSource;
+        $field->restrictedLocationSubpath = $path;
+        Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster', Seeder::IMG_BACKDROP_FIELD => 'poster'];
+        FakeImages::inject(FakeImages::pngResponse());
+        $result = (new ImportService())->import(II_TMDB_ID);
+        $asset = ii_relatedAsset($result->elementId, Seeder::IMG_POSTER_FIELD);
+        expect($result->warnings)->toHaveCount(1)
+            ->and($result->warnings[0])->toContain('volume', 'folder')
+            ->and(FakeImages::requestedUrls())->toHaveCount(1)
+            ->and($asset->volumeId)->toBe(Seeder::uploadsVolumeId())
+            ->and($asset->getPath())->toBe($asset->filename)
+            ->and(is_file(Seeder::uploadsPath() . '/' . $asset->filename))->toBeTrue()
+            ->and(Entry::find()->id($result->elementId)->status(null)->one()->getFieldValue($field->handle)->ids())->toBe([]);
+    } finally {
+        [$field->restrictLocation, $field->restrictedLocationSource, $field->restrictedLocationSubpath] = $original;
+        $folder = Seeder::uploadsPath() . '/' . $path;
+        if (is_dir($folder)) {
+            rmdir($folder);
+        }
+    }
+})->with([true, false]);
+
+it('keeps a legacy asset until explicit refresh and retains it after a failed replacement', function () {
+    $s = Plugin::$plugin->getSettings();
+    $s->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+    $service = new ImportService();
+    FakeImages::inject(FakeImages::pngResponse());
+    $original = $service->import(II_TMDB_ID);
+    $asset = ii_relatedAsset($original->elementId, Seeder::IMG_POSTER_FIELD);
+    $link = LinkRecord::findOne(['tmdbId' => II_TMDB_ID, 'type' => 'poster']);
+    expect($link->artworkSource)->toHaveLength(64);
+    $link->artworkSource = null;
+    expect($link->save())->toBeTrue();
+    foreach (['reuse', 'refresh'] as $policy) {
+        $s->artworkPolicy = $policy;
+        FakeTmdb::injectMovie(II_TMDB_ID, FakeTmdb::fixture('movie-550.json'));
+        FakeImages::inject(new \GuzzleHttp\Psr7\Response(200, ['Content-Type' => 'image/png'], 'invalid'));
+        $result = $service->import(II_TMDB_ID);
+        expect(FakeImages::requestedUrls())->toHaveCount($policy === 'reuse' ? 0 : 1)
+            ->and($result->warnings)->toHaveCount($policy === 'reuse' ? 0 : 1)
+            ->and(ii_relatedAsset($result->elementId, Seeder::IMG_POSTER_FIELD)->id)->toBe($asset->id)
+            ->and(LinkRecord::findOne($link->id)->elementId)->toBe($asset->id);
+    }
+    FakeTmdb::injectMovie(II_TMDB_ID, FakeTmdb::fixture('movie-550.json'));
+    FakeImages::inject(FakeImages::pngResponse());
+    $refreshed = $service->import(II_TMDB_ID);
+    expect(ii_relatedAsset($refreshed->elementId, Seeder::IMG_POSTER_FIELD)->id)->not->toBe($asset->id)
+        ->and(LinkRecord::findOne($link->id)->artworkSource)->toHaveLength(64);
+});
+
+it('reuses a linked file on retry after a failed movie save', function () {
+    Plugin::$plugin->getSettings()->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster'];
+    FakeImages::inject(FakeImages::pngResponse());
+    $reject = static function (\yii\base\ModelEvent $event) {
+        if ($event->sender->sectionId === Seeder::moviesSectionId()) {
+            $event->isValid = false;
+        }
+    };
+    $service = new ImportService();
+    \yii\base\Event::on(Entry::class, Entry::EVENT_BEFORE_VALIDATE, $reject);
+    try {
+        $failure = $service->import(II_TMDB_ID);
+        expect($failure->isSuccess())->toBeFalse();
+    } finally {
+        \yii\base\Event::off(Entry::class, Entry::EVENT_BEFORE_VALIDATE, $reject);
+    }
+    $link = LinkRecord::findOne(['tmdbId' => II_TMDB_ID, 'type' => 'poster']);
+    expect($link)->not->toBeNull();
+    FakeTmdb::injectMovie(II_TMDB_ID, FakeTmdb::fixture('movie-550.json'));
+    FakeImages::inject();
+    $retry = $service->import(II_TMDB_ID);
+    expect($retry->isSuccess())->toBeTrue()
+        ->and(ii_relatedAsset($retry->elementId, Seeder::IMG_POSTER_FIELD)->id)->toBe($link->elementId)
+        ->and(FakeImages::requestedUrls())->toBe([])
+        ->and(array_diff(FakeImages::snapshot(), $this->startingFiles))->toHaveCount(1);
+});
+
+it('blocks an implicit move of attached artwork when the title changes', function (bool $mapped) {
+    $field = Seeder::movieEntryType()->getFieldLayout()->getFieldByHandle(Seeder::IMG_POSTER_FIELD);
+    $original = [$field->restrictLocation, $field->restrictedLocationSource, $field->restrictedLocationSubpath];
+    $root = 'mitest-' . bin2hex(random_bytes(6));
+    $settings = Plugin::$plugin->getSettings();
+    $service = new ImportService();
+    $elements = Craft::$app->getElements();
+    $deny = static function (craft\events\AuthorizationCheckEvent $event) {
+        if ($event->element instanceof Asset) {
+            $event->authorized = false;
+        }
+    };
+    $identity = Craft::$app->getUser()->getIdentity();
+    try {
+        $field->restrictLocation = true;
+        $field->restrictedLocationSource = $field->defaultUploadLocationSource;
+        $field->restrictedLocationSubpath = "$root/{title}";
+        $settings->imageMap = [Seeder::IMG_POSTER_FIELD => 'poster', Seeder::IMG_BACKDROP_FIELD => 'poster'];
+        FakeImages::inject(FakeImages::pngResponse());
+        $first = $service->import(II_TMDB_ID);
+        $asset = ii_relatedAsset($first->elementId, $field->handle);
+        $path = $asset->getPath();
+        expect($path)->toStartWith("$root/Fight-Club/")
+            ->and(ii_relatedAsset($first->elementId, Seeder::IMG_BACKDROP_FIELD)->id)->toBe($asset->id);
+        $settings->artworkPolicy = 'preserve';
+        if (!$mapped) {
+            $settings->imageMap = [];
+        }
+        Craft::$app->getUser()->setIdentity(craft\elements\User::find()->admin(true)->one());
+        $elements->on(craft\services\Elements::EVENT_AUTHORIZE_SAVE, $deny);
+        FakeTmdb::injectMovie(II_TMDB_ID, '{"title":"Renamed","poster_path":"/poster.jpg"}');
+        $second = $service->import(II_TMDB_ID);
+        expect(ii_relatedAsset($first->elementId, $field->handle)->getPath())->toBe($path)
+            ->and(is_file(Seeder::uploadsPath() . '/' . $path))->toBeTrue()
+            ->and($second->status)->toBe(ImportResult::STATUS_FAILED)
+            ->and(Entry::find()->id($first->elementId)->status(null)->one()->title)->toBe('Fight Club');
+    } finally {
+        $elements->off(craft\services\Elements::EVENT_AUTHORIZE_SAVE, $deny);
+        Craft::$app->getUser()->setIdentity($identity);
+        [$field->restrictLocation, $field->restrictedLocationSource, $field->restrictedLocationSubpath] = $original;
+        $base = Seeder::uploadsPath() . '/' . $root;
+        foreach (glob("$base/*/tmdb-*.png") as $file) {
+            if (!is_link($file) && file_get_contents($file) === FakeImages::png()) {
+                unlink($file);
+            }
+        }
+        foreach (glob("$base/*", GLOB_ONLYDIR) as $dir) {
+            @rmdir($dir);
+        }
+        @rmdir($base);
+    }
+})->with([true, false]);

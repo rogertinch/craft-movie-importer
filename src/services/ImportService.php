@@ -6,6 +6,7 @@ use Craft;
 use craft\base\FieldInterface;
 use craft\elements\Entry;
 use craft\elements\User;
+use craft\helpers\ElementHelper;
 use craft\models\FieldLayout;
 use craft\models\Site;
 use Throwable;
@@ -65,8 +66,8 @@ final class ImportService extends Component
         if (!$entry || ($actor && !ImportAccess::writable($entry, $actor))) {
             return $this->conflict($attempt, 'The destination is unavailable or access has changed.');
         }
-        if ($attempt && ($attempt->expectedId !== $existing?->id
-            || !hash_equals($attempt->fingerprint, ImportAccess::fingerprint($settings, $entry)))) {
+        $fingerprint = ImportAccess::fingerprint($settings, $entry);
+        if ($attempt && ($attempt->expectedId !== $existing?->id || !hash_equals($attempt->fingerprint, $fingerprint))) {
             return $this->conflict($attempt, 'The entry or mapping has changed since review.');
         }
 
@@ -94,18 +95,39 @@ final class ImportService extends Component
             );
         }
 
+        // Confirm the same target after a slow detail request, before creating
+        // independently committed related records. Repeat under lock at save.
+        $review = fn() => $this->reviewedTarget($tmdbId, $entry, $link, $settings, $fingerprint, $actor, $attempt);
+        $checked = $review();
+        if ($checked instanceof ImportResult) {
+            return $checked;
+        }
         $isNew = $existing === null;
         if ($isNew && $actor) {
             $entry->setAuthor($actor);
         }
         $entry->title = $movie->title;
+        // Match Craft's automatic slug for title-backed entries before resolving
+        // upload paths. Do not replace existing slugs or guess a generated title.
+        if ($isNew && !$images->isEmpty() && $entry->getType()->hasTitleField && !$entry->slug) {
+            $entry->slug = ElementHelper::generateSlug($entry->title, null, $primarySite->language);
+        }
         $policy = new ImportMappingPolicy();
+        $notices = new ImportWarnings();
         $groups = [
-            'fields' => $this->applyFields($entry, $movie, FieldMap::fromArray($settings->movieMap), $policy),
-            'images' => $this->applyImages($entry, $movie, $tmdbId, $primarySite, $settings, $images, $policy, $actor, $budget),
-            'genres' => $this->applyGenres($entry, $movie, $siteId, $settings, $policy, $actor),
-            'people' => $this->applyPeople($entry, $movie, $primarySite, $settings, $people, $policy, $actor, $budget),
+            'fields' => $this->applyFields($entry, $movie, FieldMap::fromArray($settings->movieMap), $policy, $notices),
+            'images' => $this->applyImages($entry, $movie, $tmdbId, $primarySite, $settings, $images, $policy, $actor, $budget, $notices),
         ];
+        // A poster or backdrop request can outlive ownership of the movie.
+        // Do not publish supporting entries on the strength of that old grant.
+        if (!$images->isEmpty() && (!$people->isEmpty() || $settings->genreFields())) {
+            $checked = $review();
+            if ($checked instanceof ImportResult) {
+                return $checked;
+            }
+        }
+        $groups['genres'] = $this->applyGenres($entry, $movie, $siteId, $settings, $policy, $actor, $notices);
+        $groups['people'] = $this->applyPeople($entry, $movie, $primarySite, $settings, $people, $policy, $actor, $budget, $notices);
 
         // If the entry type can't retain a title (no title field, no title
         // format), Entry::updateTitle() forces $this->title = null on save, so
@@ -115,6 +137,7 @@ final class ImportService extends Component
         // settings UI checks the same policy, so it warns on the same types.
         $entryType = $entry->getType();
         if (!$policy->storesTitle($entryType)) {
+            $notices->add('title');
             $groups['title'][] = "The “{$entryType->name}” entry type has no title field or title format, " .
                 'so the movie title was not saved. Add a Title field to the entry type ' .
                 '(or set a title format) to store it.';
@@ -128,27 +151,69 @@ final class ImportService extends Component
             array_push($warnings, ...$messages);
         }
 
-        // A manual edit can arrive during TMDB and image requests. Re-read
-        // the canonical entry before committing, without holding a DB transaction over HTTP.
-        if ($attempt) {
-            $currentLink = LinkRecord::forTmdbId($tmdbId, LinkRecord::TYPE_MOVIE, $siteId);
-            $current = $currentLink
-                ? Entry::find()->id($currentLink->elementId)->siteId($siteId)->status(null)->one()
-                : null;
-            $currentActor = ImportAccess::workerActor((int)$attempt->actorId);
-            if (!$currentActor || !ImportAccess::writable($entry, $currentActor)) {
-                $attempt->finish(ImportState::FAILED, reason: 'permission');
+        $save = fn() => $this->saveMovie($entry, $tmdbId, $link, $attempt, $review, $warnings, $notices);
+        try {
+            return $isNew ? $save() : LinkRecord::withLockedTarget($entry->id, $save);
+        } catch (AssetMoveException) {
+            $attempt?->finish(ImportState::FAILED, reason: 'asset-move');
+            return ImportResult::failed(ImportFailure::message('asset-move'), 'asset-move');
+        }
+    }
+
+    private function reviewedTarget(
+        int $tmdbId,
+        Entry $expected,
+        ?LinkRecord $link,
+        Settings $settings,
+        string $fingerprint,
+        ?User $actor,
+        ?ImportAttempt $attempt,
+    ): Entry|ImportResult {
+        $currentLink = LinkRecord::forTmdbId($tmdbId, LinkRecord::TYPE_MOVIE, $expected->siteId);
+        $current = $currentLink
+            ? Entry::find()->id($currentLink->elementId)->siteId($expected->siteId)->status(null)->one()
+            : null;
+        if ($attempt?->interrupted() || $current?->id !== $expected->id
+            || $currentLink?->uid !== $link?->uid || $currentLink?->elementId !== $link?->elementId
+            || ($current && !hash_equals($fingerprint, ImportAccess::fingerprint($settings, $current)))
+        ) {
+            return $this->conflict($attempt, 'The target changed while importing.');
+        }
+        if ($actor) {
+            $editor = ImportAccess::workerActor((int)$actor->id);
+            if (!$editor || !ImportAccess::writable($current ?? $expected, $editor)) {
+                $attempt?->finish(ImportState::FAILED, reason: 'permission');
                 return ImportResult::failed('The editor can no longer save this movie.');
             }
-            if ($attempt->interrupted() || $current?->id !== $attempt->expectedId
-                || $currentLink?->elementId !== $link?->elementId
-                || ($current && !hash_equals($attempt->fingerprint, ImportAccess::fingerprint($settings, $current)))
-            ) {
-                return $this->conflict($attempt, 'The target changed while importing.');
+        }
+        return $current ?? $expected;
+    }
+
+    /** @param callable(): (Entry|ImportResult) $review */
+    private function saveMovie(
+        Entry $entry,
+        int $tmdbId,
+        ?LinkRecord $link,
+        ?ImportAttempt $attempt,
+        callable $review,
+        array $warnings,
+        ImportWarnings $notices,
+    ): ImportResult {
+        $isNew = !$entry->id;
+        $current = $review();
+        if ($current instanceof ImportResult) {
+            return $current;
+        }
+        if (!$isNew) {
+            // Keep current native attributes and unrelated editorial changes.
+            $current->title = $entry->title;
+            foreach ($entry->getDirtyFields() as $handle) {
+                $current->setFieldValue($handle, $entry->getFieldValue($handle));
             }
+            $entry = $current;
         }
 
-        if (!LinkRecord::saveEntry($entry, $tmdbId, LinkRecord::TYPE_MOVIE, $link, $attempt, $warnings !== [])) {
+        if (!LinkRecord::saveEntry($entry, $tmdbId, LinkRecord::TYPE_MOVIE, $link, $attempt, $warnings !== [], $notices)) {
             ImportFailure::report('movie', 'validation', $tmdbId, $attempt?->uid);
             return ImportResult::failed(Craft::t('movie-importer', 'Entry validation failed. Check the field mappings.'));
         }
@@ -168,8 +233,13 @@ final class ImportService extends Component
      *
      * @return list<string>
      */
-    private function applyFields(Entry $entry, MovieDetail $movie, FieldMap $map, ImportMappingPolicy $policy): array
-    {
+    private function applyFields(
+        Entry $entry,
+        MovieDetail $movie,
+        FieldMap $map,
+        ImportMappingPolicy $policy,
+        ImportWarnings $notices,
+    ): array {
         $values = (new MappingService())->resolveScalars($movie, $map);
         $fieldLayout = $entry->getFieldLayout();
         $warnings = [];
@@ -180,13 +250,20 @@ final class ImportService extends Component
                 $handle,
                 $policy->isScalarMappable(...),
                 'mapped field',
-                'a text value',
+                'a scalar value',
                 $warnings,
+                $notices,
             );
             if ($field === null) {
                 continue;
             }
 
+            $value = $policy->scalarValue($field, $map->pathFor($handle), $value, $entry);
+            if ($value === null) {
+                $notices->add('fields', $field);
+                $warnings[] = "Skipped mapped field “{$handle}”. The value does not fit this field.";
+                continue;
+            }
             $entry->setFieldValue($handle, $value);
         }
 
@@ -214,15 +291,18 @@ final class ImportService extends Component
         string $kind,
         string $rejectReason,
         array &$warnings,
+        ImportWarnings $notices,
     ): ?FieldInterface {
         $field = $fieldLayout?->getFieldByHandle($handle);
 
         if ($field === null) {
+            $notices->add('fields');
             $warnings[] = "Skipped {$kind} “{$handle}”: no such field on this entry type.";
             return null;
         }
 
         if (!$isMappable($field)) {
+            $notices->add('fields', $field);
             $warnings[] = "Skipped {$kind} “{$handle}”: its field type no longer accepts {$rejectReason}.";
             return null;
         }
@@ -237,11 +317,8 @@ final class ImportService extends Component
     }
 
     /**
-     * Downloads mapped poster/backdrop/logo images and relates them to the
-     * entry. Images are downloaded once: a links row (type poster/backdrop/logo)
-     * records the asset, and a re-import with a still-existing asset re-relates
-     * it without re-downloading. Every failure is a warning — the entry still
-     * saves.
+     * Delegate reuse and refresh to the same policy as headshots. Missing
+     * remote artwork leaves the relation intact. Image failures are warnings.
      *
      * @return list<string>
      */
@@ -255,6 +332,7 @@ final class ImportService extends Component
         ImportMappingPolicy $policy,
         ?User $actor,
         ?ImportBudget $budget,
+        ImportWarnings $notices,
     ): array {
         $warnings = [];
         $siteId = $primarySite->id;
@@ -273,7 +351,12 @@ final class ImportService extends Component
             ],
         ];
 
-        $assets = new AssetImportService(['actor' => $actor, 'budget' => $budget]);
+        $assets = new AssetImportService([
+            'notices' => $notices,
+            'artworkPolicy' => $settings->artworkPolicy,
+            'actor' => $actor,
+            'budget' => $budget,
+        ]);
 
         // ImageMap filters the raw settings to known types (poster/backdrop/logo),
         // so $specs[$type] below is always defined — no stale-type guard needed.
@@ -292,6 +375,7 @@ final class ImportService extends Component
                 'image',
                 'an image',
                 $warnings,
+                $notices,
             );
             if ($field === null) {
                 continue;
@@ -323,6 +407,7 @@ final class ImportService extends Component
         Settings $settings,
         ImportMappingPolicy $policy,
         ?User $actor,
+        ImportWarnings $notices,
     ): array {
         $genreHandles = $settings->genreFields();
 
@@ -336,56 +421,31 @@ final class ImportService extends Component
         // field stayed empty forever. The two states are not the same: one is a
         // choice, the other is a broken mapping.
         if ($settings->genreSectionId === null || $settings->genreEntryTypeHandle === null) {
+            $notices->skippedRelations('genres', $entry, $genreHandles);
             return [Craft::t('movie-importer', 'Genres were not imported: no genre section or entry type is configured in Movie Importer’s settings.')];
         }
 
+        $destination = Destination::resolve($settings->genreSectionId, $settings->genreEntryTypeHandle, $siteId);
+        if ($destination->section && !$destination->supportsSite()) {
+            $notices->skippedRelations('genres', $entry, $genreHandles);
+            return [Craft::t('movie-importer', ImportAccess::GENRE_SITE_ERROR)];
+        }
         $warnings = [];
-        $fieldLayout = $entry->getFieldLayout();
-        $eligible = [];
-
-        // Filter to fields that exist and accept entries BEFORE resolving, so a
-        // stale mapping never creates genre entries for a field that will then
-        // be skipped — the same ordering applyPeople() uses.
-        foreach ($genreHandles as $handle) {
-            $field = $this->resolveMappableField(
-                $fieldLayout,
-                $handle,
-                $policy->isEntriesRelation(...),
-                'genre relation',
-                'related entries',
-                $warnings,
-            );
-
-            if ($field !== null) {
-                $eligible[] = $handle;
-            }
-        }
-
-        if ($eligible === []) {
+        $roles = array_fill_keys($genreHandles, Settings::ROLE_GENRE);
+        $capacity = $this->relationCapacity($entry, $roles, $destination, $policy, 'genre', $warnings, $notices);
+        if (!$capacity) {
             return $warnings;
         }
 
-        // Resolved once for the whole movie, then related to each eligible
-        // field: the genre entries are identical, only the relation differs.
-        $resolution = (new GenreRelationService(['actor' => $actor]))->resolveIds($movie, $settings, $siteId);
-        $warnings = array_merge($warnings, $resolution->warnings);
-
-        if ($resolution->ids === []) {
-            return $warnings;
+        $resolution = (new GenreRelationService(['actor' => $actor]))
+            ->resolveIds($movie, $settings, $siteId, $destination, $capacity);
+        foreach ($capacity as $target) {
+            $target->apply($entry, $warnings, $notices);
         }
-
-        foreach ($eligible as $handle) {
-            // Union merge: keep whatever's already related, add the resolved
-            // genres. status(null) is load-bearing —
-            // BaseRelationField::normalizeValue() builds this query with
-            // ElementQuery's enabled-only default, so without it a genre an
-            // editor hand-related but disabled is invisible here and
-            // setFieldValue() below silently deletes the relation.
-            $existingIds = array_map('intval', $entry->getFieldValue($handle)->status(null)->ids());
-            $entry->setFieldValue($handle, array_values(array_unique([...$existingIds, ...$resolution->ids])));
+        if ($resolution->warnings) {
+            $notices->skippedRelations('genres', $entry, array_keys($capacity));
         }
-
-        return $warnings;
+        return array_merge($warnings, $resolution->warnings);
     }
 
     /**
@@ -407,6 +467,7 @@ final class ImportService extends Component
         ImportMappingPolicy $policy,
         ?User $actor,
         ?ImportBudget $budget,
+        ImportWarnings $notices,
     ): array {
         if ($map->isEmpty()) {
             return []; // no field asks for credits — nothing to do
@@ -415,50 +476,56 @@ final class ImportService extends Component
         // See applyGenres(): a mapped role with no destination is a broken
         // mapping, not an unconfigured one, and must not fail silently.
         if ($settings->peopleSectionId === null || $settings->peopleEntryTypeHandle === null) {
+            $notices->skippedRelations('people', $entry, array_keys($map->toArray()));
             return [Craft::t('movie-importer', 'Cast and crew were not imported: no people section or entry type is configured in Movie Importer’s settings.')];
         }
 
-        $warnings = [];
-        $fieldLayout = $entry->getFieldLayout();
-        $eligible = [];
-
-        // Filter to fields that exist and accept entries BEFORE resolving, so a
-        // stale mapping never creates person entries for a field that will then
-        // be skipped.
-        foreach ($map->toArray() as $handle => $role) {
-            $field = $this->resolveMappableField(
-                $fieldLayout,
-                $handle,
-                $policy->isEntriesRelation(...),
-                'people relation',
-                'related entries',
-                $warnings,
-            );
-
-            if ($field !== null) {
-                $eligible[$handle] = $role;
-            }
+        $destination = Destination::resolve($settings->peopleSectionId, $settings->peopleEntryTypeHandle, $site->id);
+        if ($destination->section && !$destination->supportsSite()) {
+            $notices->skippedRelations('people', $entry, array_keys($map->toArray()));
+            return [Craft::t('movie-importer', ImportAccess::PEOPLE_SITE_ERROR)];
         }
-
-        if ($eligible === []) {
+        $warnings = [];
+        $roles = $map->toArray();
+        $capacity = $this->relationCapacity($entry, $roles, $destination, $policy, 'people', $warnings, $notices);
+        if (!$capacity) {
             return $warnings;
         }
 
-        $resolution = (new PersonRelationService(['actor' => $actor, 'budget' => $budget]))->resolve($movie, $eligible, $settings, $site);
-        $warnings = array_merge($warnings, $resolution->warnings);
+        $resolution = (new PersonRelationService(['notices' => $notices, 'actor' => $actor, 'budget' => $budget]))
+            ->resolve($movie, array_intersect_key($roles, $capacity), $settings, $site, $destination, $capacity);
+        foreach ($capacity as $target) {
+            $target->apply($entry, $warnings, $notices);
+        }
+        return array_merge($warnings, $resolution->warnings);
+    }
 
-        foreach ($resolution->idsByHandle as $handle => $ids) {
-            if ($ids === []) {
+    /** @return array<string, RelationCapacity> */
+    private function relationCapacity(
+        Entry $entry,
+        array $roles,
+        Destination $destination,
+        ImportMappingPolicy $policy,
+        string $kind,
+        array &$warnings,
+        ImportWarnings $notices,
+    ): array {
+        $capacity = [];
+        foreach (array_keys($roles) as $handle) {
+            $field = $this->resolveMappableField(
+                $entry->getFieldLayout(), $handle, $policy->isEntriesRelation(...),
+                "$kind relation", 'related entries', $warnings, $notices,
+            );
+            if (!$field) {
                 continue;
             }
-
-            // Union merge, as for genres: keep whatever's already related.
-            // status(null) is load-bearing here too — see the comment at the
-            // genre call site.
-            $existingIds = array_map('intval', $entry->getFieldValue($handle)->status(null)->ids());
-            $entry->setFieldValue($handle, array_values(array_unique([...$existingIds, ...$ids])));
+            if (!$policy->canRelate($field, $destination)) {
+                $notices->add('fields', $field);
+                $warnings[] = "Skipped $kind relation “{$handle}”. Check its sources, site, section and entry type.";
+                continue;
+            }
+            $capacity[$handle] = new RelationCapacity($entry, $field);
         }
-
-        return $warnings;
+        return $capacity;
     }
 }

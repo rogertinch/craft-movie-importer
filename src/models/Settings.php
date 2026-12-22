@@ -5,6 +5,7 @@ namespace tinch\movieimporter\models;
 use Craft;
 use craft\base\Model;
 use craft\helpers\App;
+use tinch\movieimporter\services\Destination;
 
 class Settings extends Model
 {
@@ -42,6 +43,11 @@ class Settings extends Model
      * Craft Assets field handle => 'poster' | 'backdrop' | 'logo'.
      */
     public array $imageMap = [];
+
+    public const ARTWORK_REUSE = 'reuse';
+    public const ARTWORK_PRESERVE = 'preserve';
+    public const ARTWORK_REFRESH = 'refresh';
+    public string $artworkPolicy = self::ARTWORK_REUSE;
 
     /**
      * Section that imported genres are created in as related entries.
@@ -143,19 +149,22 @@ class Settings extends Model
                 $settings->{$group . 'SectionId'} = $entries->getSectionByUid($sectionUid)?->id;
             }
             if ($typeUid !== null) {
-                $settings->{$group . 'EntryTypeHandle'} = null;
-                $sectionId = $settings->{$group . 'SectionId'};
-                $section = $sectionId ? $entries->getSectionById($sectionId) : null;
-                foreach ($section?->getEntryTypes() ?? [] as $type) {
-                    if ($type->uid === $typeUid) {
-                        $settings->{$group . 'EntryTypeHandle'} = $type->handle;
-                        break;
-                    }
-                }
+                $settings->$typeKey = Destination::resolve(
+                    $settings->$sectionKey, null, Craft::$app->getSites()->getPrimarySite()->id, $typeUid,
+                )->entryType?->handle;
             }
         }
 
         return $settings;
+    }
+
+    /** Version the import rules rendered on a CP page without exposing settings or credentials. */
+    public function rulesVersion(): string
+    {
+        return hash('sha256', json_encode([
+            Craft::$app->getSites()->getPrimarySite()->id,
+            $this->getAttributes(null, ['apiKey']),
+        ], JSON_THROW_ON_ERROR));
     }
 
     public function getResolvedApiKey(): string
@@ -181,6 +190,7 @@ class Settings extends Model
             [['movieMap'], 'safe'],
             [['posterSize', 'backdropSize', 'logoSize', 'profileSize'], 'string'],
             [['imageMap'], 'safe'],
+            [['artworkPolicy'], 'in', 'range' => [self::ARTWORK_REUSE, self::ARTWORK_PRESERVE, self::ARTWORK_REFRESH], 'skipOnEmpty' => false],
             [['genreSectionId'], 'integer'],
             [['genreEntryTypeHandle', 'genreFieldHandle'], 'string'],
             [['peopleSectionId'], 'integer'],

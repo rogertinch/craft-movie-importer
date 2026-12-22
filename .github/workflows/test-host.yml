@@ -1,0 +1,85 @@
+name: Craft host
+
+on:
+  workflow_call:
+    inputs:
+      php:
+        type: string
+        required: true
+      database:
+        type: string
+        required: true
+      craft:
+        type: string
+        required: true
+      browser:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: Craft ${{ inputs.craft }} on PHP ${{ inputs.php }} and ${{ inputs.database }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      db:
+        image: ${{ inputs.database }}
+        env:
+          MYSQL_ROOT_PASSWORD: fixture
+          MYSQL_DATABASE: mitest_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: mitest_ci
+        ports:
+          - ${{ startsWith(inputs.database, 'postgres:') && '5432:5432' || '3306:3306' }}
+        options: >-
+          --health-cmd="${{ startsWith(inputs.database, 'postgres:') && 'pg_isready -U postgres -d mitest_ci' || startsWith(inputs.database, 'mariadb:') && 'healthcheck.sh --connect --innodb_initialized' || 'mysqladmin ping -h 127.0.0.1' }}"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      MITEST_DB_SERVER: 127.0.0.1
+      MITEST_DB_DRIVER: ${{ startsWith(inputs.database, 'postgres:') && 'pgsql' || 'mysql' }}
+      MITEST_DB_USER: ${{ startsWith(inputs.database, 'postgres:') && 'postgres' || 'root' }}
+      MITEST_DB_PORT: ${{ startsWith(inputs.database, 'postgres:') && '5432' || '3306' }}
+      MITEST_DB_DATABASE: mitest_ci
+      MITEST_DISPOSABLE_DATABASE: mitest_ci
+      MITEST_DB_PASSWORD: fixture
+      MITEST_DB_TABLE_PREFIX: mi_
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ inputs.php }}
+          extensions: mbstring, intl, pdo_mysql, pdo_pgsql, gd, bcmath, dom, curl, zip, iconv, pcntl
+          tools: composer:v2, phpstan:2.4.0
+          coverage: none
+      - name: Resolve one dependency graph for Pest, CLI and HTTP
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+          CRAFT_CONSTRAINT: ${{ inputs.craft }}
+        run: |
+          composer update --with "craftcms/cms:$CRAFT_CONSTRAINT" --no-interaction --no-progress --prefer-dist
+          composer show craftcms/cms
+          composer show guzzlehttp/guzzle
+          echo "MITEST_CRAFT_BASE_PATH=$RUNNER_TEMP/mi-host" >> "$GITHUB_ENV"
+      - run: phpstan analyse --no-progress --memory-limit=1G
+        if: inputs.browser
+      - run: composer test
+      - run: tests/ci/setup-craft.sh
+      - run: tests/ci/lifecycle.sh
+      - run: composer test:integration
+      - run: php tests/ci/concurrent-import.php
+      - run: php tests/ci/interrupted-import.php
+      - uses: actions/setup-node@v6
+        if: inputs.browser
+        with:
+          node-version: 'lts/*'
+          cache: npm
+      - name: Check Craft HTTP and browser behavior with fixture responses
+        if: inputs.browser
+        run: |
+          npm ci
+          npx --no-install playwright install --with-deps chromium
+          npm run test:cp

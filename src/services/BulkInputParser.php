@@ -7,10 +7,10 @@ use tinch\movieimporter\models\BulkInputRow;
 final class BulkInputParser
 {
     private const MAX_ROWS = 50;
-    private const INVALID_ID = 'TMDB IDs must be positive integers.';
-    private const INVALID_HOST = 'Only themoviedb.org movie URLs are supported.';
-    private const INVALID_PATH = 'TMDB URL must reference a movie.';
-    private const EMPTY_TITLE = 'Movie title cannot be empty.';
+    private const INVALID_ID = 'invalid-id';
+    private const INVALID_HOST = 'invalid-host';
+    private const INVALID_PATH = 'invalid-path';
+    private const EMPTY_TITLE = 'empty-title';
 
     /**
      * @return list<BulkInputRow>
@@ -18,7 +18,7 @@ final class BulkInputParser
     public function parse(string $input): array
     {
         if (mb_strlen($input) > MovieInput::MAX_PASTE) {
-            throw new \LengthException('Paste no more than 10,000 characters at a time.');
+            throw new \LengthException('too-long');
         }
 
         $lines = preg_split('/\R/u', str_replace(["\r\n", "\r"], "\n", $input)) ?: [];
@@ -32,7 +32,7 @@ final class BulkInputParser
         }
 
         if (count($values) > self::MAX_ROWS) {
-            throw new \LengthException('Paste no more than 50 movies at a time.');
+            throw new \LengthException('too-many');
         }
 
         $rows = [];
@@ -109,7 +109,7 @@ final class BulkInputParser
             return $this->invalid($key, $lineNumber, $value, self::EMPTY_TITLE);
         }
         if (mb_strlen($title) > MovieInput::MAX_QUERY) {
-            return $this->invalid($key, $lineNumber, $value, 'Enter a movie title of up to 150 characters.');
+            return $this->invalid($key, $lineNumber, $value, 'long-title');
         }
 
         return new BulkInputRow($key, $lineNumber, $value, BulkInputRow::KIND_TITLE, title: $title, year: $year);

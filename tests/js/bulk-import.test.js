@@ -1034,6 +1034,27 @@ describe('bulk review preparation', () => {
         expect(importSubmissions[0].options.isConnected()).toBe(false);
     });
 
+    it.each([
+        'Check <b>Logo</b>.',
+        'Review People links, permissions and settings before re-importing.',
+        'A separate person was created with the same name. Check the linked credits. Re-importing will not merge them.',
+    ])('shows and announces partial saves as text with an edit link: %s', async (warningSummary) => {
+        await prepareExactMovies([movie(550, 'Fight Club', '1999')]);
+        clickImportReady();
+        resolveImportSubmission(importSubmissions[0], 17);
+        await flushPromises();
+        importSubmissions[0].options.onResolve({
+            state: 'imported', reason: 'warnings', warningSummary, editUrl: '/edit',
+        });
+        const result = row('line-1');
+        expect(result.textContent).toContain('Saved with warnings');
+        expect(document.querySelector('[data-mi-bulk-summary]').textContent).toContain('1 saved with warnings.');
+        expect(result.textContent).toContain(warningSummary);
+        expect(result.querySelector('a').getAttribute('href')).toBe('/edit');
+        expect(result.textContent).not.toContain('Retry import');
+        expect(announcements.at(-1).message).toContain('Saved with warnings. ' + warningSummary);
+    });
+
     it.each(['configuration', 'invalid-response', 'throttled', 'unavailable'])('keeps %s guidance visible without immediate resubmission', async (reason) => {
         await prepareExactMovies([movie(550, 'Fight Club', '1999')]);
         clickImportReady();

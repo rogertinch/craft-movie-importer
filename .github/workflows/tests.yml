@@ -5,172 +5,74 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '37 9 * * 2'
+
+permissions:
+  contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Authenticate Composer against GitHub so dist downloads aren't rate-limited
-  # into slow full-clone fallbacks (craftcms/cms is large — see CLAUDE.md), and
-  # never let the largest clone time out. Inherited by every job + step, including
-  # the composer create-project inside tests/ci/setup-craft.sh.
-  COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
-  COMPOSER_PROCESS_TIMEOUT: '0'
-
 jobs:
-  # The JavaScript the plugin delivers to a browser (src/web/assets) — the only
-  # layer with no PHP suite behind it. Scope lives in eslint.config.mjs, not in
-  # the npm script's argument, so a .js file added elsewhere is still linted.
   js:
-    name: Lint JS
+    name: Control Panel scripts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-
-      - name: Set up Node
-        uses: actions/setup-node@v6
+      - uses: actions/setup-node@v6
         with:
-          # No matrix, unlike the PHP jobs. There is no advertised floor to
-          # defend here: this toolchain has exactly one consumer, which is this
-          # job. package-lock.json is committed (unlike composer.lock, which is
-          # gitignored so *consumers* resolve the plugin's runtime deps fresh)
-          # precisely so an ESLint release cannot turn a green branch red with
-          # no code change.
-          #
-          # v6, not the current v7: v7.0.0 is the action's ESM rewrite — a
-          # breaking major, not a patch — and this job's whole purpose is
-          # stability. (An earlier commit message justified this as "a days-old
-          # release"; that was wrong, v7.0.0 shipped 2026-07-14. The pin is
-          # still right, for the reason given here.)
           node-version: 'lts/*'
           cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test:js
 
-      - name: Install JavaScript tooling
-        run: npm ci
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Test
-        run: npm run test:js
-
-  # Fast, Craft-free suite (tests/Unit). No app, no database — see phpunit.xml.
-  unit:
-    name: Unit (PHP ${{ matrix.php }})
+  style:
+    name: PHP syntax, style and distribution archive
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          tools: composer:v2, phpcs:3.13.6
+          coverage: none
+      - run: find src tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: php -l config.php
+      - run: phpcs --standard=phpcs.xml.dist
+      - run: shellcheck tests/ci/*.sh
+      - run: tests/ci/check-package.sh HEAD
+
+  maintained:
     strategy:
       fail-fast: false
       matrix:
-        # The floor and the ceiling of the range composer.json advertises
-        # (php ^8.2). 8.2 is the version a Plugin Store buyer may actually be on,
-        # so it is the one that must not silently break; 8.4 is where the
-        # dependency tree lands today. Intermediate versions are not worth the
-        # minutes — a break specific to 8.3 alone would be extraordinary.
-        php: ['8.2', '8.4']
-    steps:
-      - uses: actions/checkout@v5
+        include:
+          - {php: '8.2', database: 'mysql:8.0'}
+          - {php: '8.4', database: 'mysql:8.0', browser: true}
+          - {php: '8.5', database: 'postgres:17'}
+    uses: ./.github/workflows/test-host.yml
+    with:
+      php: ${{ matrix.php }}
+      database: ${{ matrix.database }}
+      browser: ${{ matrix.browser == true }}
+      craft: '^5.0.0'
 
-      - name: Set up PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          # composer.lock is gitignored (see .gitignore) and consumers resolve
-          # their own dependencies anyway, so `composer install` here has no lock
-          # to honour and resolves fresh from composer.json every run. Composer
-          # therefore picks versions compatible with whichever PHP is running:
-          # on 8.2 it takes maennchen/zipstream-php 3.1.2 rather than 3.2.2, and
-          # symfony/console resolves to 7.4 on every version in the matrix.
-          #
-          # Verified 2026-08-12 by resolving and running both suites at 8.2, 8.3
-          # and 8.4: all three succeed on the same craftcms/cms 5.10.13.2. An
-          # earlier comment here claimed 8.4 was a hard floor because "the
-          # committed composer.lock" pulled Symfony 8 — wrong twice over: the
-          # lock is not committed, and Symfony 8 never enters a fresh resolve.
-          php-version: ${{ matrix.php }}
-          extensions: mbstring, intl, pdo_mysql, gd, bcmath, dom, curl, zip, iconv
-          coverage: none
-
-      - name: Install dependencies
-        run: composer install --no-interaction --no-progress --prefer-dist
-
-      - name: Run unit suite
-        run: composer test
-
-  # Craft-bootstrapping suite (tests/Integration). Boots a real Craft app on a
-  # MySQL service and covers the Craft-coupled layer — see phpunit.integration.xml.
-  integration:
-    name: Integration (PHP ${{ matrix.php }})
-    runs-on: ubuntu-latest
+  extended:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        # Same floor-and-ceiling pair as the unit job, for the same reason. This
-        # job is the expensive one (it provisions a whole Craft install), but the
-        # Craft-coupled layer is exactly where a PHP-version difference would
-        # actually bite, so covering the advertised floor here is the point.
-        php: ['8.2', '8.4']
-    services:
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: craft
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
-    env:
-      # CRAFT_DIR / MITEST_CRAFT_BASE_PATH are set in a step below from
-      # $RUNNER_TEMP (the runner context isn't available in job-level env), so the
-      # throwaway Craft install lives OUTSIDE the checkout — the plugin isn't
-      # symlinked back into a dir sitting under the Craft install it lives in.
-      # Connection for both `craft install` and the suite (tests/bootstrap-craft.php).
-      MITEST_DB_SERVER: 127.0.0.1
-      MITEST_DB_PORT: '3306'
-      MITEST_DB_DATABASE: craft
-      MITEST_DB_USER: root
-      MITEST_DB_PASSWORD: root
-      MITEST_DB_TABLE_PREFIX: ''
-      # The Seeder writes mitest_* sections/fields to project config on first boot,
-      # which requires admin changes to be allowed.
-      CRAFT_ALLOW_ADMIN_CHANGES: 'true'
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Resolve Craft install path (outside the checkout)
-        run: |
-          echo "CRAFT_DIR=$RUNNER_TEMP/ci-craft" >> "$GITHUB_ENV"
-          echo "MITEST_CRAFT_BASE_PATH=$RUNNER_TEMP/ci-craft" >> "$GITHUB_ENV"
-
-      - name: Set up PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          # No lock file to honour — see the unit job for why, and for the
-          # verification behind this matrix. failOnDeprecation is off in
-          # phpunit.integration.xml, so vendor deprecations (which differ between
-          # 8.2 and 8.4) don't fail the run on either.
-          php-version: ${{ matrix.php }}
-          extensions: mbstring, intl, pdo_mysql, gd, bcmath, dom, curl, zip, iconv
-          coverage: none
-
-      - name: Install plugin dependencies (Pest lives here)
-        run: composer install --no-interaction --no-progress --prefer-dist
-
-      - name: Provision Craft install + plugin
-        run: tests/ci/setup-craft.sh
-
-      - name: Run integration suite
-        run: composer test:integration
-
-      - name: Race three imports on the disposable Craft database
-        env:
-          MITEST_DISPOSABLE_DATABASE: craft
-        run: php tests/ci/concurrent-import.php
-
-      - name: Interrupt and recover a file queue upload
-        env:
-          MITEST_DISPOSABLE_DATABASE: craft
-        run: php tests/ci/interrupted-import.php
+        include:
+          # An advisory-blocked floor is a failed compatibility check. Do not
+          # install unsupported packages or silently substitute a newer Craft.
+          - {php: '8.2', database: 'mysql:8.0', craft: '5.0.0'}
+          - {php: '8.4', database: 'mariadb:11.4', craft: '^5.0.0'}
+          - {php: '8.2', database: 'postgres:17', craft: '^5.0.0'}
+    uses: ./.github/workflows/test-host.yml
+    with:
+      php: ${{ matrix.php }}
+      database: ${{ matrix.database }}
+      craft: ${{ matrix.craft }}

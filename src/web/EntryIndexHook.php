@@ -112,9 +112,9 @@ class EntryIndexHook
             return null;
         }
 
-        $sectionId = Plugin::$plugin->getSettings()->resolved()->defaultSectionId;
-
-        if ($sectionId === null) {
+        $settings = Plugin::$plugin->getSettings()->resolved();
+        $sectionId = $settings->defaultSectionId;
+        if ($sectionId === null || ImportAccess::setupIssue($settings)) {
             return null;
         }
 

@@ -1,6 +1,8 @@
 <div class="mi-empty">
     <p class="zilch">
-        {% if sectionMissing|default(false) %}
+        {% if setupIssue ?? null %}
+            {{ setupIssue }}
+        {% elseif sectionMissing|default(false) %}
             {{ "The section Movie Importer was set to import into no longer exists."|t('movie-importer') }}
         {% else %}
             {{ "Movie Importer isn’t set up yet."|t('movie-importer') }}
@@ -8,7 +10,13 @@
     </p>
 
     <p class="mi-empty__help">
-        {% if canConfigure|default(false) %}
+        {% if readOnlyAdmin ?? false %}
+            {{ "Settings are read-only here. Update configuration in the source environment and deploy it."|t('movie-importer') }}
+        {% elseif (setupIssue ?? null) and (canConfigure ?? false) %}
+            {{ "Review Movie Importer settings and the configuration for this environment."|t('movie-importer') }}
+        {% elseif setupIssue ?? null %}
+            {{ "Ask an administrator to check Movie Importer settings for this environment."|t('movie-importer') }}
+        {% elseif canConfigure|default(false) %}
             {{ "Choose a destination section and entry type, then map the TMDB fields you want."|t('movie-importer') }}
         {% else %}
             {{ "An administrator needs to choose a destination section and map the TMDB fields before movies can be imported."|t('movie-importer') }}

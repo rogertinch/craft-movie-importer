@@ -65,14 +65,20 @@ abstract class BaseController extends Controller
 
         if ($section === null) {
             if ($this->requiresDestination) {
-                throw new ForbiddenHttpException('Movie Importer has no destination section configured.');
+                throw new ForbiddenHttpException(Craft::t('movie-importer', 'Movie Importer has no destination section configured.'));
             }
 
             return;
         }
 
+        // A section outside the primary site can only show the setup page.
+        if (!$this->requiresDestination && !in_array(Craft::$app->getSites()->getPrimarySite()->id, $section->getSiteIds(), true)) {
+            $this->requirePermission('accessPlugin-movie-importer');
+            return;
+        }
+
         if (!ImportAccess::allowed(Craft::$app->getUser()->getIdentity(), $section)) {
-            throw new ForbiddenHttpException('You cannot import movies into this site.');
+            throw new ForbiddenHttpException(Craft::t('movie-importer', 'You cannot import movies into this site.'));
         }
     }
 
@@ -133,6 +139,13 @@ abstract class BaseController extends Controller
         }
 
         return $linked;
+    }
+
+    /** Recheck stale tabs before review or submission. Status polling needs no TMDB key. */
+    protected function setupFailure(string $reason = 'configuration'): ?Response
+    {
+        $issue = ImportAccess::setupIssue(Plugin::$plugin->getSettings()->resolved());
+        return $issue ? $this->asFailure($issue, ['reason' => $reason]) : null;
     }
 
     protected function tmdbFailure(Throwable $error, ?int $movie = null): Response

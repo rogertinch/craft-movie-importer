@@ -15,7 +15,7 @@ it('accepts exactly fifty rows and rejects fifty-one', function () {
     expect((new BulkInputParser())->parse(implode("\n", range(1, 50))))->toHaveCount(50);
 
     (new BulkInputParser())->parse(implode("\n", range(1, 51)));
-})->throws(LengthException::class, 'Paste no more than 50 movies at a time.');
+})->throws(LengthException::class, 'too-many');
 
 it('parses the supported mixed formats', function () {
     $rows = (new BulkInputParser())->parse(implode("\n", [
@@ -43,9 +43,9 @@ it('marks malformed numeric references as invalid', function (string $input, str
     expect($row->kind)->toBe(BulkInputRow::KIND_INVALID);
     expect($row->error)->toBe($error);
 })->with([
-    ['0', 'TMDB IDs must be positive integers.'],
-    ['-5', 'TMDB IDs must be positive integers.'],
-    ['+5', 'TMDB IDs must be positive integers.'],
+    ['0', 'invalid-id'],
+    ['-5', 'invalid-id'],
+    ['+5', 'invalid-id'],
 ]);
 
 it('marks unsupported URLs as invalid without treating them as titles', function (string $input, string $error) {
@@ -55,9 +55,9 @@ it('marks unsupported URLs as invalid without treating them as titles', function
     expect($row->title)->toBeNull();
     expect($row->error)->toBe($error);
 })->with([
-    ['https://example.com/movie/550', 'Only themoviedb.org movie URLs are supported.'],
-    ['https://themoviedb.org/tv/550', 'TMDB URL must reference a movie.'],
-    ['https://themoviedb.org/person/550', 'TMDB URL must reference a movie.'],
+    ['https://example.com/movie/550', 'invalid-host'],
+    ['https://themoviedb.org/tv/550', 'invalid-path'],
+    ['https://themoviedb.org/person/550', 'invalid-path'],
 ]);
 
 it('returns the complete row payload', function () {

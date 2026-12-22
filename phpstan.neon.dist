@@ -1,0 +1,19 @@
+parameters:
+    level: 5
+    # eof() changes after read() on a PSR-7 stream.
+    rememberPossiblyImpureFunctionValues: false
+    phpVersion: 80200
+    paths:
+        - src/tmdb
+        - src/translations
+        - src/models
+        - src/services/BulkInputParser.php
+        - src/services/ImportBudget.php
+        - src/services/ImportWarnings.php
+        - src/services/MappingService.php
+        - src/services/MovieInput.php
+    stubFiles:
+        - tests/quality/BaseYii.stub
+    scanFiles:
+        - vendor/craftcms/cms/src/Craft.php
+        - vendor/craftcms/cms/lib/yii2/Yii.php

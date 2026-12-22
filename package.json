@@ -5,7 +5,8 @@
   "license": "proprietary",
   "scripts": {
     "lint": "eslint . --max-warnings=0",
-    "test:js": "vitest run"
+    "test:js": "vitest run",
+    "test:cp": "node tests/ci/cp.mjs"
   },
   "engines": {
     "node": "^20.19.0 || ^22.13.0 || >=24"
@@ -15,6 +16,7 @@
     "eslint": "^10.8.1",
     "globals": "^17.11.0",
     "jsdom": "^29.1.1",
+    "playwright": "1.66.1",
     "vitest": "^4.1.11"
   }
 }

@@ -176,6 +176,7 @@ describe('bulk row state model', () => {
             queued: 0,
             pending: 0,
             imported: 0,
+            withWarnings: 0,
             failed: 0,
             nothingImported: 0,
         });

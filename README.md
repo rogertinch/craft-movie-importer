@@ -1,24 +1,29 @@
 # Movie Importer
 
-Import movies from [TMDB](https://www.themoviedb.org/) into Craft CMS entries. Search TMDB
-from the control panel, pick a result, and Movie Importer creates or updates an entry whose
-fields you map on the settings screen.
+Search [TMDB](https://www.themoviedb.org/) from Craft’s control panel or paste a list
+of films. Review the matches and import them into your existing movie section.
+
+> This README describes the unreleased update. For the version currently on the
+> [Plugin Store](https://plugins.craftcms.com/movie-importer), see the
+> [1.4.0 instructions](https://github.com/rogertinch/craft-movie-importer/blob/1.4.0/README.md).
 
 ## Features
 
-- Search TMDB in the Craft control panel and import a movie as an entry.
-- Paste and review up to 50 movies at once before adding the ready matches to Craft’s queue.
-- Map every field on your entry type — text values, images, genres and cast/crew credits — in
-  a single settings table, stored per section/entry type.
-- Craft’s queue handles entry creation and downloads. Search and preview still contact TMDB during a request.
-- Re-import updates the reviewed entry in place. Conflicting edits require a new review.
-- The poster, backdrop and logo download into Craft Assets and relate to the entry.
-- A movie’s genres import as related entries in a section you choose — found-or-created and
-  deduped, so the same genre is reused across movies and your hand-added genres are kept on re-import.
-- A movie’s cast and crew import as related People entries — map Entries fields on the movie
-  entry type to the roles you want (cast, a specific job, or a whole department), with a shared
-  headshot field and a configurable limit applied per role.
-- The TMDB API key is stored as an environment variable reference, never as a literal.
+- Search from **Movie Importer** or use **New Movie Import entry** on the destination
+  section’s Entries index when available. Check the title, year and poster before importing.
+- Paste up to 50 movies in **Bulk import**. Choose matches for titles and review existing
+  movies before submitting. See [Bulk import](#bulk-import) for accepted formats and limits.
+- Configure **one active movie section, entry type and set of mappings**. Changing
+  destinations does not save a separate profile. Leave editorial fields unmapped.
+- Map movie details to compatible Plain Text, Number and Date fields. Relate posters,
+  backdrops and logos through Assets fields. Add genres and cast or crew as related entries,
+  with an optional headshot and a configurable limit per role.
+- Search and review contact TMDB while you work. Craft’s queue handles submitted imports
+  and downloads. Check **Your recent imports** for results, including saved movies with warnings.
+
+**New movies start disabled on the primary site.** New people and genres start enabled.
+Re-import can replace the title, mapped values and artwork on a published movie immediately.
+Review the [update behavior](#checking-an-import) and [artwork options](#artwork) first.
 
 ## Requirements
 
@@ -28,8 +33,10 @@ The Guzzle minimum excludes versions affected by a [security advisory](https://g
 Check the full host dependency tree before deployment. Keep Composer advisory blocking enabled.
 
 This unreleased update was exercised on isolated Craft 5.10.13.2 hosts with PHP 8.4 and 8.5.
-The TMDB client tests also passed on PHP 8.2. The full minimum-version combination and a
-clean current Craft install still need verification.
+Integration tests used prefixed tables on MySQL, PostgreSQL and MariaDB. The TMDB client
+tests also passed on PHP 8.2. The full minimum-version combination and a clean current
+Craft install still need verification. See `tests/README.md` in the source repository for
+the test matrix and disposable host setup.
 
 Use your own TMDB v3 API key. Confirm your intended use and image rights before importing.
 See [Attribution and data handling](#attribution-and-data-handling).
@@ -82,14 +89,54 @@ permissions when applicable. Grant access to the related sections and asset volu
 the mappings you enable. The worker checks the submitting editor’s permissions. If it must
 skip a related record or image, the movie may still save with a warning.
 
+### First import on staging
+
+Create a **Movies** Channel on the primary site with a **Movie** entry type, a Title field
+and a Plain Text field called **Synopsis**. Map Synopsis to **Overview** and leave your
+editorial review unmapped. Make sure every required field can be filled or has a default.
+Save, search for a known title and check the year. Import one movie. Confirm it is disabled,
+has the expected synopsis and opens from **Your recent imports**. Search for it again and
+check that the same movie offers **Re-import**. You can stop here for a text-only setup.
+
+For credits, add a **People** section and a **Person** type with a Title field. Add a
+**Cast** Entries field to Movie, restrict its source to People and map it to **Cast**.
+For genres, repeat with a **Genres** section, **Genre** type and a separate Entries field
+mapped to **Genres**. Set the related destinations and save. Reopen settings to select an
+optional Person headshot field and save again. Check permissions and the related entries
+before enabling imports for other editors.
+
+### Deployment and queue checks
+
+- Configure in the source environment. Set the actual key in the web and worker
+  environments. Store only `$TMDB_API_KEY` in settings. To pin the reference, copy the
+  plugin’s [config example](config.php) to `config/movie-importer.php`. A file override
+  wins per top-level key, so overriding a map replaces that entire map. Prefer destination
+  UIDs from the same project. A stale legacy file override can mask a saved change.
+- Review [Project Config](https://craftcms.com/docs/5.x/system/project-config.html) and
+  deploy its YAML with the matching host Composer lock. Install the locked packages and
+  run `php craft up`. With `allowAdminChanges` disabled, correct settings at the source,
+  deploy again and verify the environment variable on each host without logging its value.
+- On a quiet staging queue, submit once with automatic processing off. Confirm the job
+  waits in Utilities → Queue Manager. Run `php craft queue/run` from the project root as
+  the worker user. This processes **all waiting jobs**. Reload recent imports and open the
+  entry. For ongoing service, schedule that command or supervise `php craft queue/listen`.
+  See [Craft’s queue guide](https://craftcms.com/docs/5.x/system/queue.html) and the
+  [worker limits](#queue-limits-and-retries).
+- If a job stays pending, check the queue backend, worker process, logs, environment
+  and deployed code before submitting again. After a deploy or key change, let active
+  jobs finish and restart listeners through your process manager. Confirm the new worker
+  drains a test job. A completed queue job may still carry import warnings.
+
 ## Upgrading from 1.4.0 or earlier
 
 1. Pause new submissions. Drain old import jobs and stop old workers. Back up the database,
    asset volumes and Project Config together. Jobs without an identifiable editor and
    approval cannot run on the new version. Review them again in Search.
 2. Install the updated package and run `php craft up` through your deployment process.
-   Schema 1.1.1 adds tables for import attempts and pending file writes. Keep existing TMDB
-   links. If you run queue listeners, use isolated jobs and restart workers on deploy.
+   Schema 1.3.0 includes import attempts, pending file writes, an artwork fingerprint
+   and nullable warning details. Existing links keep their IDs. Older attempts keep
+   their generic warning. Migrations do not fetch images or replay jobs.
+   If you run queue listeners, use isolated jobs and restart workers on deploy.
 3. On the source environment for [Project Config](https://craftcms.com/docs/5.x/extend/project-config.html),
    verify the movie, genre and people destinations against your current content. Save settings
    to record their UIDs. Review the YAML diff before deploying it. An old numeric ID can point
@@ -99,6 +146,42 @@ skip a related record or image, the movie may still save with a warning.
    reload open import pages and verify a disabled test movie on staging. Workers on different
    machines must share Craft’s mutex backend. To roll back, stop all workers and restore the
    matching code, database, files and config together. Do not uninstall to roll back.
+
+### Check the schema and recover links
+
+Pause imports if Craft reports a schema mismatch or the log mentions missing tables or
+columns. Compare the installed package, Craft’s installed plugin version information,
+Project Config and [migration history](https://craftcms.com/docs/5.x/extend/migrations.html).
+A stale Composer-generated plugin manifest can still report an older schema even when
+the columns exist. Confirm the intended package was installed with Craft’s plugin installer
+enabled. Correct the package and YAML together in the source environment. Keep generated
+vendor files and migration records out of manual edits.
+
+On a database copy, inspect these tables with the site’s table prefix. At schema 1.3.0
+expect all three. An existing table can still be incomplete.
+
+| Table | What to check |
+| --- | --- |
+| `movieimporter_links` | Unique `(tmdbId, type, siteId)`, `elementId` and nullable `artworkSource` |
+| `movieimporter_attempts` | Attempt UID, actor and site, target, fingerprint, state, reason and nullable `warningDetails` |
+| `movieimporter_uploads` | Unique `(tmdbId, type, siteId)`, volume UID, path and digest |
+
+**Uninstall drops all three tables and leaves Craft entries and files behind.** Reinstall
+starts with empty links. Avoid re-importing a retained movie until you verify its identity.
+
+1. Before removal, drain workers, review failed jobs and [pending uploads](#recovering-an-interrupted-upload).
+   Back up the database, Project Config, deployed code and volumes together. Keep a private
+   inventory of link keys, element IDs and UIDs, site and section or volume UIDs.
+2. Restore the matching snapshot into an isolated copy with workers, publication and
+   exports off. Compare the inventory to the restored links and real entries or assets.
+   Check for moved, deleted or shared targets, later editorial changes and takedowns.
+3. Verify a known movie offers **Re-import** and opens the original element. On the copy,
+   test a reviewed refresh and confirm the element ID and link count stay unchanged.
+   Use a coordinated restore only after reconciling newer edits and files.
+4. With no matching snapshot, keep imports paused. There is no automatic relinking tool.
+   Have a developer reconcile each verified source ID, type, site and target UID on a
+   copy first. Document ambiguous cases for editorial review. Never infer identity from
+   titles, names or filenames, or transplant numeric IDs between different databases.
 
 ## Bulk import
 
@@ -132,18 +215,25 @@ Finish submitting any pasted list first. Unsubmitted choices stay in this tab on
 **Re-import** keeps the existing publishing state. Updates to an enabled movie can appear
 on the site immediately. TMDB replaces the title and any mapped values it supplies.
 Missing values are skipped. Keep editorial copy in separate fields. Existing genre and
-credit relations are kept, including disabled entries. Mapped artwork and headshots can
-replace manual selections with previously linked files. A second create request cannot
+credit relations are kept, including disabled entries. The default artwork policy can
+replace manual selections with previously linked files. Choose **Keep populated artwork
+fields** to protect the files editors already selected. A second create request cannot
 silently refresh the first.
-If your permissions, destination, link or mapped content change, check the entry and search
-again. Previously saved movies remain available when TMDB is offline.
+
+If import settings change while a page is open, copy any unsubmitted list, reload the page
+and review the current rules. The importer checks these rules before queueing both new
+movies and re-imports. If your permissions, destination, link or mapped content change
+during an import, check the entry before trying again. Previously saved movies remain
+available when TMDB is offline.
 
 - **Completion unconfirmed** means polling timed out or the result could not be verified.
   Check again on the same row. This does not enqueue another job. An administrator can
   inspect Craft’s queue and logs. A link alone cannot confirm the latest refresh.
 - **Nothing imported** means TMDB did not return that movie. An earlier entry stays intact.
 - **Saved with warnings** means the movie saved but some optional work needs review.
-  Check its fields, related entries and files. Administrators can match the attempt ID in logs.
+  Open the entry from the row or recent history. Fix skipped mappings or upload settings
+  before a reviewed re-import. Check same-name people by identity. Re-importing cannot
+  merge them. Missing optional artwork alone needs no action.
 - **Failed, expired or interrupted** calls for a fresh review. Verify existing content before
   submitting again. A related person, genre or file may already have saved, even if the
   movie failed. Subsequent imports reuse valid links. Avoid deleting shared records.
@@ -158,8 +248,8 @@ A queue worker has 24 hours to claim each approval. A claimed request with no re
 outcome after another 24 hours is reported as interrupted. Replaying a claimed job cannot
 apply the approval twice. Status is available to the initiating user for up to seven days
 from submission. Later submissions prune older records. An idle installation may retain
-rows longer. The plugin records IDs, timestamps, a review hash and an outcome, and keeps
-API response bodies out of the attempt table. Browser choices disappear on reload.
+rows longer. The plugin records IDs, timestamps, a review hash and an outcome, warning codes and up to
+three local field names per warning group. It keeps API response bodies out of the attempt table. Browser choices disappear on reload.
 
 ### Queue limits and retries
 
@@ -212,19 +302,23 @@ response. Each preview batch or import checks image configuration at most once. 
 cannot supply it, Search still shows text and the next operation can try again. Valid
 configuration stays in Craft’s cache for one day.
 
-Once you choose a section and entry type, the settings screen lists every field on it in a
-mapping table, grouped the same way as the entry's own edit screen. The entry's title is
-always the first row — it isn't something you map, since Movie Importer always writes the
-movie's title there — so the destination entry type should have a title field (or a title
-format); the table's title row warns you if it doesn't. Fields whose type Movie Importer can't
-map into (Matrix, Categories, and so on) are listed too, with the reason, rather than being
-left off.
+The mapping table follows the selected movie entry type’s field layout. Check the title
+row first. Movie Importer supplies the TMDB title on each import. If Craft generates titles
+from a format, test the result on staging. The table explains which fields it cannot fill,
+including Matrix and Categories. After changing the destination, save and review the
+mappings before you import again.
 
-Text (scalar) values map to your text fields. The mappable TMDB values are title, original
+**Plain Text** accepts the scalar values listed below. **Number** accepts runtime, budget,
+revenue, rating, vote count and TMDB ID, with the field’s precision and bounds. A **Date**
+field with the date enabled accepts the release date as a calendar day in Craft’s time zone.
+Use a separate field for time-of-day information. Incompatible or out-of-range values
+leave existing content intact. Unsupported controls and custom subclasses do not receive
+scalar data. When saving settings, review the warning about invalid assignments. Saving
+drops those mappings, while missing handles stay available for layout recovery.
+
+The mappable TMDB values are title, original
 title, tagline, overview, status, release date, runtime, original language, budget, revenue,
 homepage, TMDB rating, TMDB vote count, IMDb ID and TMDB ID.
-
-Two things worth knowing about those values:
 
 - **TMDB rating and vote count are a snapshot**, written at import time and not kept in sync
   afterwards. They drift as people keep voting. Re-importing a movie refreshes them.
@@ -232,11 +326,41 @@ Two things worth knowing about those values:
   or revenue as `0`, which would read as “$0” rather than “unknown”, so those are treated as
   absent — leaving whatever you entered by hand untouched.
 
-Poster, backdrop and logo images map to **Assets** fields. Imports reuse a linked asset for
-the same site, movie and image type, even if the TMDB path or chosen size has changed.
-A missing or inaccessible asset may require review before it can be downloaded again.
-Other relational field types (Categories, Matrix, …) aren’t part of the mapping,
-aside from the Entries fields covered next.
+### Artwork
+
+Use **Assets** fields that accept images. Choose **Artwork on re-import** in Settings or
+override `artworkPolicy` in `config/movie-importer.php`. The selection covers posters,
+backdrops, logos and person headshots, including people credited on other movies.
+
+| Policy | What the importer does when TMDB supplies artwork |
+| --- | --- |
+| Reuse linked files (`reuse`, default) | Reuse the linked file for this site, TMDB ID and image kind, even if the path or size changed. This can replace manual selections. |
+| Keep populated artwork fields (`preserve`) | Leave every nonempty field alone. Fill empty fields using linked files or a new download. |
+| Refresh changed artwork (`refresh`) | Download a separate file when the source path or requested size changes, or once for a legacy link without a fingerprint. This can replace manual selections. |
+
+Missing remote artwork leaves the current relation untouched. The importer compares a
+digest of path and requested size. It cannot detect different bytes at the same path,
+an in-place edit or a missing storage object behind a valid asset record. Refresh retains
+older files. Check other uses before removing any file. Choose compatible volumes for
+fields sharing an image. An incompatible location prevents reuse and produces a warning.
+
+If saving a movie would make Craft move an existing file, the importer stops the save.
+This can happen when a restricted folder uses a title that changes on re-import. Check
+all restricted Assets fields, including unmapped ones. Use a stable folder for shared
+artwork and review any related entries or uploads already saved before trying again.
+Use [Craft transforms](https://craftcms.com/docs/5.x/development/image-transforms.html)
+for local renditions.
+
+For first-pass imports, use a static upload folder or a title-backed `{title}` or `{slug}`
+path. A new entry has no `{id}` until Craft saves it. With an ID-based path the importer
+skips that download and warns. Review the saved movie and re-import to fill the field.
+Test generated titles, slug collisions and remote filesystems on staging.
+
+Only HTTPS transfers from `image.tmdb.org/t/p/` are accepted. No redirects. Raster files
+must decode as JPEG, PNG, GIF or WebP and fit within 20 MiB, 8,192 pixels per side and
+16 million pixels overall. Simple static SVG logos up to 1 MiB are allowed. Scripts,
+stylesheets, embedded images and linked resources are excluded. Craft’s validation
+still applies. An unsupported image produces a warning and the movie can still save.
 
 One more thing worth knowing about the logo:
 
@@ -246,6 +370,13 @@ One more thing worth knowing about the logo:
   first logo TMDB lists, which is TMDB’s own ranking. There’s no setting to choose a language
   or pick a specific logo. Films with no logo on TMDB at all are common for obscure or
   low-popularity titles; when that happens the field is left empty and nothing is reported.
+
+### Related entries
+
+Use a Channel or Structure available on the primary site. The importer checks the field’s
+sources, target site and native section and entry type conditions before creating related
+entries. Existing selections, including disabled entries, count toward the field limit.
+If a field is full, extra credits or genres are skipped with a warning.
 
 Genres and cast/crew both map through **Entries** fields on the movie entry type, using the
 same row in the mapping table: each Entries field is set to receive one thing — your movie’s
@@ -274,22 +405,61 @@ list can run into the hundreds — applied per field, after duplicates are remov
 of 10. Re-importing a film adds the people TMDB credits without removing anyone you related to a
 mapped field by hand.
 
-A person's headshot can map to an **Assets** field on the person entry type, at a configurable
-size, downloading once and re-fetching automatically like the other images. Movie Importer owns
-that field: it's replaced on every import that credits the person, including a headshot you set
-by hand. A person with no headshot on TMDB is skipped, with no warning.
+Map a person’s headshot to an **Assets** field on the person entry type. Select a
+profile size and review the [artwork policy](#artwork) before importing.
+
+## Integration notes
+
+Movie Importer targets Craft 5. Its API client, configuration lookup and downloader are
+lazy plugin components (`tmdb`, `tmdbConfig`, `imageDownloader`). Tests can replace them
+through the plugin’s component setters before first use. The public getters still work.
+
+For trusted PHP code, `Plugin::$plugin->getImport()->import($tmdbId)` accepts a positive
+movie ID and runs synchronously on the primary site. This can update an existing linked
+entry immediately. The caller owns authorization and editorial approval. The service uses
+the current identity when available. It has no CP review token, job history or automatic
+detail retries. It checks for competing edits while TMDB responds and again before
+saving. If it fails, inspect the current entry before retrying. Never pass an untrusted
+request directly into this method.
+
+Check `ImportResult::isSuccess()` and `status` (`created`, `updated`, `notFound` or `failed`).
+Successful results have an `elementId` and can include `warnings`. Inspect `reason` and
+`retryAfter` when available on failures. Keep diagnostic strings private. Use
+`getTmdb()->getMovie($tmdbId)` for a remote read with credits and images by default.
+Treat job payloads, `executeAttempt()`, CP endpoints, records, mapping helpers and browser
+scripts as internal implementation details. CP submissions require the current
+`rulesVersion` from the rendered form. Reload open tabs after an upgrade. Use normal
+Craft entry queries for saved content.
+
+The Entries shortcut relies on the CP element-index hook, Garnish’s `afterInit` event,
+Craft’s source and site selection events, toolbar helpers and `Craft.Slideout`. Search and
+Bulk use separate routes. After a Craft upgrade, verify those routes and permissions, then
+switch sections and sites, reopen the panel and confirm that focus returns to search.
+If the index helpers are missing, use the Movie Importer page.
 
 ## License
 
-Movie Importer is commercial software. A license costs **$39** (one-time) with an optional
-**$15/year** renewal for continued updates and support after the first year; the plugin keeps
-working without renewing. You can trial it for free on any non-public (local/staging) domain —
-a license is only required once the site goes live. See [LICENSE.md](LICENSE.md).
+The [Craft Plugin Store](https://plugins.craftcms.com/movie-importer) lists one Standard
+edition at **$39**. After the first year, **$15 per year** renews access to updates.
+Renewal is optional. You can keep using your licensed version. Craft offers trials on
+eligible development and staging domains. Purchase a license before going live.
+
+See [LICENSE.md](LICENSE.md) for the single-production-environment license and
+[Craft’s terms](https://craftcms.com/terms-of-service) for trials, renewals and refunds.
+TMDB permissions are separate.
 
 ## Support
 
-- Issues: <https://github.com/rogertinch/craft-movie-importer/issues>
-- Email: ret@tinch.co
+Report reproducible plugin bugs in [GitHub Issues](https://github.com/rogertinch/craft-movie-importer/issues).
+Use [private email](mailto:ret@tinch.co) for security or data-loss concerns. Include the
+plugin, Craft, PHP and database versions, the import path you used, expected and actual
+behavior, and a minimal example with synthetic data. For a queued import, include the
+queue driver and the sanitized failure reason. Omit API keys, license keys, status tokens,
+private content, database exports and raw logs.
+
+These channels cover Movie Importer behavior. Check worker configuration with your host
+and contact TMDB about account access or data rights. The software license does not
+guarantee technical support or a response time.
 
 ## Attribution and data handling
 

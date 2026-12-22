@@ -29,18 +29,7 @@
     <p class="light">{{ "Image sizes do not verify your API key. They may be cached for a day. After saving, search for a movie to test the connection."|t('movie-importer') }}</p>
 {% endif %}
 
-{# Built once and reused by the genre-section select further down, which was
-   running the same loop over the same getAllSections() a second time. Only the
-   leading blank differs between the two, so each prepends its own. #}
-{% set allSectionOptions = [] %}
-{% for section in craft.app.entries.getAllSections() %}
-    {% set allSectionOptions = allSectionOptions|merge([{
-        label: section.name,
-        value: section.uid,
-    }]) %}
-{% endfor %}
-
-{% set sectionOptions = [{ label: '', value: '' }]|merge(allSectionOptions) %}
+{% set sectionOptions = [{ label: '', value: '' }]|merge(destinations.default) %}
 
 {{ forms.selectField({
     label: "Destination section"|t('movie-importer'),
@@ -55,8 +44,12 @@
     ? craft.app.entries.getSectionById(settings.defaultSectionId)
     : null %}
 
+{% set selectedType = null %}
 {% if selectedSection %}
     {% for entryType in selectedSection.getEntryTypes() %}
+        {% if entryType.handle == settings.defaultEntryTypeHandle %}
+            {% set selectedType = entryType %}
+        {% endif %}
         {% set entryTypeOptions = entryTypeOptions|merge([{
             label: entryType.name,
             value: entryType.uid,
@@ -69,7 +62,7 @@
     id: 'defaultEntryTypeHandle',
     name: 'defaultEntryTypeUid',
     options: entryTypeOptions,
-    value: settings.defaultEntryTypeHandle ? craft.app.entries.getEntryTypeByHandle(settings.defaultEntryTypeHandle).uid ?? '' : '',
+    value: selectedType.uid ?? '',
 }) }}
 
 {# Everything below the next rule is rendered from the SAVED entry type, so the
@@ -118,7 +111,7 @@
    the tables, which genuinely describe the saved entry type, go stale. #}
 <h2>{{ "Import mapping"|t('movie-importer') }}</h2>
 
-<p class="light mi-measure">{{ "Choose a TMDB value for each field you want to update. Re-import updates the existing entry, including its title and mapped values. Missing values are skipped. Existing linked files are reused. Genres and credits are added without removing manual relations. Leave a field on “—” to keep it untouched."|t('movie-importer') }}</p>
+<p class="light mi-measure">{{ "Choose a TMDB value for each field you want to update. Re-import updates the existing entry, including its title and mapped values. Missing values are skipped. Existing linked files are reused. You can change this under Artwork on re-import. Genres and credits are added without removing manual relations. Leave a field on “—” to keep it untouched."|t('movie-importer') }}</p>
 
 {% if not selectedSection %}
     <p class="light">{{ "Select a section to configure import mapping."|t('movie-importer') }}</p>
@@ -168,13 +161,25 @@
    fold) otherwise reach this screen only through the table's ROWS, and there
    are none in that state. #}
 {% set rowHandles = [] %}
+{% set staleHandles = [] %}
+{% set savedMaps = {movieMap: settings.movieMap, imageMap: settings.imageMap, relationMap: settings.relationRoles()} %}
 {% for table in mappingTables %}
-    {% for row in table.rows %}
+    {% for row in table.rows|merge(table.unmappableRows) %}
         {% if row.handle %}
             {% set rowHandles = rowHandles|merge([row.handle]) %}
+            {% for key, saved in savedMaps %}
+                {% set old = saved[row.handle] ?? '' %}
+                {% if old != '' and (row.mapKey != key or old not in row.options|column('value')) %}
+                    {% set staleHandles = staleHandles|merge([row.handle]) %}
+                {% endif %}
+            {% endfor %}
         {% endif %}
     {% endfor %}
 {% endfor %}
+{% if staleHandles %}
+    <p class="warning">{{ "Saving removes incompatible mappings for these fields. Existing entry values stay unchanged."|t('movie-importer') }}
+        <bdi>{{ staleHandles|unique|join(', ') }}</bdi></p>
+{% endif %}
 
 {% for handle, path in settings.movieMap %}
     {% if handle not in rowHandles %}
@@ -204,6 +209,20 @@
 {# Outside the region above on purpose: the sizes come from TMDB's
    /configuration, not from the entry type, so changing the section or entry
    type does not make them stale. #}
+{{ forms.selectField({
+    label: "Artwork on re-import"|t('movie-importer'),
+    id: 'artworkPolicy',
+    name: 'artworkPolicy',
+    value: settings.artworkPolicy,
+    options: [
+        { label: "Reuse linked files"|t('movie-importer'), value: 'reuse' },
+        { label: "Keep populated artwork fields"|t('movie-importer'), value: 'preserve' },
+        { label: "Refresh changed artwork"|t('movie-importer'), value: 'refresh' },
+    ],
+    instructions: "Applies to movie images and headshots. Keep skips any populated field. Refresh downloads a new file when the path or requested size changes, and once for older links without source history. Reuse and Refresh can replace manual selections. Old files stay in Craft."|t('movie-importer'),
+    errors: settings.getErrors('artworkPolicy'),
+}) }}
+
 {% set posterSizeOptions = [] %}
 {% for s in imageSizes.poster %}{% set posterSizeOptions = posterSizeOptions|merge([{ label: s, value: s }]) %}{% endfor %}
 {% set backdropSizeOptions = [] %}
@@ -257,7 +276,7 @@
 
 {# Where genre entries are created. Same section list as the destination select
    above, with this screen's other "not set" marker. #}
-{% set genreSectionOptions = [{ label: '—', value: '' }]|merge(allSectionOptions) %}
+{% set genreSectionOptions = [{ label: '—', value: '' }]|merge(destinations.genre) %}
 
 {{ forms.selectField({
     label: "Genre section"|t('movie-importer'),
@@ -272,8 +291,12 @@
     : null %}
 
 {% set genreTypeOptions = [{ label: '—', value: '' }] %}
+{% set genreType = null %}
 {% if genreSection %}
     {% for entryType in genreSection.getEntryTypes() %}
+        {% if entryType.handle == settings.genreEntryTypeHandle %}
+            {% set genreType = entryType %}
+        {% endif %}
         {% set genreTypeOptions = genreTypeOptions|merge([{ label: entryType.name, value: entryType.uid }]) %}
     {% endfor %}
 {% endif %}
@@ -283,12 +306,12 @@
     id: 'genreEntryTypeHandle',
     name: 'genreEntryTypeUid',
     options: genreTypeOptions,
-    value: settings.genreEntryTypeHandle ? craft.app.entries.getEntryTypeByHandle(settings.genreEntryTypeHandle).uid ?? '' : '',
+    value: genreType.uid ?? '',
 }) }}
 
 {# Where person entries are created. Same section list as the destination and
    genre selects, with this screen's other "not set" marker. #}
-{% set peopleSectionOptions = [{ label: '—', value: '' }]|merge(allSectionOptions) %}
+{% set peopleSectionOptions = [{ label: '—', value: '' }]|merge(destinations.people) %}
 
 {{ forms.selectField({
     label: "People section"|t('movie-importer'),
@@ -306,7 +329,7 @@
    builds the options so the two cannot disagree. It is the second entry type
    this screen reads a field layout from — the mapping table above renders
    from the movie entry type, resolved server-side by
-   Plugin::resolveTargetEntryType(). #}
+   Destination::resolve(). #}
 {% set peopleTypeOptions = [{ label: '—', value: '' }] %}
 {% set peopleType = null %}
 {% if peopleSection %}
@@ -323,7 +346,7 @@
     id: 'peopleEntryTypeHandle',
     name: 'peopleEntryTypeUid',
     options: peopleTypeOptions,
-    value: settings.peopleEntryTypeHandle ? craft.app.entries.getEntryTypeByHandle(settings.peopleEntryTypeHandle).uid ?? '' : '',
+    value: peopleType.uid ?? '',
 }) }}
 
 {# .readable, or Craft's note styling never lands — see the stale note above.
@@ -397,14 +420,14 @@
 
 {% if peopleType and not headshotRendered %}
     <p class="light">{{ "This entry type has no Assets fields. Add one to import headshots."|t('movie-importer') }}</p>
-{% elseif not peopleType and settings.peopleSectionId %}
+{% elseif not peopleType %}
     {# The select renders disabled until the person entry type is SAVED, and the
        cascade deliberately refuses to enable it (see wireCascade below — enabling
        it would post a second, competing value for the same setting). That is a
        defensible decision, but it was silent: a disabled control with no stated
        reason reads as a broken one. Every other dead end on this screen names its
        gap; this is that sentence. #}
-    <p class="light">{{ "Save to choose a headshot field on this entry type."|t('movie-importer') }}</p>
+    <p class="light">{{ "Save the people section and entry type first. Then choose a headshot field and save again."|t('movie-importer') }}</p>
 {% endif %}
 
 {# Outside the stale region for the same reason the poster, backdrop and logo
@@ -427,7 +450,7 @@
    no save round-trip, no AJAX endpoint. The saved state is still rendered
    server-side above, so this is pure progressive enhancement. #}
 {% set typesBySection = {} %}
-{% for section in craft.app.entries.getAllSections() %}
+{% for section in sections %}
     {% set sectionTypes = [] %}
     {% for et in section.getEntryTypes() %}
         {% set sectionTypes = sectionTypes|merge([{ value: et.uid, label: et.name }]) %}
@@ -450,7 +473,7 @@
    keys, each paying its own getFieldLayout() call, for entry types this
    cascade can never need. #}
 {% set assetFieldsByType = {} %}
-{% for section in craft.app.entries.getAllSections() %}
+{% for section in sections %}
     {% for entryType in section.getEntryTypes() %}
         {% set typeAssetFields = [] %}
         {% for field in entryType.getFieldLayout().getCustomFields() %}
@@ -462,16 +485,11 @@
     {% endfor %}
 {% endfor %}
 
-{# Twig's json_encode filter defaults to flags of 0, and this map is emitted raw
-   inside a <script> block — so a section named with a literal "</script>" would
-   close the block and put the rest of the name into the document as markup.
-   Admin-authored input on an admin-only screen, so the reach is small, but the
-   fix costs one argument. TAG is the one that closes the hole; the other three
-   keep it safe if this ever moves into an HTML attribute. #}
-{% set jsonScriptSafe = constant('JSON_HEX_TAG')
-    b-or constant('JSON_HEX_APOS')
-    b-or constant('JSON_HEX_QUOT')
-    b-or constant('JSON_HEX_AMP') %}
+{% do craft.app.view.registerAssetBundle('tinch\\movieimporter\\web\\assets\\settings\\SettingsAsset') %}
+<div hidden data-mi-settings="{{ {
+    typesBySection: typesBySection,
+    assetFieldsByType: assetFieldsByType
+}|json_encode|e }}"></div>
 
 {# One class rather than four inline styles: an inline style is the one thing a
    site cannot override or theme, and Craft's own field instructions already sit
@@ -545,182 +563,3 @@
     margin-block-start: var(--xs);
 }
 {% endcss %}
-
-{% js %}
-(function () {
-    var typesBySection = {{ typesBySection|json_encode(jsonScriptSafe)|raw }};
-    var assetFieldsByType = {{ assetFieldsByType|json_encode(jsonScriptSafe)|raw }};
-
-    // Plugin settings are namespaced, so the field posts as e.g.
-    // "settings[genreSectionUid]". Match the base name whether or not it's wrapped.
-    function selectByBase(base) {
-        return document.querySelector('select[name="' + base + '"], select[name$="[' + base + ']"]');
-    }
-
-    /**
-     * Everything rendered from the SAVED entry type stops describing the form
-     * the moment either of the two selects above it changes. The cascade below
-     * updates the entry-type <select> in place, which makes that staleness less
-     * visible than it was when nothing moved at all — so say it, and take the
-     * stale controls out of play rather than inviting someone to map fields on
-     * an entry type they have already navigated away from.
-     *
-     * Reversible on purpose: changing the section back to what is saved puts
-     * the region back in play, so a mis-click costs nothing. The controls keep
-     * posting either way (inert governs interaction, not submission), which is
-     * what preserves an existing mapping across a section change the editor
-     * then undoes — and a mapping that genuinely no longer applies is skipped
-     * at write time by ImportMappingPolicy rather than being lost here.
-     */
-    var entryTypeRegionsStale = false;
-
-    function setEntryTypeRegionsStale(stale) {
-        // A single real change (e.g. the movie section select) can reach this
-        // function twice: once via the cascade's synthetic `change` dispatch on
-        // the entry-type select, once via the ordinary bubbling change on the
-        // section select itself — both watched by the same wireStaleness
-        // listener. Both calls compute the same divergedFromSaved() answer, so
-        // without this the live region's textContent is assigned twice for one
-        // user action (MEASURED with a MutationObserver: 2 mutations, 1 without
-        // this guard) — the final state is correct either way, but a screen
-        // reader may announce the note twice.
-        if (stale === entryTypeRegionsStale) {
-            return;
-        }
-        entryTypeRegionsStale = stale;
-
-        var note = document.querySelector('[data-mi-stale-note]');
-        if (note) {
-            // Unhide BEFORE writing: a live region is not announced while it is
-            // hidden, so setting the text first would spend the announcement on
-            // nothing. Clearing runs the other way round for the same reason.
-            if (stale) {
-                note.hidden = false;
-                // On a first-time configuration there is no saved entry type to
-                // have gone stale, so the longer sentence would be false.
-                note.textContent = note.dataset.miStaleConfigured === '1'
-                    ? (note.dataset.miStaleMessage || '')
-                    : (note.dataset.miStaleMessageFirst || '');
-            } else {
-                note.textContent = '';
-                note.hidden = true;
-            }
-        }
-
-        // A class, not `region.style.opacity`: an inline style is the one thing
-        // a site cannot override or theme — the same argument this file's own
-        // stylesheet block makes about .mi-measure. (Do not write a literal
-        // Twig css tag in this comment: Craft's js tag still lexes Twig, so it
-        // would open a second stylesheet block and break the template.)
-        document.querySelectorAll('[data-mi-entry-type-region]').forEach(function (region) {
-            region.classList.toggle('mi-stale', stale);
-            region.inert = stale;
-        });
-    }
-
-    function wireStaleness(bases) {
-        // Each control paired with the value it was rendered with, rather than
-        // two arrays kept in step by index.
-        var watched = bases.map(selectByBase).filter(Boolean).map(function (el) {
-            return { el: el, saved: el.value };
-        });
-
-        if (watched.length !== bases.length) {
-            return;
-        }
-
-        function divergedFromSaved() {
-            return watched.some(function (w) {
-                return w.el.value !== w.saved;
-            });
-        }
-
-        watched.forEach(function (w) {
-            w.el.addEventListener('change', function () {
-                setEntryTypeRegionsStale(divergedFromSaved());
-            });
-        });
-    }
-
-    /**
-     * Repopulate one <select> from another's value, using a map emitted above.
-     *
-     * Written against a passed-in map rather than closing over typesBySection,
-     * because the screen now has two kinds of dependency — section → entry type,
-     * and people entry type → its Assets fields (the headshot field, the one
-     * control on this screen driven by a field layout other than the movie
-     * entry type's). Both are "rebuild the dependent select from a lookup keyed
-     * on the source's value", so they are one function rather than two.
-     */
-    function wireCascade(sourceBase, targetBase, optionsByKey, keyPrefix) {
-        var sourceEl = selectByBase(sourceBase);
-        var targetEl = selectByBase(targetBase);
-        if (!sourceEl || !targetEl) {
-            return;
-        }
-
-        // What was rendered from project config, captured before anything moves.
-        // Returning to the saved section must restore the saved entry type, not
-        // merely whatever happened to be selected on the way out — otherwise
-        // A → B → A leaves the type blank and the form is still, correctly,
-        // reported as diverged from what is saved. The round trip has to be a
-        // true round trip for the staleness signal to be reversible, which is
-        // what its note promises the user.
-        var savedSource = sourceEl.value;
-        var savedTarget = targetEl.value;
-
-        sourceEl.addEventListener('change', function () {
-            var target = sourceEl.value === savedSource ? savedTarget : targetEl.value;
-            var options = optionsByKey[keyPrefix + sourceEl.value] || [];
-            // Keep the select's existing leading blank option; replace the rest.
-            while (targetEl.options.length > 1) {
-                targetEl.remove(1);
-            }
-            options.forEach(function (item) {
-                var option = new Option(item.label, item.value);
-                if (item.value === target) {
-                    option.selected = true;
-                }
-                targetEl.add(option);
-            });
-
-            // One cascade's target is the next one's source (people section →
-            // person entry type → headshot field). Rebuilding a select's
-            // options does not fire `change`, so say so explicitly: without
-            // this, moving the people SECTION leaves the headshot select
-            // offering the previous entry type's fields. Terminates because
-            // nothing downstream of a headshot field is a source.
-            //
-            // Note this also reaches wireStaleness's listener on the movie
-            // entry-type select, which recomputes divergence from the same
-            // values its own section listener would — same answer, no ordering
-            // hazard.
-            targetEl.dispatchEvent(new Event('change'));
-        });
-    }
-
-    // Cascade first: it repopulates the entry-type <select> on section change,
-    // and Garnish-free DOM listeners fire in registration order, so staleness
-    // reads the select after the rebuild rather than before it.
-    wireCascade('defaultSectionUid', 'defaultEntryTypeUid', typesBySection, 's');
-    wireCascade('genreSectionUid', 'genreEntryTypeUid', typesBySection, 's');
-    wireCascade('peopleSectionUid', 'peopleEntryTypeUid', typesBySection, 's');
-
-    // The second field layout. Deliberately does NOT re-enable the headshot
-    // select when it is disabled: it renders disabled only while no people
-    // entry type resolves, and — ONLY when a handle was already saved — a
-    // hidden input is carrying it (the round-trip above personImageFieldHandle,
-    // guarded on settings.personImageFieldHandle). In the fresh-configuration
-    // case there is no saved handle and so no hidden input either; either way,
-    // enabling the select here would post a second, competing value for the
-    // same setting once one does exist — so the disabled state clears on save,
-    // exactly as the stale note promises for the rest of the screen, at the
-    // cost of one extra save the first time this is configured.
-    wireCascade('peopleEntryTypeUid', 'personImageFieldHandle', assetFieldsByType, 't');
-
-    // Only the movie section/entry type, not the genre pair: the genre section
-    // and entry type feed GenreRelationService directly and nothing below is
-    // rendered from them.
-    wireStaleness(['defaultSectionUid', 'defaultEntryTypeUid']);
-})();
-{% endjs %}

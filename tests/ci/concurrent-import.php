@@ -14,16 +14,15 @@ use tinch\movieimporter\tests\Integration\Support\Seeder;
 use yii\queue\PushEvent;
 use yii\queue\Queue;
 
-if (PHP_SAPI !== 'cli' || !getenv('MITEST_CRAFT_BASE_PATH') || !getenv('MITEST_DB_DATABASE')
-    || getenv('MITEST_DISPOSABLE_DATABASE') !== getenv('MITEST_DB_DATABASE')) {
-    fwrite(STDERR, "Set MITEST_DISPOSABLE_DATABASE to the disposable MITEST_DB_DATABASE name.\n");
+if (PHP_SAPI !== 'cli') {
     exit(1);
 }
-
+require __DIR__ . '/fixture.php';
 require dirname(__DIR__) . '/bootstrap-craft.php';
 
 $settings = Plugin::$plugin->getSettings();
 $settings->setAttributes((new \tinch\movieimporter\models\Settings())->getAttributes(), false);
+$settings->apiKey = 'fixture';
 $settings->defaultSectionId = Seeder::moviesSectionId();
 $settings->defaultEntryTypeHandle = Seeder::moviesEntryTypeHandle();
 $settings->peopleSectionId = Seeder::peopleSectionId();
@@ -58,7 +57,7 @@ $queue->on(Queue::EVENT_AFTER_PUSH, static function (PushEvent $event) use (&$jo
 });
 foreach ([$first, $first, $second] as $id) {
     $controller = new ImportController('import', Plugin::$plugin);
-    $controller->request = new FakeRequest(bodyParams: ['tmdbId' => $id]);
+    $controller->request = new FakeRequest(bodyParams: ['tmdbId' => $id, 'rulesVersion' => $settings->resolved()->rulesVersion()]);
     $controller->response = new craft\web\Response();
     if ($controller->actionIndex()->statusCode !== 200) {
         throw new RuntimeException('Race fixture submission failed.');
@@ -110,3 +109,52 @@ foreach ($movies as $movie) {
     }
 }
 echo "Three workers saved two movies with one shared person and declined one duplicate.\n";
+
+// A normal CP edit does not acquire the import mutex. Use another connection
+// to try a site-content update while the worker is about to save a re-import.
+$db = Craft::$app->getDb();
+$writer = new PDO($db->dsn, $db->username, $db->password);
+$writer->exec($db->getIsMysql() ? 'SET SESSION innodb_lock_wait_timeout = 1' : "SET lock_timeout = '500ms'");
+$entryId = LinkRecord::findOne(['tmdbId' => $first, 'type' => 'movie'])->elementId;
+$movie = Entry::find()->id($entryId)->status(null)->one();
+$controller->request = new FakeRequest(bodyParams: [
+    'tmdbId' => $first, 'reimport' => true,
+    'rulesVersion' => $settings->resolved()->rulesVersion(),
+    'review' => \tinch\movieimporter\services\ImportAccess::fingerprint($settings->resolved(), $movie),
+]);
+$controller->response = new craft\web\Response();
+$token = $controller->actionIndex()->data['jobId'] ?? null;
+if (!$token || count($jobs) !== 4) {
+    throw new RuntimeException('Could not submit the competing-editor check.');
+}
+$blocked = false;
+$edit = static function (craft\events\ElementEvent $event) use ($writer, $db, $entryId, &$blocked) {
+    if (!$event->element instanceof Entry || $event->element->id !== $entryId || $blocked) {
+        return;
+    }
+    $writer->beginTransaction();
+    try {
+        $statement = $writer->prepare($db->quoteSql('UPDATE {{%elements_sites}} SET [[title]] = ? WHERE [[elementId]] = ?'));
+        $statement->execute(['Concurrent title', $entryId]);
+    } catch (PDOException $error) {
+        if ($error->getCode() !== '55P03' && ($error->errorInfo[1] ?? null) !== 1205) {
+            throw $error;
+        }
+        $blocked = true;
+    } finally {
+        $writer->rollBack();
+    }
+};
+$elements = Craft::$app->getElements();
+$elements->on(craft\services\Elements::EVENT_BEFORE_SAVE_ELEMENT, $edit);
+try {
+    FakeTmdb::inject(json_encode(['id' => $first, 'title' => 'Reviewed change'], JSON_THROW_ON_ERROR));
+    $queue->executeJob($jobs[3][0]);
+} finally {
+    $elements->off(craft\services\Elements::EVENT_BEFORE_SAVE_ELEMENT, $edit);
+}
+if (!$blocked || ImportAttempt::findOne(['uid' => $token])->state !== 'imported'
+    || Entry::find()->id($entryId)->status(null)->one()->title !== 'Reviewed change') {
+    throw new RuntimeException('The reviewed entry was not protected during the save.');
+}
+echo "A competing editor could not change site content during the final save.\n";

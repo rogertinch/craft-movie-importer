@@ -17,7 +17,8 @@
                 <label class="mi-bulk__label" id="{{ idPrefix }}input-label" for="{{ idPrefix }}input">{{ 'Paste movies'|t('movie-importer') }}</label>
                 <textarea class="text fullwidth mi-bulk__input" id="{{ idPrefix }}input" rows="10" maxlength="10000"
                     aria-describedby="{{ idPrefix }}help {{ idPrefix }}session {{ idPrefix }}count {{ idPrefix }}status" data-mi-bulk-input></textarea>
-                <p class="mi-bulk__help" id="{{ idPrefix }}help">{{ 'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.'|t('movie-importer') }}</p>
+                <p class="mi-bulk__help" id="{{ idPrefix }}help">{{ 'One movie per line. Use a title, Title (Year), TMDB ID, or TMDB movie URL. Maximum 50.'|t('movie-importer') }}
+                    {{ "For a numeric movie title, use {example}. A number alone is a TMDB ID."|t('movie-importer', {example: "⁦title: 1917⁩"}) }}</p>
                 <p class="mi-bulk__session-note" id="{{ idPrefix }}session">{{ 'Your pasted list and review choices stay in this browser tab until you queue them.'|t('movie-importer') }}</p>
                 <p class="mi-bulk__count" id="{{ idPrefix }}count" data-mi-bulk-count></p>
                 <p class="mi-bulk__input-status" id="{{ idPrefix }}status" role="alert" data-mi-bulk-status></p>

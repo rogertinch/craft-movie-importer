@@ -48,16 +48,20 @@ class DefaultController extends BaseController
     private function renderPage(string $template, string $selectedTab, string $assetBundle): Response
     {
         $settings = Plugin::$plugin->getSettings()->resolved();
+        $issue = ImportAccess::setupIssue($settings);
         $section = $this->destinationSection();
+        $ready = $section && !$issue;
 
         // The unavailable state is static markup. Publishing an asset bundle
         // there would register scripts, styles, and translations to no purpose.
-        if ($section !== null) {
+        if ($ready) {
             $this->getView()->registerAssetBundle($assetBundle);
         }
 
         return $this->renderTemplate($template, [
-            'section' => $section,
+            'section' => $ready ? $section : null,
+            'setupIssue' => $section ? $issue : null,
+            'readOnlyAdmin' => Craft::$app->getUser()->getIsAdmin() && !$this->canConfigure(),
             'siteWarnings' => $section ? ImportAccess::siteWarnings($settings) : [],
             'recentImports' => $section ? $this->recentImports($settings) : [],
             'tabs' => $this->pageTabs(),
