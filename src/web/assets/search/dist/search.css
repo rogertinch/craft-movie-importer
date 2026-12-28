@@ -436,3 +436,84 @@ button.mi-search__row:focus-visible .mi-search__state--cta {
         order: 4;
     }
 }
+
+/* Keep the comparison on the reviewed result, including in an Entries slideout. */
+.mi-refresh {
+    margin: 6px 10px 20px;
+    padding: 16px;
+    border: 1px solid var(--hairline-color, #d7dfe7);
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+}
+.mi-refresh h3 {
+    margin-block: 0 8px;
+}
+.mi-refresh p {
+    margin-block: 4px;
+}
+.mi-refresh label {
+    display: grid;
+    grid-template-columns: auto minmax(100px, 1fr) repeat(2, minmax(0, 2fr));
+    align-items: start;
+    gap: 6px 12px;
+    padding: 12px 4px;
+    border-block-start: 1px solid var(--hairline-color, #d7dfe7);
+    cursor: pointer;
+}
+.mi-refresh label:first-child {
+    margin-block-start: 16px;
+}
+.mi-refresh label:has(input:checked) {
+    background: var(--gray-100, #f3f5f7);
+}
+.mi-refresh input {
+    margin: 2px 0 0;
+    width: 16px;
+    height: 16px;
+}
+.mi-refresh label small {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--medium-text-color);
+}
+.mi-refresh bdi {
+    white-space: pre-wrap;
+}
+.mi-refresh .buttons {
+    margin-block: 12px 0;
+}
+.mi-refresh .mi-search__action {
+    margin-inline: 8px;
+}
+.mi-search__actions:has([aria-expanded]) {
+    flex-wrap: wrap;
+    max-width: 46%;
+}
+.mi-search__actions .mi-search__action:disabled {
+    opacity: .55;
+    cursor: default;
+}
+@container mi-results (max-width: 680px) {
+    .mi-search__actions:has([aria-expanded]) {
+        max-width: 100%;
+        min-width: 0;
+        row-gap: 10px;
+        justify-content: flex-start;
+    }
+    .mi-refresh {
+        margin-inline: 0;
+        padding: 12px;
+    }
+    .mi-refresh label {
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+    .mi-refresh label span {
+        grid-column: 2;
+    }
+    .mi-refresh .btn {
+        white-space: normal;
+        height: auto;
+        padding-block: 8px;
+    }
+}

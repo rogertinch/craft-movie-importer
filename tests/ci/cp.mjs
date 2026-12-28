@@ -4,9 +4,11 @@ import { readFileSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
+import { createInterface } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 
+const editorial = process.argv[2] === '--editorial';
 const movieId = String(randomInt(1000000, 9000000));
 process.env.MITEST_MOVIE_ID = movieId;
 const base = process.env.MITEST_CRAFT_BASE_PATH;
@@ -87,6 +89,7 @@ async function smoke() {
     const search = editor.locator('.mi-slideout [data-mi-query]');
     await search.waitFor();
     await editor.waitForFunction(() => document.activeElement.matches('.mi-slideout [data-mi-query]'));
+    assert.equal(await editor.locator('[data-mi-selective-refresh]').count(), 0);
     await search.fill('Summer');
     await editor.locator('.mi-slideout').getByText('Summer screening', { exact: false }).first().waitFor();
     await search.press('Escape');
@@ -133,6 +136,139 @@ async function smoke() {
     console.log('Narrow RTL review, localized validation and reduced motion verified.');
 }
 
+function isRefreshResponse(response) {
+    return decodeURIComponent(response.url()).includes('movie-importer/import/refresh');
+}
+
+// The facilitator controls timing from the terminal. The editor only sees Craft.
+async function editorialSession() {
+    fixture('prepare-refresh');
+    fixture('drain');
+    const page = await login('editor', 'movie-importer');
+    const terminal = createInterface({ input: process.stdin, output: process.stdout });
+    const session = new AbortController();
+    const abort = () => session.abort();
+    page.once('close', abort);
+    terminal.once('close', abort);
+    terminal.once('SIGINT', abort);
+    const pause = prompt => terminal.question(prompt + ' Press Enter to continue. ', { signal: session.signal });
+    const finish = async (prompt, command) => {
+        // An editor may submit before Enter, or the POST may still be in flight.
+        const accepted = page.waitForResponse(
+            response => isRefreshResponse(response) && response.status() === 200,
+            { timeout: 0 },
+        ).then(() => true, () => false);
+        await pause(prompt);
+        if (!await Promise.race([accepted, delay(20000, false, { ref: false, signal: session.signal })])) {
+            throw new Error('Craft did not confirm the submission. Queue checks skipped.');
+        }
+        fixture('drain');
+        fixture(command);
+        await page.locator('[data-mi-results]').getByText('Selected fields updated').waitFor();
+    };
+    try {
+        await finish('Summer screening. Ask for a prediction, then wait for the editor to submit both facts.', 'check-summer');
+        await pause('Discuss the result and recent history. Continue when ready for Winter screening.');
+        fixture('prepare-winter');
+        fixture('drain');
+        await page.goto('/admin/movie-importer');
+        await pause('Pause with Winter screening open for comparison, before submitting. The next step changes local copy.');
+        await page.locator('.mi-refresh input').first().waitFor();
+        fixture('edit-refresh');
+        await pause('Let the editor submit. Pause at the changed-review message.');
+        await page.getByText(/This review is unavailable or has changed/).waitFor();
+        fixture('check-stale');
+        await finish('Let the editor recover without help. Wait for the new submission.', 'check-winter');
+        await pause('Discuss what changed and record observations privately. Continue to close Craft.');
+    } catch (error) {
+        if (error.name !== 'AbortError') throw error;
+        console.error('Editorial session interrupted before completion.');
+        process.exitCode = 1;
+    } finally {
+        terminal.close();
+    }
+}
+
+async function winterReview(page) {
+    fixture('prepare-winter');
+    fixture('drain');
+    await page.goto('/admin/movie-importer');
+    await page.locator('[data-mi-query]').fill('Winter');
+    const review = page.getByRole('button', { name: /Review changes for Winter screening/ });
+    await review.click();
+    const panel = page.locator('.mi-refresh');
+    const minutes = panel.getByRole('checkbox', { name: /Minutes/ });
+    await minutes.check();
+    assert(await panel.getByRole('checkbox', { name: /Score/ }).isDisabled());
+    fixture('edit-refresh');
+    await panel.locator('button.submit').click();
+    await panel.getByText(/This review is unavailable or has changed/).waitFor();
+    fixture('check-stale');
+    await panel.getByRole('button', { name: 'Search again' }).click();
+    await review.click();
+    await panel.getByText('Revised festival copy.').waitFor();
+    assert.equal(await panel.locator('input:checked').count(), 0);
+    await minutes.check();
+    const queued = page.waitForResponse(isRefreshResponse);
+    await panel.locator('button.submit').click();
+    assert.equal((await queued).status(), 200);
+    fixture('drain');
+    await page.locator('[data-mi-results]').getByText('Selected fields updated').waitFor();
+    fixture('check-winter');
+}
+
+async function selectiveRefresh() {
+    fixture('prepare-refresh');
+    fixture('drain'); // Finish any revision pruning from the fixture save.
+    const page = await login('editor', 'movie-importer');
+    const query = page.locator('[data-mi-query]');
+    await query.fill('Summer');
+    const review = page.getByRole('button', { name: /Review changes for Summer screening/ });
+    await review.press('Enter');
+    const panel = page.locator('.mi-refresh');
+    const apply = panel.locator('button.submit');
+    await apply.waitFor();
+    assert(await apply.isDisabled());
+    assert.equal(await panel.locator('input:checked').count(), 0);
+    assert.match(await panel.innerText(), /Our festival synopsis/);
+    assert.match(await panel.innerText(), /Craft Date fields/);
+    for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1));
+    }
+    await panel.getByRole('checkbox', { name: /Minutes/ }).press('Space');
+    await panel.getByRole('checkbox', { name: /Score/ }).press('Space');
+    assert.equal(await panel.locator('input:checked').count(), 2);
+    const queued = page.waitForResponse(isRefreshResponse);
+    await apply.press('Enter');
+    assert.equal((await queued).status(), 200);
+    fixture('drain');
+    await page.locator('[data-mi-results]').getByText('Selected fields updated').waitFor();
+    fixture('check-summer');
+    await page.reload();
+    await page.locator('[data-mi-recent] summary').press('Enter');
+    await page.locator('[data-mi-recent] tbody tr').filter({ hasText: '#' + (Number(movieId) + 10000000) }).getByText('Selected fields updated').waitFor();
+    await query.fill('Summer');
+    await review.press('Enter');
+    await panel.getByText('Our festival synopsis.').waitFor();
+    assert.equal(await panel.getByRole('checkbox').count(), 2);
+    assert.equal(await panel.getByRole('checkbox', { name: /Score|Minutes/ }).count(), 0);
+    fixture('edit-refresh');
+    await panel.getByRole('checkbox', { name: /Synopsis/ }).press('Space');
+    await apply.press('Enter');
+    await panel.getByText(/This review is unavailable or has changed/).waitFor();
+    await panel.getByRole('button', { name: 'Search again' }).press('Enter');
+    await panel.waitFor({ state: 'detached' });
+    await review.press('Enter');
+    await panel.getByText('Revised festival copy.').waitFor();
+    assert.equal(await panel.locator('input:checked').count(), 0);
+    await panel.getByRole('checkbox').first().press('Escape');
+    assert(await review.evaluate(el => document.activeElement === el));
+    await winterReview(page);
+    await page.context().close();
+    console.log('Selective refresh, keyboard review, narrow layout, history and conflict recovery verified.');
+}
+
 try {
     for (let i = 0; i < 50; i++) {
         assert.equal(server.exitCode, null);
@@ -141,10 +277,22 @@ try {
         }
         await delay(100);
     }
-    browser = await chromium.launch(process.env.MITEST_BROWSER_CHANNEL ? { channel: process.env.MITEST_BROWSER_CHANNEL } : {});
-    await smoke();
+    browser = await chromium.launch({ channel: process.env.MITEST_BROWSER_CHANNEL, headless: !editorial });
+    if (editorial) {
+        await editorialSession();
+    } else {
+        await smoke();
+        await selectiveRefresh();
+    }
     assert.deepEqual(pageErrors, [], 'Uncaught JavaScript errors in the Control Panel');
 } finally {
-    await browser?.close();
-    server.kill();
+    try {
+        await browser?.close();
+    } finally {
+        server.kill();
+        // The PHP development server may still be waiting on an idle browser connection.
+        const deadline = setTimeout(() => server.kill('SIGKILL'), 2000);
+        deadline.unref();
+        server.once('exit', () => clearTimeout(deadline));
+    }
 }

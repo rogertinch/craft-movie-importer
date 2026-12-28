@@ -22,6 +22,8 @@
                             {% if (row.reason ?? null) == 'warnings' %}
                                 <strong>{{ 'Saved with warnings'|t('movie-importer') }}</strong>
                                 <div dir="auto">{{ (row.warningSummary ?? 'Review the entry and ask an administrator to check the logs.'|t('movie-importer'))|e }}</div>
+                            {% elseif (row.reason ?? null) == 'selective' %}
+                                {{ 'Selected fields updated'|t('movie-importer') }}
                             {% else %}
                                 {{ 'Imported'|t('movie-importer') }}
                             {% endif %}

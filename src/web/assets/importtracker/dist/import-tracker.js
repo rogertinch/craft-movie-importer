@@ -209,7 +209,7 @@
 
     function submit(options) {
         const subscriber = subscriberFrom(options);
-        const key = JSON.stringify([options.tmdbId, options.primarySiteId, options.rulesVersion, options.reimport === true, options.review]);
+        const key = JSON.stringify([options.tmdbId, options.primarySiteId, options.rulesVersion, options.reimport === true, options.review, options.refresh]);
         const existing = active.get(key);
 
         if (existing) {
@@ -232,8 +232,16 @@
         };
         active.set(key, entry);
 
-        entry.submitPromise = Craft.sendActionRequest('POST', 'movie-importer/import', {
-            data: {
+        // A selective request can never be retried as a full import.
+        const action = options.refresh ? 'movie-importer/import/refresh' : 'movie-importer/import';
+        entry.submitPromise = Craft.sendActionRequest('POST', action, {
+            data: options.refresh ? {
+                tmdbId: options.tmdbId,
+                primarySiteId: options.primarySiteId,
+                rulesVersion: options.rulesVersion,
+                token: options.refresh.token,
+                fields: options.refresh.fields,
+            } : {
                 reimport: options.reimport === true,
                 ...(options.rulesVersion ? { rulesVersion: options.rulesVersion } : {}),
                 ...(options.primarySiteId ? { primarySiteId: options.primarySiteId } : {}),
@@ -253,7 +261,8 @@
                     current.onQueued(entry.jobId);
                 }
             });
-            if (Craft.cp && typeof Craft.cp.runQueue === 'function') {
+            // With a dedicated worker, runQueue only restarts Craft’s existing status request.
+            if (Craft.runQueueAutomatically !== false && Craft.cp && typeof Craft.cp.runQueue === 'function') {
                 Craft.cp.runQueue();
             }
             start(entry);

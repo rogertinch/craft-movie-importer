@@ -22,6 +22,9 @@ class ImportMovieJob extends BaseJob implements RetryableJobInterface
 
     public ?string $attemptUid = null;
 
+    /** @var list<string>|null Only handles travel with a selective refresh. */
+    public ?array $refreshFields = null;
+
     public function getTtr(): int
     {
         return ImportBudget::TTR;
@@ -70,7 +73,7 @@ class ImportMovieJob extends BaseJob implements RetryableJobInterface
                     return;
                 }
                 $this->setProgress($queue, 0.1, Craft::t('movie-importer', 'Importing movie from TMDB'));
-                $result = Plugin::$plugin->getImport()->executeAttempt($attempt, $actor, $budget);
+                $result = Plugin::$plugin->getImport()->executeAttempt($attempt, $actor, $budget, $this->refreshFields);
                 if ($result->status === ImportResult::STATUS_NOT_FOUND) {
                     $attempt->finish(ImportState::NOTHING_IMPORTED);
                 } elseif ($result->status === ImportResult::STATUS_FAILED && $attempt->state === ImportAttempt::RUNNING) {

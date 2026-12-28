@@ -1,5 +1,5 @@
 {% set importSettings = craft.app.plugins.getPlugin('movie-importer').settings.resolved() %}
-<div class="light" id="{{ idPrefix }}rules" data-mi-import-rules data-mi-rules-version="{{ importSettings.rulesVersion() }}">
+<div class="light" id="{{ idPrefix }}rules" data-mi-import-rules{% if showReview|default(false) and importSettings.canReviewChanges() %} data-mi-selective-refresh="1"{% endif %} data-mi-rules-version="{{ importSettings.rulesVersion() }}">
     {% set artworkPolicy = importSettings.artworkPolicy %}
     {% if artworkPolicy == 'reuse' %}
         <p>{{ "New movies start disabled. Any new people and genres start enabled. Mapped photos can replace manual headshots."|t('movie-importer') }}</p>

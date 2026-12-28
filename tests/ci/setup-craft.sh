@@ -15,6 +15,10 @@ cat > "$base/config/general.php" <<'PHP'
 <?php
 return \craft\config\GeneralConfig::create()->devMode(true)->runQueueAutomatically(false);
 PHP
+cat > "$base/config/movie-importer.php" <<'PHP'
+<?php
+return is_file(dirname(__DIR__) . '/.mi-refresh') ? ['selectiveRefresh' => true] : [];
+PHP
 cat > "$base/craft" <<'PHP'
 <?php
 require __DIR__ . '/tests-ci/fixture.php';

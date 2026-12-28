@@ -109,6 +109,9 @@ final class ImportAttempt extends ActiveRecord
             }
             return $outcome;
         }
+        if ($state === ImportState::IMPORTED && $reason === 'selective') {
+            $outcome['reason'] = $reason;
+        }
         if ($state === ImportState::IMPORTED && $reason === 'warnings') {
             $outcome += ImportWarnings::outcome($this->warningDetails);
         }

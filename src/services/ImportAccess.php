@@ -156,7 +156,7 @@ final class ImportAccess
     /** Compare the approved mapping and writable values, even for edits in the same second. */
     public static function fingerprint(Settings $settings, Entry $target): string
     {
-        $config = $settings->getAttributes(null, ['apiKey']);
+        $config = $settings->getAttributes(null, ['apiKey', 'selectiveRefresh']);
         $mapped = array_keys($settings->movieMap + $settings->imageMap + $settings->relationRoles());
         $values = $target->id ? $target->getSerializedFieldValues($mapped) : [];
 

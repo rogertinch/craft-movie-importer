@@ -4,9 +4,10 @@ Search [TMDB](https://www.themoviedb.org/) from Craft’s control panel or paste
 of films. Review the matches and import them into your existing movie section.
 
 > [!IMPORTANT]
-> **Upgrading to 1.5.0?** Update Craft to 5.12.7 or later in the 5.x series first.
-> Drain pending imports before updating Movie Importer. Older jobs require fresh
-> approval. Follow the [upgrade steps](#upgrading-from-140-or-earlier) before deploying.
+> **Unreleased 1.6.0 candidate.** [Selective refresh](#selective-refresh) is off by
+> default. The public 1.5.0 package does not include it. Follow the
+> [1.5.0 upgrade steps](#upgrading-from-150) or the
+> [earlier upgrade steps](#upgrading-from-140-or-earlier) for your installed version.
 
 ## Features
 
@@ -14,6 +15,8 @@ of films. Review the matches and import them into your existing movie section.
   section’s Entries index when available. Check the title, year and poster before importing.
 - Paste up to 50 movies in **Bulk import**. Choose matches for titles and review existing
   movies before submitting. See [Bulk import](#bulk-import) for accepted formats and limits.
+- With [selective refresh](#selective-refresh) enabled, update just the runtime and
+  score on a linked movie without replacing a local synopsis or poster.
 - Configure **one active movie section, entry type and set of mappings**. Changing
   destinations does not save a separate profile. Leave editorial fields unmapped.
 - Map movie details to compatible Plain Text, Number and Date fields. Relate posters,
@@ -28,12 +31,12 @@ Review the [update behavior](#checking-an-import) and [artwork options](#artwork
 
 ## Requirements
 
-Movie Importer 1.5.0 requires Craft 5.12.7 or later in the 5.x series, PHP 8.2 through 8.x and
+This candidate requires Craft 5.12.7 or later in the 5.x series, PHP 8.2 through 8.x and
 Guzzle 7.19.1 through 7.x. Use a patched installation with a working [Craft queue](https://craftcms.com/docs/5.x/system/queue.html).
 The Guzzle minimum excludes versions affected by a [security advisory](https://github.com/guzzle/guzzle/security/advisories/GHSA-jxpx-53gf-mvvw).
 Check the full host dependency tree before deployment. Keep Composer advisory blocking enabled.
 
-We tested [Craft 5.12.7](https://github.com/craftcms/cms/releases/tag/5.12.7) with PHP 8.2,
+The 1.5.0 release was tested on [Craft 5.12.7](https://github.com/craftcms/cms/releases/tag/5.12.7) with PHP 8.2,
 8.4 and 8.5 across MySQL 8, MariaDB 11.4 and PostgreSQL 17.
 See the [test matrix](https://github.com/rogertinch/craft-movie-importer/blob/1.5.0/tests/README.md)
 for the specific combinations and disposable host setup.
@@ -42,6 +45,9 @@ Use your own TMDB v3 API key. Confirm your intended use and image rights before 
 See [Attribution and data handling](#attribution-and-data-handling).
 
 ## Installation
+
+These commands install the published version. For a candidate rehearsal, use a copy
+of the candidate package on a separate staging site.
 
 ```bash
 composer require tinch/craft-movie-importer
@@ -127,6 +133,24 @@ before enabling imports for other editors.
   jobs finish and restart listeners through your process manager. Confirm the new worker
   drains a test job. A completed queue job may still carry import warnings.
 
+## Upgrading from 1.5.0
+
+This addition keeps schema 1.3.0 and the existing Craft, PHP and Guzzle requirements.
+Your mappings, movie links and full import settings carry over. There is no backfill.
+
+1. Pause submissions, finish waiting jobs and stop listeners. Back up the database,
+   volumes, Project Config and deployed code together.
+2. Install the same build on the web and workers, run `php craft up` and restart
+   listeners. With the feature off, check Search, Bulk and a linked movie on staging.
+3. To opt in, follow [Selective refresh](#selective-refresh). Before enabling it on
+   a live site, try a published test entry and check that the chosen fields alone change.
+
+To turn it off, remove the option from the configuration on both web and workers,
+restart listeners and reload Search. Workers with the option off reject pending selections.
+Disabling the option won't undo a completed update. Before reverting the package to 1.5.0,
+pause submissions, drain the candidate queue with candidate workers and remove the new
+configuration key. Reconcile newer edits before restoring backups. Do not uninstall.
+
 ## Upgrading from 1.4.0 or earlier
 
 If you run an older Craft version, rehearse the Craft update on staging first. Keep
@@ -210,6 +234,38 @@ administrator to check the key if TMDB rejects it.
 The pasted list and review choices live only in this browser tab. Keep the page open while
 the ready rows are being submitted. After Movie Importer confirms
 that they are queued, you can leave the page and Craft’s queue will continue processing them.
+
+## Selective refresh
+
+Use **Review changes** for a few facts on a linked movie. **Re-import** still runs
+the full update and can replace local copy and artwork. Bulk import is unchanged.
+
+A developer can enable review by adding `'selectiveRefresh' => true` to the array
+in `config/movie-importer.php`. Omit the key to leave review off. Deploy the same
+configuration to the web and queue processes and restart long-running workers.
+
+1. In **Search**, find a linked movie you can edit and choose **Review changes**.
+2. Compare **In Craft** with **From TMDB**. Nothing starts selected. **Empty** may
+   reflect an intentional edit. **Unavailable** means there is no usable replacement.
+   Movie Importer does not know who last edited a field. Select only the values you want.
+3. Choose **Update selected fields** within 15 minutes. The worker checks access,
+   the entry, mappings and fresh TMDB details again. If anything relevant changed,
+   search again and review the new values. Check **Your recent imports** for
+   **Selected fields updated**.
+
+This saves the canonical entry. Readers may see published changes immediately.
+Normal Craft propagation and save hooks apply. The action leaves drafts, the entry
+title, artwork, relationships and last full-import time alone.
+
+Review needs a nonblank entry title, a title field and at least one eligible mapping.
+If the primary site or import rules change, reload Search. Any Project Config
+change after review requires a fresh comparison.
+
+Movie Importer compares native Plain Text and Number fields using their limits
+and precision. If two eligible fields share a label, their handles appear alongside it.
+A release date mapped to **Plain Text** can be selected. A **Date** field cannot.
+Matching values, conditional tabs and fields, and the TMDB ID are omitted.
+No automatic refresh or per-field edit history is added.
 
 ## Checking an import
 

@@ -1,8 +1,7 @@
 # Movie Importer pilot
 
-These exercises use fictional records and stay outside the Composer package. They have no
-production controls. Keep the browser examples separate from editorial work and avoid
-entering customer data. There is no telemetry or external service.
+The standalone exercises use fictional records and stay outside the Composer package.
+Never enter customer data in these examples. They have no telemetry or external service.
 
 ## Run the two editor exercises
 
@@ -28,11 +27,33 @@ without suggesting controls.
 is unknown, and understands the effect on a published entry. Record unexpected choices,
 hesitation and any lost work. An accidental overwrite warrants design review.
 
-The prototype compares fictional values in memory. Its snapshot is a teaching aid and
-cannot authorize a real update. A production path must validate ownership, field types,
-site, identity, exact source values and the editor’s current permissions on the server.
-Update the field history only for successfully saved selections. Keep the existing full
-re-import explicit. Never deduce field provenance from a movie link alone.
+The standalone prototype uses fictional history. The Craft pilot treats all earlier edits
+as unknown and asks the editor to choose every replacement.
+
+### Selective refresh in Craft
+
+For the standalone candidate, start with the [facilitator guide](EDITORIAL_VALIDATION.md)
+and a private copy of the [session record](EDITORIAL_RECORD.md). The local launcher
+provides two fictional movies and an editor account. It needs no customer site.
+Use the following staging alternative only with permission.
+
+Use a staging copy of a catalog with permission to test edits and TMDB access. The
+[opt-in review](../../README.md#selective-refresh) writes to that site.
+Keep it separate from production. Start with a linked, enabled entry with two changed
+numbers, local copy, a cleared plain-text field, a poster and a separate draft.
+
+1. Ask the editor to refresh the two facts without touching the copy or artwork.
+   Before submission, ask which version readers will see. Check the canonical entry,
+   poster, draft and recent imports after the queue finishes.
+2. On a second movie, have another editor save different copy after the comparison
+   opens. Try the old selection. Confirm no fields changed, then observe whether
+   the first editor can review the new values and finish without help.
+3. Ask what **Empty**, **Unavailable** and unknown edit history mean and when
+   the editor would use **Re-import** instead.
+
+Record only anonymized outcomes using the decision guide below. Keep any confusing
+choice, unexpected overwrite or failed recovery open for review. Automated tests
+cannot establish how a catalog editor interprets these controls.
 
 ### Release market
 

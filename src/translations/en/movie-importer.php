@@ -1,6 +1,23 @@
 <?php
 
 return [
+    'Cancel' => 'Cancel',
+    'Checking for changes…' => 'Checking for changes…',
+    'Empty' => 'Empty',
+    'From TMDB' => 'From TMDB',
+    'In Craft' => 'In Craft',
+    'No mapped text or numbers are available to update.' => 'No mapped text or numbers are available to update.',
+    'Only the text and number fields you select will change. The entry title, Craft Date fields, artwork and relationships stay as they are.' => 'Only the text and number fields you select will change. The entry title, Craft Date fields, artwork and relationships stay as they are.',
+    'Review changes' => 'Review changes',
+    'Review changes for {title}' => 'Review changes for {title}',
+    'Review changes to {title}' => 'Review changes to {title}',
+    'Search again' => 'Search again',
+    'Selected fields updated' => 'Selected fields updated',
+    'Unavailable' => 'Unavailable',
+    'Unknown edit history. Select only values you want to replace. Published changes may appear immediately.' => 'Unknown edit history. Select only values you want to replace. Published changes may appear immediately.',
+    'Update selected fields ({count})' => 'Update selected fields ({count})',
+    'Updating selected fields…' => 'Updating selected fields…',
+    'This review is unavailable or has changed. Search again and review the fields.' => 'This review is unavailable or has changed. Search again and review the fields.',
     'Import settings changed. Reload the page and review the import rules before continuing.' => 'Import settings changed. Reload the page and review the import rules before continuing.',
     'Saving this entry would move existing artwork. Ask an administrator to review restricted upload folders.' => 'Saving this entry would move existing artwork. Ask an administrator to review restricted upload folders.',
     '{count, plural, =1{# re-import will update an existing entry.} other{# re-imports will update existing entries.}} Changes to live movies can appear immediately.' => '{count, plural, =1{# re-import will update an existing entry.} other{# re-imports will update existing entries.}} Changes to live movies can appear immediately.',

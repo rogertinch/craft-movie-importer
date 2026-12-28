@@ -31,9 +31,14 @@ corresponding combination unverified.
 
 ## Product pilots
 
+For a facilitated test in a new local Craft site, follow the
+[editorial validation guide](pilot/EDITORIAL_VALIDATION.md).
+
 Open the [editor exercises and inventory guide](pilot/README.md) for selective refresh,
-release-market comparisons and the fixture-only link scan. The pilot stays outside the
-plugin package. The regular browser-script and integration suites cover it.
+release-market comparisons and the fixture-only link scan. These synthetic examples stay outside the
+plugin package. The separate [Craft feature](../README.md#selective-refresh)
+defaults to off. Run `vendor/bin/pest -c phpunit.integration.xml tests/Integration/SelectiveRefreshTest.php`
+on the disposable host for the field comparison, approval and worker cases.
 
 ## Distribution archive
 
@@ -85,7 +90,11 @@ a reviewed retry. Use a fresh fixture to rerun the full sequence.
 
 The browser check starts a loopback PHP server and uses synthetic TMDB responses. It tests
 a viewer, an editor and an administrator, including a queued import, status announcements,
-the Entries panel and settings. It also checks narrow Arabic layout and resizing with
+the Entries panel and settings. It then enables selective refresh in the disposable
+site’s config, updates two fields by keyboard and checks the result after reloading.
+It verifies that the draft and poster survive, that an outdated comparison queues
+nothing and that a fresh selection can succeed after a competing edit.
+It also checks narrow Arabic layout and resizing with
 reduced motion. Set `MITEST_BROWSER_CHANNEL=chrome` to use an installed Chrome instead of
 Playwright Chromium. Check actual speech and keyboard navigation separately with a screen
 reader, including focus on reopen, one announcement per change and recovery after a warning.

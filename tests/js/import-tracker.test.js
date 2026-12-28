@@ -95,7 +95,7 @@ describe('shared import tracker', () => {
                 const request = deferred();
                 const call = { method, action, options, request };
 
-                if (action === 'movie-importer/import') {
+                if (action === 'movie-importer/import' || action === 'movie-importer/import/refresh') {
                     imports.push(call);
                 } else if (action === 'movie-importer/status') {
                     statuses.push(call);
@@ -115,6 +115,32 @@ describe('shared import tracker', () => {
         vi.useRealTimers();
         delete window.Craft;
         delete window.MovieImporterImportTracker;
+    });
+
+    it('keeps selective submissions distinct from full re-imports and different selections', () => {
+        const one = { token: 'approved', fields: ['runtime'] };
+        const two = { token: 'approved', fields: ['score'] };
+        const pageContext = { primarySiteId: '17', rulesVersion: 'page-version' };
+        for (const refresh of [one, one, two]) {
+            tracker.submit(requestFor(100, vi.fn(), { refresh, ...pageContext }));
+        }
+        tracker.submit(requestFor(100, vi.fn(), { reimport: true }));
+        const calls = window.Craft.sendActionRequest.mock.calls;
+        expect(calls).toHaveLength(3);
+        expect(calls[0]).toEqual(['POST', 'movie-importer/import/refresh', { data: { tmdbId: 100, ...pageContext, ...one } }]);
+        expect(calls[1][2].data.fields).toEqual(['score']);
+        expect(calls[2][1]).toBe('movie-importer/import');
+    });
+
+    it('polls selective updates without interrupting Craft queue tracking on worker-run sites', async () => {
+        window.Craft.runQueueAutomatically = false;
+        const onResult = vi.fn();
+        void tracker.submit(requestFor(550, onResult, { refresh: { token: 'review', fields: ['score'] } }));
+        resolveImport(17);
+        await flushPromises();
+        expect(window.Craft.cp.runQueue).not.toHaveBeenCalled();
+        await nextStatusTick({ 550: { state: 'imported', reason: 'selective' } });
+        expect(onResult).toHaveBeenCalledOnce();
     });
 
     it.each([1, 10, 50])('polls %i simultaneously due attempts with one request', async (count) => {

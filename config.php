@@ -39,6 +39,7 @@
  * relationMap for any new or ongoing per-environment override.
  */
 return [
+    // 'selectiveRefresh' => true, // Opt in to reviewing individual text and number fields on Search.
     // 'artworkPolicy' => 'preserve', // reuse (default), preserve nonempty fields, or refresh changes
     'apiKey' => '$TMDB_API_KEY',
 ];

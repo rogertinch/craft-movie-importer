@@ -40,13 +40,22 @@ final class ImportService extends Component
     }
 
     /** The worker owns the movie mutex for the lifetime of this attempt. */
-    public function executeAttempt(ImportAttempt $attempt, User $actor, ?ImportBudget $budget = null): ImportResult
-    {
-        return $this->run($attempt->tmdbId, $attempt, $actor, $budget ?? new ImportBudget());
+    public function executeAttempt(
+        ImportAttempt $attempt,
+        User $actor,
+        ?ImportBudget $budget = null,
+        ?array $refreshFields = null,
+    ): ImportResult {
+        return $this->run($attempt->tmdbId, $attempt, $actor, $budget ?? new ImportBudget(), $refreshFields);
     }
 
-    private function run(int $tmdbId, ?ImportAttempt $attempt, ?User $actor, ?ImportBudget $budget = null): ImportResult
-    {
+    private function run(
+        int $tmdbId,
+        ?ImportAttempt $attempt,
+        ?User $actor,
+        ?ImportBudget $budget = null,
+        ?array $refreshFields = null,
+    ): ImportResult {
         Plugin::$plugin->beginImageOperation();
         $settings = Plugin::$plugin->getSettings()->resolved();
         if (!$settings->defaultSectionId || !$settings->defaultEntryTypeHandle) {
@@ -67,7 +76,13 @@ final class ImportService extends Component
             return $this->conflict($attempt, 'The destination is unavailable or access has changed.');
         }
         $fingerprint = ImportAccess::fingerprint($settings, $entry);
-        if ($attempt && ($attempt->expectedId !== $existing?->id || !hash_equals($attempt->fingerprint, $fingerprint))) {
+        $selective = $refreshFields !== null;
+        if ($selective && (!$settings->selectiveRefresh || !$attempt || !$actor || !$existing || !$link || !RefreshReview::canKeepTitle($entry))) {
+            return $this->conflict($attempt, 'Selective refresh requires an existing, editable movie.');
+        }
+        // A selective approval binds the source and selection too. Verify the
+        // complete digest below, after the fresh read and before any write.
+        if ($attempt && ($attempt->expectedId !== $existing?->id || (!$selective && !hash_equals($attempt->fingerprint, $fingerprint)))) {
             return $this->conflict($attempt, 'The entry or mapping has changed since review.');
         }
 
@@ -76,8 +91,8 @@ final class ImportService extends Component
         try {
             $read = static fn() => Plugin::$plugin->getTmdb()->getMovie(
                 $tmdbId,
-                credits: !$people->isEmpty() && $settings->peopleSectionId !== null && $settings->peopleEntryTypeHandle !== null,
-                images: in_array(ImageMap::TYPE_LOGO, $images->toArray(), true),
+                credits: !$selective && !$people->isEmpty() && $settings->peopleSectionId !== null && $settings->peopleEntryTypeHandle !== null,
+                images: !$selective && in_array(ImageMap::TYPE_LOGO, $images->toArray(), true),
             );
             $movie = $budget ? $budget->fetch(
                 $read,
@@ -98,6 +113,13 @@ final class ImportService extends Component
         // Confirm the same target after a slow detail request, before creating
         // independently committed related records. Repeat under lock at save.
         $review = fn() => $this->reviewedTarget($tmdbId, $entry, $link, $settings, $fingerprint, $actor, $attempt);
+        if ($selective) {
+            // Never enter title, artwork or relation processing for a partial update.
+            return $this->persist($entry, $attempt, fn() => $this->saveSelection(
+                $review, $movie, $attempt, $link, $refreshFields,
+            ));
+        }
+
         $checked = $review();
         if ($checked instanceof ImportResult) {
             return $checked;
@@ -151,13 +173,59 @@ final class ImportService extends Component
             array_push($warnings, ...$messages);
         }
 
-        $save = fn() => $this->saveMovie($entry, $tmdbId, $link, $attempt, $review, $warnings, $notices);
+        return $this->persist($entry, $attempt, fn() => $this->saveMovie(
+            $entry, $tmdbId, $link, $attempt, $review, $warnings, $notices,
+        ));
+    }
+
+    /** @param callable(): ImportResult $save */
+    private function persist(Entry $entry, ?ImportAttempt $attempt, callable $save): ImportResult
+    {
         try {
-            return $isNew ? $save() : LinkRecord::withLockedTarget($entry->id, $save);
+            return $entry->id ? LinkRecord::withLockedTarget($entry->id, $save) : $save();
         } catch (AssetMoveException) {
             $attempt?->finish(ImportState::FAILED, reason: 'asset-move');
             return ImportResult::failed(ImportFailure::message('asset-move'), 'asset-move');
         }
+    }
+
+    /**
+     * The row lock and transaction cover both the save and its outcome.
+     * Leave the link's last full import date unchanged.
+     *
+     * @param callable(): (Entry|ImportResult) $review
+     * @param list<string> $fields
+     */
+    private function saveSelection(
+        callable $review,
+        MovieDetail $movie,
+        ImportAttempt $attempt,
+        LinkRecord $link,
+        array $fields,
+    ): ImportResult {
+        $current = $review();
+        if ($current instanceof ImportResult) {
+            return $current;
+        }
+        $settings = Plugin::$plugin->getSettings()->resolved();
+        if (!$settings->selectiveRefresh || !RefreshReview::canKeepTitle($current) || !RefreshReview::configIsCurrent()) {
+            return $this->conflict($attempt, 'The title or project configuration changed.');
+        }
+        $scope = RefreshReview::scope($attempt->actorId, $link, ImportAccess::fingerprint($settings, $current));
+        $values = (new RefreshReview($settings, $current, $movie))->selected($scope, $fields, $attempt->fingerprint);
+        if ($values === null) {
+            return $this->conflict($attempt, 'The reviewed values or selection changed.');
+        }
+        foreach ($values as $handle => $value) {
+            // These are reviewed display values. Database normalization would decode shortcodes again.
+            $current->setFieldValueFromRequest($handle, $value);
+        }
+        if (!AssetImportService::saveWithoutMovingAssets($current)) {
+            ImportFailure::report('refresh', 'validation', $attempt->tmdbId, $attempt->uid);
+            return ImportResult::failed(Craft::t('movie-importer', 'Entry validation failed. Check the field mappings.'));
+        }
+        $attempt->finish(ImportState::IMPORTED, $current->id, 'selective');
+        return ImportResult::updated($current->id);
     }
 
     private function reviewedTarget(

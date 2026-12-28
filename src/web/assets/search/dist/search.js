@@ -87,7 +87,7 @@
      */
     function errorMessage(error) {
         const data = error?.response?.data;
-        const known = ['invalid', 'configuration', 'unavailable', 'throttled', 'submission'];
+        const known = ['invalid', 'configuration', 'unavailable', 'throttled', 'submission', 'conflict', 'not-found'];
         if (error?.response?.status === 400 && known.includes(data?.reason) && typeof data.message === 'string') {
             return data.message;
         }
@@ -103,7 +103,7 @@
      * running an external runner (or a stubbed Craft) from throwing.
      */
     function runQueue() {
-        if (Craft.cp && typeof Craft.cp.runQueue === 'function') {
+        if (Craft.runQueueAutomatically !== false && Craft.cp && typeof Craft.cp.runQueue === 'function') {
             Craft.cp.runQueue();
         }
     }
@@ -250,6 +250,27 @@
         warning.className = 'mi-search__detail';
         warning.textContent = t('Re-import replaces the title and mapped values. Changes to live movies can appear immediately.');
         row.querySelector('.mi-search__body').appendChild(warning);
+    }
+
+    function changeChoice(change) {
+        const label = document.createElement('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = change.handle;
+        box.disabled = change.proposed === null;
+        const name = document.createElement('strong');
+        name.textContent = change.label;
+        label.append(box, name);
+        for (const [caption, value] of [[t('In Craft'), change.current || t('Empty')], [t('From TMDB'), change.proposed ?? t('Unavailable')]]) {
+            const cell = document.createElement('span');
+            const title = document.createElement('small');
+            title.textContent = caption;
+            const text = document.createElement('bdi');
+            text.textContent = value;
+            cell.append(title, text);
+            label.appendChild(cell);
+        }
+        return label;
     }
 
     function actionButton(label, ariaLabel, onClick) {
@@ -480,7 +501,14 @@
             }
             stateEl.innerHTML = spec.icon;
             const partial = state === 'imported' && options.reason === 'warnings';
-            const label = partial ? t('Saved with warnings') : t(spec.label);
+            let label;
+            if (options.selective && state === 'imported') {
+                label = t('Selected fields updated');
+            } else if (partial) {
+                label = t('Saved with warnings');
+            } else {
+                label = t(spec.label);
+            }
             stateEl.appendChild(document.createTextNode(label));
             row.appendChild(stateEl);
 
@@ -533,8 +561,16 @@
                     if (rules) {
                         refresh.setAttribute('aria-describedby', rules.id);
                     }
+                    if (rules?.dataset.miSelectiveRefresh === '1' && result.review) {
+                        const trigger = actionButton(t('Review changes'), t('Review changes for {title}', { title: labelFor(result) }),
+                            () => openReview(li, result, trigger, refresh));
+                        trigger.setAttribute('aria-expanded', 'false');
+                        actions.appendChild(trigger);
+                    }
                     actions.appendChild(refresh);
                 }
+            } else if (options.selective && state !== 'pending') {
+                actions.appendChild(searchAgain());
             } else if (state === 'failed' && !options.retryAfter
                 && !['conflict', 'permission', 'expired', 'interrupted', 'configuration', 'invalid-response', 'throttled', 'asset-move'].includes(options.reason)) {
                 actions.appendChild(actionButton(
@@ -562,7 +598,7 @@
                         stateEl.appendChild(document.createTextNode(t('Checking…')));
                         event.currentTarget.remove();
                         runQueue();
-                        beginPoll(li, result, jobId, hadFocus);
+                        beginPoll(li, result, jobId, hadFocus, options.selective);
                     },
                 ));
             }
@@ -605,6 +641,134 @@
             }
         }
 
+        function searchAgain() {
+            return actionButton(t('Search again'), t('Search again'), () => {
+                input.focus();
+                search(input.value.trim());
+            });
+        }
+
+        function openReview(li, result, trigger, fullImport) {
+            if (!currentResults() || !li.isConnected || trigger.disabled) {
+                return;
+            }
+            const panel = document.createElement('section');
+            panel.className = 'mi-refresh';
+            const heading = document.createElement('h3');
+            heading.id = idPrefix + 'review-' + result.tmdbId;
+            heading.tabIndex = -1;
+            heading.textContent = t('Checking for changes…');
+            panel.setAttribute('aria-labelledby', heading.id);
+            const cancel = actionButton(t('Cancel'), t('Cancel'), close);
+            function close() {
+                if (cancel.disabled) {
+                    return;
+                }
+                panel.remove();
+                trigger.disabled = fullImport.disabled = false;
+                trigger.setAttribute('aria-expanded', 'false');
+                trigger.focus();
+            }
+            panel.addEventListener('keydown', event => {
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    close();
+                }
+            });
+            panel.append(heading, cancel);
+            li.appendChild(panel);
+            trigger.setAttribute('aria-expanded', 'true');
+            heading.focus();
+            trigger.disabled = fullImport.disabled = true;
+            const current = () => panel.isConnected && currentResults();
+
+            function failed(error) {
+                if (!current()) {
+                    return;
+                }
+                const restoreFocus = panel.contains(document.activeElement);
+                cancel.disabled = false;
+                heading.textContent = errorMessage(error);
+                panel.replaceChildren(heading, searchAgain(), cancel);
+                if (restoreFocus) {
+                    heading.focus();
+                }
+            }
+
+            const destination = {
+                tmdbId: result.tmdbId,
+                primarySiteId: root.dataset.miPrimarySite,
+                rulesVersion: rules?.dataset.miRulesVersion,
+            };
+            Craft.sendActionRequest('POST', 'movie-importer/import/review', {
+                data: { ...destination, review: result.review },
+            }).then(({ data }) => {
+                if (!current()) {
+                    return;
+                }
+                const { token, changes, entryTitle } = data;
+                if (!token || !Array.isArray(changes)) {
+                    failed();
+                    return;
+                }
+                heading.textContent = t('Review changes to {title}', { title: isolate(entryTitle) });
+                const note = document.createElement('p');
+                note.textContent = t('Unknown edit history. Select only values you want to replace. Published changes may appear immediately.');
+                const policy = document.createElement('p');
+                policy.className = 'light';
+                policy.textContent = t('Only the text and number fields you select will change. The entry title, Craft Date fields, artwork and relationships stay as they are.');
+                const choices = document.createElement('div');
+                const apply = document.createElement('button');
+                apply.type = 'button';
+                apply.className = 'btn submit';
+                const selected = () => Array.from(choices.querySelectorAll('input:checked'), box => box.value);
+                function count() {
+                    const total = selected().length;
+                    apply.disabled = !total;
+                    apply.classList.toggle('disabled', apply.disabled);
+                    apply.textContent = t('Update selected fields ({count})', { count: total });
+                }
+                for (const change of changes) {
+                    choices.appendChild(changeChoice(change));
+                }
+                choices.addEventListener('change', count);
+                count();
+                const controls = document.createElement('div');
+                controls.className = 'buttons';
+                if (choices.querySelector('input:not(:disabled)')) {
+                    controls.appendChild(apply);
+                } else {
+                    note.textContent = t('No mapped text or numbers are available to update.');
+                }
+                controls.appendChild(cancel);
+                panel.replaceChildren(heading, note, policy, choices, controls);
+                if (document.activeElement === document.body) {
+                    heading.focus();
+                }
+                apply.addEventListener('click', () => {
+                    const fields = selected();
+                    if (!current() || !fields.length || apply.disabled) {
+                        return;
+                    }
+                    apply.disabled = cancel.disabled = true;
+                    heading.textContent = t('Updating selected fields…');
+                    panel.replaceChildren(heading);
+                    heading.focus();
+                    MovieImporterImportTracker.submit({
+                        ...destination,
+                        refresh: { token, fields },
+                        isConnected: () => panel.isConnected,
+                        onSubmitError: failed,
+                        onResolve: outcome => resolveRow(li, result, {
+                            ...outcome, selective: true, restoreFocus: panel.contains(document.activeElement),
+                            announce: true, fresh: true,
+                        }),
+                    }).catch(() => {});
+                });
+            }).catch(failed);
+        }
+
         /**
          * Put a resolved row back into play and immediately re-run the import, so a
          * retry is the same code path as the original click rather than a parallel
@@ -636,7 +800,7 @@
          * Hand this row to the cross-mount poll loop. resolveRow closes over
          * this mount, so each subscriber keeps its own DOM callback.
          */
-        function beginPoll(li, result, jobId, hadFocus) {
+        function beginPoll(li, result, jobId, hadFocus, selective) {
             MovieImporterImportTracker.watch({
                 tmdbId: result.tmdbId,
                 jobId: jobId,
@@ -645,6 +809,7 @@
                 },
                 onResolve: function (outcome) {
                     resolveRow(li, result, {
+                        selective,
                         state: outcome.state,
                         review: outcome.review,
                         reason: outcome.reason,

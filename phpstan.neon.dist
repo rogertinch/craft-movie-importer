@@ -12,6 +12,7 @@ parameters:
         - src/services/ImportWarnings.php
         - src/services/MappingService.php
         - src/services/MovieInput.php
+        - src/services/RefreshReview.php
     stubFiles:
         - tests/quality/BaseYii.stub
     scanFiles:

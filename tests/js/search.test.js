@@ -16,7 +16,7 @@ describe('search import actions', () => {
     beforeEach(() => {
         vi.useFakeTimers();
         document.body.innerHTML = `
-            <div data-movie-importer-search data-mi-id-prefix="test-">
+            <div data-movie-importer-search data-mi-id-prefix="test-" data-mi-primary-site="17">
                 <input data-mi-query>
                 <p data-mi-status></p>
                 <ul data-mi-results></ul>
@@ -69,6 +69,93 @@ describe('search import actions', () => {
         delete window.Craft;
         delete window.MovieImporterImportTracker;
         document.body.innerHTML = '';
+    });
+
+    async function linkedMovie(optIn = true) {
+        if (optIn) {
+            document.querySelector('[data-mi-import-rules]').dataset.miSelectiveRefresh = '1';
+        }
+        const input = document.querySelector('[data-mi-query]');
+        input.value = 'Fight';
+        input.dispatchEvent(new Event('input'));
+        await vi.advanceTimersByTimeAsync(350);
+        return [...document.querySelectorAll('button')].find(button => button.textContent === 'Review changes');
+    }
+
+    async function openReview() {
+        const trigger = await linkedMovie();
+        expect(trigger).toBeDefined();
+        window.Craft.sendActionRequest.mockResolvedValueOnce({ data: {
+            entryTitle: 'Our print', token: 'review-token',
+            changes: [
+                { handle: 'minutes', label: 'Runtime', current: '91', proposed: '98' },
+                { handle: 'rating', label: 'Rating', current: '6', proposed: '0' },
+                { handle: 'synopsis', label: 'Synopsis', current: '<em>Local</em>', proposed: '<img src=x>' },
+                { handle: 'tagline', label: 'Tagline', current: '', proposed: 'From TMDB' },
+                { handle: 'budget', label: 'Budget', current: '3', proposed: null },
+            ],
+        } });
+        trigger.click();
+        await vi.advanceTimersByTimeAsync(0);
+        return document.querySelector('.mi-refresh');
+    }
+
+    it('leaves the ordinary search opt-out free of review controls and extra requests', async () => {
+        expect(await linkedMovie(false)).toBeUndefined();
+        expect(window.Craft.sendActionRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it('distinguishes protected Craft Date fields from values stored as text', async () => {
+        const panel = await openReview();
+        expect(panel.textContent).toMatch(/entry title/i);
+        expect(panel.textContent).toMatch(/Craft Date fields/);
+    });
+
+    it('renders inert values, keeps all choices off and submits only chosen handles', async () => {
+        const panel = await openReview();
+        expect(panel.textContent).toContain('<img src=x>');
+        expect(panel.querySelector('img, em')).toBeNull();
+        expect(panel.textContent).toContain('Unknown');
+        expect(panel.textContent).toContain('Empty');
+        expect(panel.textContent).toContain('Unavailable');
+        const apply = panel.querySelector('button.submit');
+        expect(apply.disabled).toBe(true);
+        expect(panel.querySelectorAll('input:checked')).toHaveLength(0);
+        expect(panel.querySelectorAll('input:not(:disabled)')).toHaveLength(4);
+        panel.querySelector('[value=minutes]').click();
+        panel.querySelector('[value=rating]').click();
+        apply.click();
+        apply.click();
+        expect(submit).toHaveBeenCalledTimes(1);
+        const request = submit.mock.calls[0][0];
+        const pageContext = { primarySiteId: '17', rulesVersion: 'page-version' };
+        expect(window.Craft.sendActionRequest).toHaveBeenCalledWith('POST', 'movie-importer/import/review', {
+            data: { tmdbId: 550, review: 'reviewed-version', ...pageContext },
+        });
+        expect(request).toMatchObject(pageContext);
+        expect(request.refresh).toEqual({ token: 'review-token', fields: ['minutes', 'rating'] });
+        expect(request.reimport).not.toBe(true);
+        request.onResolve({ state: 'failed', reason: 'failed' });
+        expect(document.querySelector('li').textContent).not.toContain('Retry import');
+        expect(document.querySelector('li').textContent).toContain('Search again');
+    });
+
+    it('cancels the selection with Escape and returns focus to Review changes', async () => {
+        const panel = await openReview();
+        panel.querySelector('input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        expect(panel.isConnected).toBe(false);
+        expect(document.activeElement.textContent).toBe('Review changes');
+        expect(submit).not.toHaveBeenCalled();
+    });
+
+    it('will not apply a review while a new query is debouncing', async () => {
+        const panel = await openReview();
+        panel.querySelector('input').click();
+        const input = document.querySelector('[data-mi-query]');
+        input.value = 'New search';
+        input.dispatchEvent(new Event('input'));
+        panel.querySelector('button.submit').click();
+        expect(submit).not.toHaveBeenCalled();
     });
 
     it('directs a configuration failure to an admin without a retry loop', async () => {

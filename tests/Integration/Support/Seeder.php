@@ -208,7 +208,8 @@ final class Seeder
             self::ensureField(\craft\fields\Dropdown::class, 'mitest_options', 'Options', [
                 'options' => [['label' => 'Manual', 'value' => 'manual']],
             ]),
-            $textField,
+            $textField, $imgPoster,
+            self::ensureField(PlainText::class, 'mitest_synopsis', 'Synopsis', ['multiline' => true]),
         ]);
 
         self::ensureTitlelessEntryType();

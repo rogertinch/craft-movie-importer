@@ -1,5 +1,20 @@
 # Release Notes for Movie Importer
 
+## Unreleased
+
+### Added
+- Enable `selectiveRefresh` in the plugin configuration to review changes on linked
+  movies in Search. Choose individual text or number fields and check recent imports
+  for the result. Published changes can appear immediately.
+- Check the editor’s access, local values and fresh TMDB data again before applying a
+  selection. A stale comparison requires another review.
+
+### Upgrading from 1.5.0
+- Review defaults to off. Full re-import and Bulk retain their existing behavior.
+  Schema 1.3.0 and dependency requirements are unchanged. Drain the queue and deploy
+  matching code and configuration to the web and workers. Restart listeners before
+  enabling review. Remove the option and finish candidate jobs before a downgrade.
+
 ## 1.5.0 - 2026-12-21
 
 > [!IMPORTANT]

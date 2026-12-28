@@ -63,7 +63,7 @@
        see _index-slideout.twig), and a null would otherwise render a live link
        to nowhere. #}
     <div class="mi-search__help">
-        {% include "movie-importer/_import-rules" %}
+        {% include "movie-importer/_import-rules" with { showReview: true } %}
         {% if reviewUrl is defined and reviewUrl %}<a href="{{ reviewUrl }}">{{ "Open Entries"|t('movie-importer') }}</a>{% endif %}
     </div>
 </div>

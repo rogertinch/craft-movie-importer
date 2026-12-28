@@ -61,6 +61,22 @@ class SearchAsset extends TranslatedAssetBundle
     public static function translations(): array
     {
         return [
+            'Cancel',
+            'Checking for changes…',
+            'Empty',
+            'From TMDB',
+            'In Craft',
+            'No mapped text or numbers are available to update.',
+            'Only the text and number fields you select will change. The entry title, Craft Date fields, artwork and relationships stay as they are.',
+            'Review changes',
+            'Review changes for {title}',
+            'Review changes to {title}',
+            'Search again',
+            'Selected fields updated',
+            'Unavailable',
+            'Unknown edit history. Select only values you want to replace. Published changes may appear immediately.',
+            'Update selected fields ({count})',
+            'Updating selected fields…',
             'Re-import replaces the title and mapped values. Changes to live movies can appear immediately.',
             'This linked entry is unavailable for re-import.',
             'Saved with warnings',

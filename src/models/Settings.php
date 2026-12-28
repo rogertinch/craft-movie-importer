@@ -6,6 +6,7 @@ use Craft;
 use craft\base\Model;
 use craft\helpers\App;
 use tinch\movieimporter\services\Destination;
+use tinch\movieimporter\services\RefreshReview;
 
 class Settings extends Model
 {
@@ -23,6 +24,9 @@ class Settings extends Model
      * TMDB API key. Accepts an env placeholder such as $TMDB_API_KEY.
      */
     public string $apiKey = '';
+
+    /** Opt-in field review. Full imports retain their existing rules and review tokens. */
+    public bool $selectiveRefresh = false;
 
     /**
      * Section that imported movies are created in.
@@ -158,12 +162,25 @@ class Settings extends Model
         return $settings;
     }
 
+    /** Only show the action for destinations that can keep the existing title. */
+    public function canReviewChanges(): bool
+    {
+        if (!$this->selectiveRefresh || !$this->movieMap) {
+            return false;
+        }
+        $destination = Destination::resolve(
+            $this->defaultSectionId, $this->defaultEntryTypeHandle, Craft::$app->getSites()->getPrimarySite()->id,
+        );
+        return $destination->available() && $destination->entryType->hasTitleField
+            && RefreshReview::fields($this, $destination->entryType->getFieldLayout()) !== [];
+    }
+
     /** Version the import rules rendered on a CP page without exposing settings or credentials. */
     public function rulesVersion(): string
     {
         return hash('sha256', json_encode([
             Craft::$app->getSites()->getPrimarySite()->id,
-            $this->getAttributes(null, ['apiKey']),
+            $this->getAttributes(null, ['apiKey', 'selectiveRefresh']),
         ], JSON_THROW_ON_ERROR));
     }
 
@@ -187,6 +204,7 @@ class Settings extends Model
             [['defaultSectionId'], 'integer'],
             [['defaultSectionUid', 'defaultEntryTypeUid', 'genreSectionUid',
                 'genreEntryTypeUid', 'peopleSectionUid', 'peopleEntryTypeUid'], 'string', 'max' => 36],
+            [['selectiveRefresh'], 'boolean'],
             [['movieMap'], 'safe'],
             [['posterSize', 'backdropSize', 'logoSize', 'profileSize'], 'string'],
             [['imageMap'], 'safe'],
