@@ -1,19 +1,24 @@
 # Release Notes for Movie Importer
 
-## Unreleased
+## 1.6.0 - 2026-12-28
 
 ### Added
-- Enable `selectiveRefresh` in the plugin configuration to review changes on linked
-  movies in Search. Choose individual text or number fields and check recent imports
-  for the result. Published changes can appear immediately.
-- Check the editor’s access, local values and fresh TMDB data again before applying a
-  selection. A stale comparison requires another review.
+- In **Movie Importer → Search**, choose **Review changes** on a linked movie to
+  compare Craft and TMDB values. Select the mapped Plain Text and Number fields
+  you want to update. Nothing is selected by default.
+- Check **Your recent imports** for the result. The worker rechecks permissions,
+  mappings, saved values and fresh TMDB data. If the comparison is stale, review
+  the changes again.
 
 ### Upgrading from 1.5.0
-- Review defaults to off. Full re-import and Bulk retain their existing behavior.
-  Schema 1.3.0 and dependency requirements are unchanged. Drain the queue and deploy
-  matching code and configuration to the web and workers. Restart listeners before
-  enabling review. Remove the option and finish candidate jobs before a downgrade.
+- Selective refresh is off by default. To enable it, set `'selectiveRefresh' => true`
+  in `config/movie-importer.php`. Selected changes to a published entry can appear
+  immediately. The action leaves the title, artwork, relationships and drafts alone.
+  Full re-import and Bulk import keep their existing behavior.
+- Schema 1.3.0 and the Craft, PHP and Guzzle requirements are unchanged. Drain the
+  queue, deploy matching code and configuration to the web and workers, run
+  `php craft up` and restart listeners. Before reverting to 1.5.0, finish all
+  1.6.0 jobs on 1.6.0 workers and remove the new configuration key.
 
 ## 1.5.0 - 2026-12-21
 

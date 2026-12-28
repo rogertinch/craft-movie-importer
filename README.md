@@ -4,10 +4,9 @@ Search [TMDB](https://www.themoviedb.org/) from Craft’s control panel or paste
 of films. Review the matches and import them into your existing movie section.
 
 > [!IMPORTANT]
-> **Unreleased 1.6.0 candidate.** [Selective refresh](#selective-refresh) is off by
-> default. The public 1.5.0 package does not include it. Follow the
-> [1.5.0 upgrade steps](#upgrading-from-150) or the
-> [earlier upgrade steps](#upgrading-from-140-or-earlier) for your installed version.
+> **New in 1.6.0** — [Selective refresh](#selective-refresh) lets editors update
+> individual fields on a linked movie. It’s off by default. Follow the upgrade
+> steps for [1.5.0](#upgrading-from-150) or [1.4.0 and earlier](#upgrading-from-140-or-earlier).
 
 ## Features
 
@@ -31,23 +30,20 @@ Review the [update behavior](#checking-an-import) and [artwork options](#artwork
 
 ## Requirements
 
-This candidate requires Craft 5.12.7 or later in the 5.x series, PHP 8.2 through 8.x and
+Movie Importer 1.6.0 requires Craft 5.12.7 or later in the 5.x series, PHP 8.2 through 8.x and
 Guzzle 7.19.1 through 7.x. Use a patched installation with a working [Craft queue](https://craftcms.com/docs/5.x/system/queue.html).
 The Guzzle minimum excludes versions affected by a [security advisory](https://github.com/guzzle/guzzle/security/advisories/GHSA-jxpx-53gf-mvvw).
 Check the full host dependency tree before deployment. Keep Composer advisory blocking enabled.
 
-The 1.5.0 release was tested on [Craft 5.12.7](https://github.com/craftcms/cms/releases/tag/5.12.7) with PHP 8.2,
-8.4 and 8.5 across MySQL 8, MariaDB 11.4 and PostgreSQL 17.
-See the [test matrix](https://github.com/rogertinch/craft-movie-importer/blob/1.5.0/tests/README.md)
+We tested 1.6.0 on Craft 5.12.7 with PHP 8.2 and MySQL 8, and on Craft 5.12.8
+with PHP 8.2, 8.4 and 8.5 across MySQL 8, MariaDB 11.4 and PostgreSQL 17.
+See the [test matrix](https://github.com/rogertinch/craft-movie-importer/blob/1.6.0/tests/README.md)
 for the specific combinations and disposable host setup.
 
 Use your own TMDB v3 API key. Confirm your intended use and image rights before importing.
 See [Attribution and data handling](#attribution-and-data-handling).
 
 ## Installation
-
-These commands install the published version. For a candidate rehearsal, use a copy
-of the candidate package on a separate staging site.
 
 ```bash
 composer require tinch/craft-movie-importer
@@ -135,7 +131,7 @@ before enabling imports for other editors.
 
 ## Upgrading from 1.5.0
 
-This addition keeps schema 1.3.0 and the existing Craft, PHP and Guzzle requirements.
+Version 1.6.0 keeps schema 1.3.0 and the existing Craft, PHP and Guzzle requirements.
 Your mappings, movie links and full import settings carry over. There is no backfill.
 
 1. Pause submissions, finish waiting jobs and stop listeners. Back up the database,
@@ -145,11 +141,13 @@ Your mappings, movie links and full import settings carry over. There is no back
 3. To opt in, follow [Selective refresh](#selective-refresh). Before enabling it on
    a live site, try a published test entry and check that the chosen fields alone change.
 
-To turn it off, remove the option from the configuration on both web and workers,
-restart listeners and reload Search. Workers with the option off reject pending selections.
-Disabling the option won't undo a completed update. Before reverting the package to 1.5.0,
-pause submissions, drain the candidate queue with candidate workers and remove the new
-configuration key. Reconcile newer edits before restoring backups. Do not uninstall.
+To turn off selective refresh, pause submissions and let the current workers finish
+pending jobs first. Workers with review disabled reject pending selections. Remove
+`selectiveRefresh` from the web and worker configuration, restart listeners and
+reload Search. Completed updates stay in place.
+
+Before reverting to 1.5.0, finish all 1.6.0 jobs on 1.6.0 workers and remove the
+new configuration key. Reconcile newer edits before restoring backups. Do not uninstall.
 
 ## Upgrading from 1.4.0 or earlier
 
@@ -244,7 +242,8 @@ A developer can enable review by adding `'selectiveRefresh' => true` to the arra
 in `config/movie-importer.php`. Omit the key to leave review off. Deploy the same
 configuration to the web and queue processes and restart long-running workers.
 
-1. In **Search**, find a linked movie you can edit and choose **Review changes**.
+1. In **Movie Importer → Search**, find a linked movie you can edit. Choose
+   **Review changes** beside the result. **Edit entry** opens Craft’s regular editor.
 2. Compare **In Craft** with **From TMDB**. Nothing starts selected. **Empty** may
    reflect an intentional edit. **Unavailable** means there is no usable replacement.
    Movie Importer does not know who last edited a field. Select only the values you want.
